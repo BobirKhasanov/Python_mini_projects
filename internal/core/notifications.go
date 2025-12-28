@@ -79,8 +79,7 @@ func SendNotification(
 		config.Env.NotificationChannelID,
 		message,
 		&gotgbot.SendMessageOpts{
-			ParseMode:             gotgbot.ParseModeHTML,
-			DisableWebPagePreview: true,
+			ParseMode: gotgbot.ParseModeHTML,
 		},
 	)
 
