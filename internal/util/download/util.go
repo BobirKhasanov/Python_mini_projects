@@ -50,6 +50,12 @@ func ensureDownloadDir() {
 	}
 }
 
+// EnsureDownloadDir creates the downloads directory if it doesn't exist
+// This is a public function to allow calling from other packages
+func EnsureDownloadDir() {
+	ensureDownloadDir()
+}
+
 // constructs the full file path for a given file name
 func ToPath(fileName string) string {
 	return filepath.Join(config.Env.DownloadsDirectory, fileName)

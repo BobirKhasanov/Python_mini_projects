@@ -11,6 +11,7 @@ import (
 	"github.com/govdbot/govd/internal/localization"
 	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/util"
+	"github.com/govdbot/govd/internal/util/download"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
@@ -57,6 +58,7 @@ func main() {
 
 	localization.Init()
 	database.Init()
+	download.EnsureDownloadDir()
 	util.CleanupDownloadsJob()
 
 	go bot.Start()

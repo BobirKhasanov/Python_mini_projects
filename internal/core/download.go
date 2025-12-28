@@ -148,6 +148,7 @@ func downloadFormat(
 			return nil, fmt.Errorf("failed to download image: %w", err)
 		}
 
+		download.EnsureDownloadDir()
 		filePath = download.ToPath(fileName)
 		ctx.FilesTracker.Add(filePath)
 
