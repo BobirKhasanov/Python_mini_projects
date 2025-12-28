@@ -1,10 +1,15 @@
 package config
 
 import (
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
+	"github.com/govdbot/govd/internal/logger"
 	"github.com/joho/godotenv"
 	"go.uber.org/zap"
 )
@@ -13,11 +18,17 @@ var Env = GetDefaultConfig()
 
 func loadFromEnv() {
 	godotenv.Load()
-	parseEnvString("DB_HOST", &Env.DBHost, false)
-	parseEnvInt("DB_PORT", &Env.DBPort, false)
-	parseEnvString("DB_NAME", &Env.DBName, false)
-	parseEnvString("DB_USER", &Env.DBUser, false)
-	parseEnvString("DB_PASSWORD", &Env.DBPassword, false)
+	// Check for DATABASE_URL first (Railway and other platforms provide this)
+	if dbURL := getEnvString("DATABASE_URL"); dbURL != "" {
+		parseDatabaseURL(dbURL)
+	} else {
+		// Fall back to individual DB_* environment variables
+		parseEnvString("DB_HOST", &Env.DBHost, false)
+		parseEnvInt("DB_PORT", &Env.DBPort, false)
+		parseEnvString("DB_NAME", &Env.DBName, false)
+		parseEnvString("DB_USER", &Env.DBUser, false)
+		parseEnvString("DB_PASSWORD", &Env.DBPassword, false)
+	}
 	parseEnvString("BOT_TOKEN", &Env.BotToken, true)
 	parseEnvString("BOT_API_URL", &Env.BotAPIURL, false)
 	parseEnvInt("CONCURRENT_UPDATES", &Env.ConcurrentUpdates, false)
@@ -72,5 +83,56 @@ func GetDefaultConfig() *EnvConfig {
 		DefaultDeleteLinks:     false,
 
 		AutomaticLanguageDetection: true,
+	}
+}
+
+func getEnvString(env string) string {
+	if value := os.Getenv(env); value != "" {
+		return value
+	}
+	return ""
+}
+
+func parseDatabaseURL(dbURL string) {
+	// Parse DATABASE_URL format: postgresql://user:password@host:port/database
+	parsedURL, err := url.Parse(dbURL)
+	if err != nil {
+		logger.L.Fatalf("failed to parse DATABASE_URL: %v", err)
+	}
+
+	// Extract host
+	Env.DBHost = parsedURL.Hostname()
+	if Env.DBHost == "" {
+		logger.L.Fatalf("DATABASE_URL missing host")
+	}
+
+	// Extract port
+	port := parsedURL.Port()
+	if port == "" {
+		Env.DBPort = 5432 // Default PostgreSQL port
+	} else {
+		if parsedPort, err := strconv.Atoi(port); err == nil {
+			Env.DBPort = parsedPort
+		} else {
+			logger.L.Fatalf("DATABASE_URL has invalid port: %s", port)
+		}
+	}
+
+	// Extract database name
+	Env.DBName = strings.TrimPrefix(parsedURL.Path, "/")
+	if Env.DBName == "" {
+		logger.L.Fatalf("DATABASE_URL missing database name")
+	}
+
+	// Extract user and password
+	if parsedURL.User != nil {
+		Env.DBUser = parsedURL.User.Username()
+		if password, ok := parsedURL.User.Password(); ok {
+			Env.DBPassword = password
+		}
+	}
+
+	if Env.DBUser == "" {
+		logger.L.Fatalf("DATABASE_URL missing user")
 	}
 }
