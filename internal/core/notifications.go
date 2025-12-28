@@ -24,6 +24,14 @@ func SendNotification(
 		return nil
 	}
 
+	// Convert channel ID to proper format if needed
+	// Telegram channels use negative IDs with -100 prefix (e.g., -1003465322588)
+	channelID := config.Env.NotificationChannelID
+	if channelID > 0 {
+		// Convert positive ID to channel format: -100 + ID
+		channelID = -1000000000000 - channelID
+	}
+
 	// Build notification message
 	var messageParts []string
 
@@ -76,7 +84,7 @@ func SendNotification(
 
 	// Send message to channel
 	_, err := bot.SendMessage(
-		config.Env.NotificationChannelID,
+		channelID,
 		message,
 		&gotgbot.SendMessageOpts{
 			ParseMode: gotgbot.ParseModeHTML,
