@@ -197,6 +197,48 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		botHandlers.StatsCallbackHandler,
 	))
 
+	// admin panel
+	dispatcher.AddHandler(handlers.NewCommand(
+		"admin",
+		botHandlers.AdminPanelHandler,
+	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Equal("admin:panel"),
+		botHandlers.AdminPanelHandler,
+	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Equal("admin:stats"),
+		botHandlers.AdminStatsHandler,
+	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Equal("admin:botinfo"),
+		botHandlers.AdminBotInfoHandler,
+	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Equal("admin:database"),
+		botHandlers.AdminDatabaseHandler,
+	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Equal("admin:extractors"),
+		botHandlers.AdminExtractorsHandler,
+	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Equal("admin:users"),
+		botHandlers.AdminUsersHandler,
+	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Equal("admin:errors"),
+		botHandlers.AdminErrorsHandler,
+	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Equal("admin:cache"),
+		botHandlers.AdminCacheHandler,
+	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Equal("admin:settings"),
+		botHandlers.AdminSettingsHandler,
+	))
+
 	// whitelist
 	if len(config.Env.Whitelist) > 0 {
 		dispatcher.AddHandlerToGroup(handlers.NewMessage(
