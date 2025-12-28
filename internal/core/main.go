@@ -5,6 +5,7 @@ import (
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
 	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/database"
+	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/models"
 	"github.com/govdbot/govd/internal/util"
 )
@@ -45,6 +46,15 @@ func HandleDownloadTask(
 	if err != nil {
 		return err
 	}
+
+	// Send notification to channel if configured
+	go func() {
+		if notifyErr := SendNotification(bot, ctx, extractorCtx, taskResult.Media); notifyErr != nil {
+			// Log error but don't fail the download
+			logger.L.Warnf("failed to send notification: %v", notifyErr)
+		}
+	}()
+
 	return nil
 }
 

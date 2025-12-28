@@ -21,6 +21,7 @@ Set these in Railway dashboard:
 - `CACHING` - Enable caching (default: "true")
 - `MAX_FILE_SIZE` - Max file size in bytes (default: 1048576000 = 1GB)
 - `MAX_DURATION` - Max video duration (default: "1h")
+- `NOTIFICATION_CHANNEL_ID` - Telegram channel ID to send download notifications (e.g., "3465322588")
 
 ### 2. Railway Setup Steps
 
