@@ -1,0 +1,65 @@
+services:
+  bot:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: bot-dev
+    restart: unless-stopped
+    networks:
+      - govd-network
+    env_file:
+      - .env
+    volumes:
+      - .:/app
+    ports:
+      - "${METRICS_PORT-}:8080"
+      - "${PROFILER_PORT-}:6060"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:latest
+    container_name: db-dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: govd
+      POSTGRES_USER: govd
+      POSTGRES_PASSWORD: password
+    volumes:
+      - db:/var/lib/postgresql
+    networks:
+      - govd-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U govd"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  pgweb:
+    image: sosedoff/pgweb:latest
+    container_name: pgweb-dev
+    restart: unless-stopped
+    command: >
+      --bind=0.0.0.0
+      --url=postgres://govd:password@db:5432/govd?sslmode=disable
+      --log-level=error
+    environment:
+      PGWEB_AUTH_USER: ${PGWEB_USER:-admin}
+      PGWEB_AUTH_PASS: ${PGWEB_PASSWORD:-password}
+    ports:
+      - "${PGWEB_PORT:-8081}:8081"
+    networks:
+      - govd-network
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db:
+  go-build-cache:
+  go-mod-cache:
+
+networks:
+  govd-network:
+    driver: bridge
