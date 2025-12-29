@@ -28,8 +28,10 @@ Welcome to the admin control panel.
 
 <b>Available Features:</b>
 • 📢 Broadcast - Send messages to all users
-• 📊 Statistics - View detailed statistics
-• 🔍 User Search - Search users by ID and view stats`
+• 📊 Statistics - View detailed statistics  
+• 🔍 User Search - Search users by ID and view stats
+
+<i>Updated admin panel v2.0</i>`
 
 	keyboard := getAdminMainKeyboard()
 
