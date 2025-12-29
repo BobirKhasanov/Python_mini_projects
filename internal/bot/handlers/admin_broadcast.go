@@ -53,17 +53,19 @@ func AdminBroadcastHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 	broadcastMutex.Unlock()
 
-	// Get current state
+	// Get current state (already initialized above)
 	broadcastMutex.RLock()
 	state, exists := broadcastStates[adminID]
 	broadcastMutex.RUnlock()
 
 	if !exists {
+		// This shouldn't happen, but handle it gracefully
 		broadcastMutex.Lock()
 		broadcastStates[adminID] = &BroadcastState{
-			Text:      "",
-			MediaType: "",
-			Buttons:   []BroadcastButton{},
+			Text:             "",
+			MediaType:        "",
+			Buttons:          []BroadcastButton{},
+			WaitingForButton: false,
 		}
 		state = broadcastStates[adminID]
 		broadcastMutex.Unlock()
