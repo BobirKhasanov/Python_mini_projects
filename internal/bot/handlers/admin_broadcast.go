@@ -150,7 +150,15 @@ Send /cancel to cancel.`
 	// Set a flag to wait for text input
 	adminID := ctx.EffectiveUser.Id
 	broadcastMutex.Lock()
-	if state, exists := broadcastStates[adminID]; exists {
+	state, exists := broadcastStates[adminID]
+	if !exists {
+		// Initialize state if it doesn't exist
+		broadcastStates[adminID] = &BroadcastState{
+			Text:      "WAITING_FOR_INPUT",
+			MediaType: "",
+			Buttons:   []BroadcastButton{},
+		}
+	} else {
 		state.Text = "WAITING_FOR_INPUT"
 	}
 	broadcastMutex.Unlock()
@@ -647,7 +655,15 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Handle text input
-	if state.Text == "WAITING_FOR_INPUT" {
+	broadcastMutex.RLock()
+	currentState, stateExists := broadcastStates[adminID]
+	broadcastMutex.RUnlock()
+	
+	if !stateExists {
+		return ext.EndGroups
+	}
+	
+	if currentState.Text == "WAITING_FOR_INPUT" {
 		text := ctx.EffectiveMessage.Text
 		if text == "" {
 			ctx.EffectiveMessage.Reply(bot, "Please send a text message.", nil)
