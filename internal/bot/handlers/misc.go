@@ -20,15 +20,11 @@ func OldMessagesHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 }
 
 func CloseHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
-	chat, err := util.ChatFromContext(ctx)
-	if err != nil {
-		return err
+	if ctx.CallbackQuery == nil {
+		return ext.EndGroups
 	}
-	localizer := localization.New(chat.Language)
-	isAdmin := util.CheckAdminPermission(bot, ctx, localizer)
-	if !isAdmin {
-		return nil
-	}
+	
+	// Close button should work for everyone, just delete the message
 	ctx.CallbackQuery.Answer(bot, nil)
 	ctx.EffectiveMessage.Delete(bot, nil)
 	return nil
