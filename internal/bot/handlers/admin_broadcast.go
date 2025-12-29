@@ -240,8 +240,6 @@ You can add up to 8 buttons.`, buttonCount)
 		},
 	)
 
-	// Don't add waiting state here - it will be added when user sends input
-
 	return nil
 }
 
@@ -595,11 +593,7 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Handle text input
-	broadcastMutex.RLock()
-	state, exists = broadcastStates[adminID]
-	broadcastMutex.RUnlock()
-	
-	if exists && state.Text == "WAITING_FOR_INPUT" {
+	if state.Text == "WAITING_FOR_INPUT" {
 		text := ctx.EffectiveMessage.Text
 		if text == "" {
 			ctx.EffectiveMessage.Reply(bot, "Please send a text message.", nil)
@@ -617,7 +611,7 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Handle media input
-	if exists && state.MediaType == "WAITING_FOR_INPUT" {
+	if state.MediaType == "WAITING_FOR_INPUT" {
 		var mediaType string
 		var fileID string
 
