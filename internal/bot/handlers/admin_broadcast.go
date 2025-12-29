@@ -273,12 +273,13 @@ func AdminBroadcastPreviewHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	var inlineKeyboard [][]gotgbot.InlineKeyboardButton
 	if len(state.Buttons) > 0 {
 		row := []gotgbot.InlineKeyboardButton{}
-		for _, btn := range state.Buttons {
+		for i := range state.Buttons {
+			btn := state.Buttons[i]
 			if btn.Text != "" && btn.Text != "WAITING_FOR_INPUT" && btn.URL != "" {
 				btnURL := btn.URL // Copy to avoid loop variable issue
 				row = append(row, gotgbot.InlineKeyboardButton{
 					Text: btn.Text,
-					Url:  btnURL, // Use string directly, not pointer
+					Url:  &btnURL, // Use pointer to string
 				})
 				if len(row) == 2 {
 					inlineKeyboard = append(inlineKeyboard, row)
@@ -426,12 +427,13 @@ func AdminBroadcastConfirmHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	var inlineKeyboard [][]gotgbot.InlineKeyboardButton
 	if len(state.Buttons) > 0 {
 		row := []gotgbot.InlineKeyboardButton{}
-		for _, btn := range state.Buttons {
+		for i := range state.Buttons {
+			btn := state.Buttons[i]
 			if btn.Text != "" && btn.Text != "WAITING_FOR_INPUT" && btn.URL != "" {
 				btnURL := btn.URL // Copy to avoid loop variable issue
 				row = append(row, gotgbot.InlineKeyboardButton{
 					Text: btn.Text,
-					Url:  btnURL, // Use string directly, not pointer
+					Url:  &btnURL, // Use pointer to string
 				})
 				if len(row) == 2 {
 					inlineKeyboard = append(inlineKeyboard, row)

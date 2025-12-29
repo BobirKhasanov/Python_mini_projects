@@ -8,11 +8,12 @@ import (
 )
 
 type EnvConfig struct {
-	DBHost     string
-	DBPort     int
-	DBName     string
-	DBUser     string
-	DBPassword string
+	DatabaseURL string // Full database URL (e.g., from Railway)
+	DBHost      string
+	DBPort      int
+	DBName      string
+	DBUser      string
+	DBPassword  string
 
 	BotAPIURL         string
 	BotToken          string

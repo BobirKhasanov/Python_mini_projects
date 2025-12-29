@@ -20,6 +20,7 @@ func loadFromEnv() {
 	godotenv.Load()
 	// Check for DATABASE_URL first (Railway and other platforms provide this)
 	if dbURL := getEnvString("DATABASE_URL"); dbURL != "" {
+		Env.DatabaseURL = dbURL
 		parseDatabaseURL(dbURL)
 	} else {
 		// Fall back to individual DB_* environment variables

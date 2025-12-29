@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/logger"
@@ -32,6 +33,16 @@ func getConnectionPool() *pgxpool.Pool {
 }
 
 func getDSN() string {
+	// Use DATABASE_URL if available (Railway provides this)
+	if config.Env.DatabaseURL != "" {
+		// Convert postgresql:// to postgres:// for pgx
+		dsn := config.Env.DatabaseURL
+		if strings.HasPrefix(dsn, "postgresql://") {
+			dsn = strings.Replace(dsn, "postgresql://", "postgres://", 1)
+		}
+		return dsn
+	}
+	// Fall back to individual connection parameters
 	return fmt.Sprintf(
 		"host=%s port=%d dbname=%s user=%s password=%s sslmode=disable",
 		config.Env.DBHost, config.Env.DBPort,
