@@ -156,9 +156,10 @@ Send /cancel to cancel.`
 	if !exists {
 		// Initialize state if it doesn't exist
 		broadcastStates[adminID] = &BroadcastState{
-			Text:      "WAITING_FOR_INPUT",
-			MediaType: "",
-			Buttons:   []BroadcastButton{},
+			Text:             "WAITING_FOR_INPUT",
+			MediaType:        "",
+			Buttons:          []BroadcastButton{},
+			WaitingForButton: false,
 		}
 	} else {
 		state.Text = "WAITING_FOR_INPUT"
