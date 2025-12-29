@@ -175,11 +175,11 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		botSettings.SettingsManyHandler,
 	))
 
-	// other
-	dispatcher.AddHandler(handlers.NewCallback(
+	// other - close handler with high priority
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("close"),
 		botHandlers.CloseHandler,
-	))
+	), -20) // Higher priority than whitelist
 	dispatcher.AddHandler(handlers.NewCommand(
 		"derr",
 		botHandlers.DecodeErrorHandler,
@@ -197,69 +197,69 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		botHandlers.StatsCallbackHandler,
 	))
 
-	// admin panel
+	// admin panel - register with high priority to run before whitelist
 	dispatcher.AddHandler(handlers.NewCommand(
 		"admin",
 		botHandlers.AdminPanelHandler,
 	))
-	dispatcher.AddHandler(handlers.NewCallback(
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:panel"),
 		botHandlers.AdminPanelHandler,
-	))
+	), -20) // Higher priority than whitelist
 	
 	// Statistics
-	dispatcher.AddHandler(handlers.NewCallback(
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:stats"),
 		botHandlers.AdminStatsHandler,
-	))
-	dispatcher.AddHandler(handlers.NewCallback(
+	), -20) // Higher priority than whitelist
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Prefix("admin:stats:"),
 		botHandlers.AdminStatsPeriodHandler,
-	))
+	), -20) // Higher priority than whitelist
 	
 	// User Search
-	dispatcher.AddHandler(handlers.NewCallback(
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:usersearch"),
 		botHandlers.AdminUserSearchHandler,
-	))
+	), -20) // Higher priority than whitelist
 	dispatcher.AddHandlerToGroup(handlers.NewMessage(
 		message.Text,
 		botHandlers.HandleUserSearchInput,
 	), 10) // Higher priority to catch user search input
 	
 	// Broadcast
-	dispatcher.AddHandler(handlers.NewCallback(
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:broadcast"),
 		botHandlers.AdminBroadcastHandler,
-	))
-	dispatcher.AddHandler(handlers.NewCallback(
+	), -20) // Higher priority than whitelist
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:broadcast:text"),
 		botHandlers.AdminBroadcastTextHandler,
-	))
-	dispatcher.AddHandler(handlers.NewCallback(
+	), -20) // Higher priority than whitelist
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:broadcast:media"),
 		botHandlers.AdminBroadcastMediaHandler,
-	))
-	dispatcher.AddHandler(handlers.NewCallback(
+	), -20) // Higher priority than whitelist
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:broadcast:buttons"),
 		botHandlers.AdminBroadcastButtonHandler,
-	))
-	dispatcher.AddHandler(handlers.NewCallback(
+	), -20) // Higher priority than whitelist
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:broadcast:preview"),
 		botHandlers.AdminBroadcastPreviewHandler,
-	))
-	dispatcher.AddHandler(handlers.NewCallback(
+	), -20) // Higher priority than whitelist
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:broadcast:confirm"),
 		botHandlers.AdminBroadcastConfirmHandler,
-	))
-	dispatcher.AddHandler(handlers.NewCallback(
+	), -20) // Higher priority than whitelist
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:broadcast:remove_media"),
 		botHandlers.AdminBroadcastRemoveMediaHandler,
-	))
-	dispatcher.AddHandler(handlers.NewCallback(
+	), -20) // Higher priority than whitelist
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:broadcast:clear_buttons"),
 		botHandlers.AdminBroadcastClearButtonsHandler,
-	))
+	), -20) // Higher priority than whitelist
 	dispatcher.AddHandlerToGroup(handlers.NewMessage(
 		message.All,
 		botHandlers.HandleBroadcastInput,
