@@ -660,7 +660,6 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	if state.Text == "WAITING_FOR_INPUT" {
 		text := ctx.EffectiveMessage.Text
 		broadcastMutex.RUnlock() // Unlock before processing
-		text := ctx.EffectiveMessage.Text
 		if text == "" {
 			ctx.EffectiveMessage.Reply(bot, "Please send a text message.", nil)
 			return ext.EndGroups
