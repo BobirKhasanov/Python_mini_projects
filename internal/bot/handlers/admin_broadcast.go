@@ -15,11 +15,12 @@ import (
 
 // BroadcastState stores the broadcast state for each admin
 type BroadcastState struct {
-	Text        string
-	MediaType   string // "photo", "video", "document", or ""
-	MediaFileID string
-	Buttons     []BroadcastButton
-	PreviewSent bool
+	Text           string
+	MediaType      string // "photo", "video", "document", or ""
+	MediaFileID    string
+	Buttons        []BroadcastButton
+	PreviewSent    bool
+	WaitingForButton bool // Flag to indicate we're waiting for button input
 }
 
 type BroadcastButton struct {
@@ -45,9 +46,10 @@ func AdminBroadcastHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	adminID := ctx.EffectiveUser.Id
 	broadcastMutex.Lock()
 	broadcastStates[adminID] = &BroadcastState{
-		Text:      "",
-		MediaType: "",
-		Buttons:   []BroadcastButton{},
+		Text:             "",
+		MediaType:        "",
+		Buttons:          []BroadcastButton{},
+		WaitingForButton: false,
 	}
 	broadcastMutex.Unlock()
 
@@ -247,6 +249,13 @@ You can add up to 8 buttons.`, buttonCount)
 			ParseMode:  gotgbot.ParseModeHTML,
 		},
 	)
+
+	// Set flag to wait for button input
+	broadcastMutex.Lock()
+	if state, exists := broadcastStates[adminID]; exists {
+		state.WaitingForButton = true
+	}
+	broadcastMutex.Unlock()
 
 	return nil
 }
@@ -624,6 +633,7 @@ func AdminBroadcastClearButtonsHandler(bot *gotgbot.Bot, ctx *ext.Context) error
 	broadcastMutex.Lock()
 	if state, exists := broadcastStates[adminID]; exists {
 		state.Buttons = []BroadcastButton{}
+		state.WaitingForButton = false
 	}
 	broadcastMutex.Unlock()
 
@@ -655,15 +665,7 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Handle text input
-	broadcastMutex.RLock()
-	currentState, stateExists := broadcastStates[adminID]
-	broadcastMutex.RUnlock()
-	
-	if !stateExists {
-		return ext.EndGroups
-	}
-	
-	if currentState.Text == "WAITING_FOR_INPUT" {
+	if state.Text == "WAITING_FOR_INPUT" {
 		text := ctx.EffectiveMessage.Text
 		if text == "" {
 			ctx.EffectiveMessage.Reply(bot, "Please send a text message.", nil)
@@ -712,22 +714,29 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Handle button input
-	if len(state.Buttons) > 0 && state.Buttons[len(state.Buttons)-1].Text == "WAITING_FOR_INPUT" {
+	if state.WaitingForButton {
 		text := ctx.EffectiveMessage.Text
 		parts := splitButtonInput(text)
 		if len(parts) == 2 {
 			broadcastMutex.Lock()
 			if state, exists := broadcastStates[adminID]; exists {
-				state.Buttons[len(state.Buttons)-1] = BroadcastButton{
-					Text: parts[0],
-					URL:  parts[1],
+				if len(state.Buttons) < 8 {
+					state.Buttons = append(state.Buttons, BroadcastButton{
+						Text: parts[0],
+						URL:  parts[1],
+					})
+					state.WaitingForButton = false // Clear waiting flag
+				} else {
+					broadcastMutex.Unlock()
+					ctx.EffectiveMessage.Reply(bot, "❌ Maximum 8 buttons allowed. Clear some buttons first.", nil)
+					return ext.EndGroups
 				}
 			}
 			broadcastMutex.Unlock()
 
 			ctx.EffectiveMessage.Reply(bot, "✅ Button added! Return to broadcast panel to continue.", nil)
 		} else {
-			ctx.EffectiveMessage.Reply(bot, "Invalid format. Use: Button Text | URL", nil)
+			ctx.EffectiveMessage.Reply(bot, "❌ Invalid format. Use: Button Text | URL", nil)
 		}
 		return ext.EndGroups
 	}
