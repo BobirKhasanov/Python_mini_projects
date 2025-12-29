@@ -275,9 +275,10 @@ func AdminBroadcastPreviewHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		row := []gotgbot.InlineKeyboardButton{}
 		for _, btn := range state.Buttons {
 			if btn.Text != "" && btn.Text != "WAITING_FOR_INPUT" && btn.URL != "" {
+				url := btn.URL
 				row = append(row, gotgbot.InlineKeyboardButton{
 					Text: btn.Text,
-					Url:  &btn.URL,
+					Url:  &url,
 				})
 				if len(row) == 2 {
 					inlineKeyboard = append(inlineKeyboard, row)
@@ -291,13 +292,12 @@ func AdminBroadcastPreviewHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Send preview
-	var sentMsg *gotgbot.Message
 	var err error
 
 	if state.MediaType != "" && state.MediaType != "WAITING_FOR_INPUT" && state.MediaFileID != "" {
 		switch state.MediaType {
 		case "photo":
-			sentMsg, err = bot.SendPhoto(
+			_, err = bot.SendPhoto(
 				adminID,
 				gotgbot.InputFileByID(state.MediaFileID),
 				&gotgbot.SendPhotoOpts{
@@ -309,7 +309,7 @@ func AdminBroadcastPreviewHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 				},
 			)
 		case "video":
-			sentMsg, err = bot.SendVideo(
+			_, err = bot.SendVideo(
 				adminID,
 				gotgbot.InputFileByID(state.MediaFileID),
 				&gotgbot.SendVideoOpts{
@@ -321,7 +321,7 @@ func AdminBroadcastPreviewHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 				},
 			)
 		case "document":
-			sentMsg, err = bot.SendDocument(
+			_, err = bot.SendDocument(
 				adminID,
 				gotgbot.InputFileByID(state.MediaFileID),
 				&gotgbot.SendDocumentOpts{
@@ -334,7 +334,7 @@ func AdminBroadcastPreviewHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			)
 		}
 	} else {
-		sentMsg, err = bot.SendMessage(
+		_, err = bot.SendMessage(
 			adminID,
 			previewText,
 			&gotgbot.SendMessageOpts{
@@ -428,9 +428,10 @@ func AdminBroadcastConfirmHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		row := []gotgbot.InlineKeyboardButton{}
 		for _, btn := range state.Buttons {
 			if btn.Text != "" && btn.Text != "WAITING_FOR_INPUT" && btn.URL != "" {
+				url := btn.URL
 				row = append(row, gotgbot.InlineKeyboardButton{
 					Text: btn.Text,
-					Url:  &btn.URL,
+					Url:  &url,
 				})
 				if len(row) == 2 {
 					inlineKeyboard = append(inlineKeyboard, row)

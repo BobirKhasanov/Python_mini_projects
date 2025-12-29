@@ -10,7 +10,6 @@ import (
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
 	"github.com/govdbot/govd/internal/database"
 	"github.com/govdbot/govd/internal/util"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 var userSearchStates = make(map[int64]bool) // adminID -> waiting for input
@@ -166,20 +165,26 @@ func getUserStats(ctx context.Context, userID int64) (*UserStats, error) {
 	}, nil
 }
 
-func formatUserStats(userID int64, stats *UserStats, user *gotgbot.Chat) string {
+func formatUserStats(userID int64, stats *UserStats, user *gotgbot.ChatFullInfo) string {
 	text := fmt.Sprintf(`👤 <b>User Information</b>
 
 <b>User ID:</b> %d`, userID)
 
 	if user != nil {
 		if user.Type == "private" {
-			text += fmt.Sprintf("\n<b>Username:</b> @%s", user.Username)
-			text += fmt.Sprintf("\n<b>First Name:</b> %s", user.FirstName)
+			if user.Username != "" {
+				text += fmt.Sprintf("\n<b>Username:</b> @%s", user.Username)
+			}
+			if user.FirstName != "" {
+				text += fmt.Sprintf("\n<b>First Name:</b> %s", user.FirstName)
+			}
 			if user.LastName != "" {
 				text += fmt.Sprintf("\n<b>Last Name:</b> %s", user.LastName)
 			}
 		} else {
-			text += fmt.Sprintf("\n<b>Title:</b> %s", user.Title)
+			if user.Title != "" {
+				text += fmt.Sprintf("\n<b>Title:</b> %s", user.Title)
+			}
 		}
 	}
 
