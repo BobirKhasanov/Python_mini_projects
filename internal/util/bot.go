@@ -287,6 +287,14 @@ func IsBotAdmin(ctx *ext.Context) bool {
 	if chatType != gotgbot.ChatTypePrivate {
 		return false
 	}
-	userID := ctx.EffectiveMessage.From.Id
+	// Get user ID from EffectiveUser (works for both messages and callbacks)
+	var userID int64
+	if ctx.EffectiveUser != nil {
+		userID = ctx.EffectiveUser.Id
+	} else if ctx.EffectiveMessage != nil && ctx.EffectiveMessage.From != nil {
+		userID = ctx.EffectiveMessage.From.Id
+	} else {
+		return false
+	}
 	return slices.Contains(config.Env.Admins, userID)
 }
