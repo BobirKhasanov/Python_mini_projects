@@ -273,7 +273,8 @@ func AdminBroadcastPreviewHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	var inlineKeyboard [][]gotgbot.InlineKeyboardButton
 	if len(state.Buttons) > 0 {
 		row := []gotgbot.InlineKeyboardButton{}
-		for _, btn := range state.Buttons {
+		for i := range state.Buttons {
+			btn := &state.Buttons[i]
 			if btn.Text != "" && btn.Text != "WAITING_FOR_INPUT" && btn.URL != "" {
 				btnURL := btn.URL // Copy to avoid loop variable issue
 				row = append(row, gotgbot.InlineKeyboardButton{
@@ -426,7 +427,8 @@ func AdminBroadcastConfirmHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	var inlineKeyboard [][]gotgbot.InlineKeyboardButton
 	if len(state.Buttons) > 0 {
 		row := []gotgbot.InlineKeyboardButton{}
-		for _, btn := range state.Buttons {
+		for i := range state.Buttons {
+			btn := &state.Buttons[i]
 			if btn.Text != "" && btn.Text != "WAITING_FOR_INPUT" && btn.URL != "" {
 				btnURL := btn.URL // Copy to avoid loop variable issue
 				row = append(row, gotgbot.InlineKeyboardButton{
