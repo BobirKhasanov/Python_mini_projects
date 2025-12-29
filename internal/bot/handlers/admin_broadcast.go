@@ -668,7 +668,11 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Handle text input
-	if state.Text == "WAITING_FOR_INPUT" {
+	broadcastMutex.RLock()
+	currentTextState := state.Text
+	broadcastMutex.RUnlock()
+	
+	if currentTextState == "WAITING_FOR_INPUT" {
 		text := ctx.EffectiveMessage.Text
 		if text == "" {
 			ctx.EffectiveMessage.Reply(bot, "Please send a text message.", nil)
@@ -676,8 +680,8 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 
 		broadcastMutex.Lock()
-		if state, exists := broadcastStates[adminID]; exists {
-			state.Text = text
+		if stateToUpdate, exists := broadcastStates[adminID]; exists {
+			stateToUpdate.Text = text
 		}
 		broadcastMutex.Unlock()
 
