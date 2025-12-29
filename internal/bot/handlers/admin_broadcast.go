@@ -572,6 +572,57 @@ Success rate: %.1f%%`, len(chats), sent, failed, float64(sent)/float64(len(chats
 	return nil
 }
 
+// AdminBroadcastRemoveMediaHandler removes media from broadcast
+func AdminBroadcastRemoveMediaHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	ok := util.IsBotAdmin(ctx)
+	if !ok {
+		return ext.EndGroups
+	}
+
+	if ctx.CallbackQuery == nil {
+		return ext.EndGroups
+	}
+
+	adminID := ctx.EffectiveUser.Id
+	broadcastMutex.Lock()
+	if state, exists := broadcastStates[adminID]; exists {
+		state.MediaType = ""
+		state.MediaFileID = ""
+	}
+	broadcastMutex.Unlock()
+
+	ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
+		Text: "Media removed",
+	})
+
+	return AdminBroadcastHandler(bot, ctx)
+}
+
+// AdminBroadcastClearButtonsHandler clears all buttons
+func AdminBroadcastClearButtonsHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	ok := util.IsBotAdmin(ctx)
+	if !ok {
+		return ext.EndGroups
+	}
+
+	if ctx.CallbackQuery == nil {
+		return ext.EndGroups
+	}
+
+	adminID := ctx.EffectiveUser.Id
+	broadcastMutex.Lock()
+	if state, exists := broadcastStates[adminID]; exists {
+		state.Buttons = []BroadcastButton{}
+	}
+	broadcastMutex.Unlock()
+
+	ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
+		Text: "All buttons cleared",
+	})
+
+	return AdminBroadcastButtonHandler(bot, ctx)
+}
+
 // HandleBroadcastInput processes text/media input for broadcast
 func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	ok := util.IsBotAdmin(ctx)
