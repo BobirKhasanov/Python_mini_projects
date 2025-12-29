@@ -24,7 +24,12 @@ func AdminPanelHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	text := `🔧 <b>Admin Panel</b>
 
-Welcome to the admin control panel. Select an option below to manage the bot.`
+Welcome to the admin control panel.
+
+<b>Available Features:</b>
+• 📢 Broadcast - Send messages to all users
+• 📊 Statistics - View detailed statistics
+• 🔍 User Search - Search users by ID and view stats`
 
 	keyboard := getAdminMainKeyboard()
 
@@ -504,49 +509,21 @@ func getAdminMainKeyboard() gotgbot.InlineKeyboardMarkup {
 		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
 			{
 				{
+					Text:         "📢 Broadcast",
+					CallbackData: "admin:broadcast",
+				},
+			},
+			{
+				{
 					Text:         "📊 Statistics",
 					CallbackData: "admin:stats",
 				},
 				{
-					Text:         "🤖 Bot Info",
-					CallbackData: "admin:botinfo",
+					Text:         "🔍 User Search",
+					CallbackData: "admin:usersearch",
 				},
 			},
 			{
-				{
-					Text:         "💾 Database",
-					CallbackData: "admin:database",
-				},
-				{
-					Text:         "⚙️ Settings",
-					CallbackData: "admin:settings",
-				},
-			},
-			{
-				{
-					Text:         "🔌 Extractors",
-					CallbackData: "admin:extractors",
-				},
-				{
-					Text:         "👥 Users",
-					CallbackData: "admin:users",
-				},
-			},
-			{
-				{
-					Text:         "🔍 Errors",
-					CallbackData: "admin:errors",
-				},
-				{
-					Text:         "🗑️ Cache",
-					CallbackData: "admin:cache",
-				},
-			},
-			{
-				{
-					Text:         "🔄 Refresh",
-					CallbackData: "admin:panel",
-				},
 				{
 					Text:         "❌ Close",
 					CallbackData: "close",

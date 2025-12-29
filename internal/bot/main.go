@@ -206,38 +206,64 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		callbackquery.Equal("admin:panel"),
 		botHandlers.AdminPanelHandler,
 	))
+	
+	// Statistics
 	dispatcher.AddHandler(handlers.NewCallback(
 		callbackquery.Equal("admin:stats"),
 		botHandlers.AdminStatsHandler,
 	))
 	dispatcher.AddHandler(handlers.NewCallback(
-		callbackquery.Equal("admin:botinfo"),
-		botHandlers.AdminBotInfoHandler,
+		callbackquery.Prefix("admin:stats:"),
+		botHandlers.AdminStatsPeriodHandler,
+	))
+	
+	// User Search
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Equal("admin:usersearch"),
+		botHandlers.AdminUserSearchHandler,
+	))
+	dispatcher.AddHandlerToGroup(handlers.NewMessage(
+		message.Text,
+		botHandlers.HandleUserSearchInput,
+	), 10) // Higher priority to catch user search input
+	
+	// Broadcast
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Equal("admin:broadcast"),
+		botHandlers.AdminBroadcastHandler,
 	))
 	dispatcher.AddHandler(handlers.NewCallback(
-		callbackquery.Equal("admin:database"),
-		botHandlers.AdminDatabaseHandler,
+		callbackquery.Equal("admin:broadcast:text"),
+		botHandlers.AdminBroadcastTextHandler,
 	))
 	dispatcher.AddHandler(handlers.NewCallback(
-		callbackquery.Equal("admin:extractors"),
-		botHandlers.AdminExtractorsHandler,
+		callbackquery.Equal("admin:broadcast:media"),
+		botHandlers.AdminBroadcastMediaHandler,
 	))
 	dispatcher.AddHandler(handlers.NewCallback(
-		callbackquery.Equal("admin:users"),
-		botHandlers.AdminUsersHandler,
+		callbackquery.Equal("admin:broadcast:buttons"),
+		botHandlers.AdminBroadcastButtonHandler,
 	))
 	dispatcher.AddHandler(handlers.NewCallback(
-		callbackquery.Equal("admin:errors"),
-		botHandlers.AdminErrorsHandler,
+		callbackquery.Equal("admin:broadcast:preview"),
+		botHandlers.AdminBroadcastPreviewHandler,
 	))
 	dispatcher.AddHandler(handlers.NewCallback(
-		callbackquery.Equal("admin:cache"),
-		botHandlers.AdminCacheHandler,
+		callbackquery.Equal("admin:broadcast:confirm"),
+		botHandlers.AdminBroadcastConfirmHandler,
 	))
 	dispatcher.AddHandler(handlers.NewCallback(
-		callbackquery.Equal("admin:settings"),
-		botHandlers.AdminSettingsHandler,
+		callbackquery.Equal("admin:broadcast:remove_media"),
+		botHandlers.AdminBroadcastRemoveMediaHandler,
 	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Equal("admin:broadcast:clear_buttons"),
+		botHandlers.AdminBroadcastClearButtonsHandler,
+	))
+	dispatcher.AddHandlerToGroup(handlers.NewMessage(
+		message.All,
+		botHandlers.HandleBroadcastInput,
+	), 10) // Higher priority to catch broadcast input
 
 	// whitelist
 	if len(config.Env.Whitelist) > 0 {
