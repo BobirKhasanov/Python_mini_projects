@@ -67,15 +67,6 @@ func HandleUserSearchInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	adminID := ctx.EffectiveUser.Id
-	
-	// Don't process if broadcast is waiting for input
-	broadcastMutex.RLock()
-	broadcastState, broadcastExists := broadcastStates[adminID]
-	broadcastMutex.RUnlock()
-	if broadcastExists && (broadcastState.Text == "WAITING_FOR_INPUT" || broadcastState.MediaType == "WAITING_FOR_INPUT") {
-		return ext.EndGroups // Let broadcast handler process this
-	}
-	
 	if !userSearchStates[adminID] {
 		return ext.EndGroups
 	}
