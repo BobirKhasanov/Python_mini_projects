@@ -6,9 +6,17 @@ import (
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
 	"github.com/govdbot/govd/internal/config"
+	"github.com/govdbot/govd/internal/util"
 )
 
 func WhitelistHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	// Allow admins to bypass whitelist for callbacks
+	if ctx.CallbackQuery != nil {
+		if util.IsBotAdmin(ctx) {
+			return ext.ContinueGroups
+		}
+	}
+	
 	var effectiveID int64
 	switch {
 	case ctx.EffectiveChat != nil:
