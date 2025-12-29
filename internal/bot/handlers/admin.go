@@ -54,39 +54,7 @@ Welcome to the admin control panel.
 	return ext.EndGroups
 }
 
-// AdminStatsHandler shows detailed statistics
-func AdminStatsHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
-	ok := util.IsBotAdmin(ctx)
-	if !ok {
-		return ext.EndGroups
-	}
-
-	if ctx.CallbackQuery == nil {
-		return ext.EndGroups
-	}
-
-	// Show stats with "all" period by default
-	text, err := formatMessage("all")
-	if err != nil {
-		ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
-			Text:      "Failed to get stats",
-			ShowAlert: true,
-		})
-		return nil
-	}
-
-	keyboard := getStatsKeyboard()
-
-	ctx.CallbackQuery.Answer(bot, nil)
-	ctx.EffectiveMessage.EditText(
-		bot, text,
-		&gotgbot.EditMessageTextOpts{
-			ReplyMarkup: keyboard,
-			ParseMode:   gotgbot.ParseModeHTML,
-		},
-	)
-	return nil
-}
+// AdminStatsHandler is now in admin_stats.go
 
 // AdminBotInfoHandler shows bot information
 func AdminBotInfoHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
