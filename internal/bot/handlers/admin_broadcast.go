@@ -42,24 +42,14 @@ func AdminBroadcastHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Initialize broadcast state
+	// Get or initialize broadcast state (don't reset if it already exists)
 	adminID := ctx.EffectiveUser.Id
-	broadcastMutex.Lock()
-	broadcastStates[adminID] = &BroadcastState{
-		Text:             "",
-		MediaType:        "",
-		Buttons:          []BroadcastButton{},
-		WaitingForButton: false,
-	}
-	broadcastMutex.Unlock()
-
-	// Get current state (already initialized above)
 	broadcastMutex.RLock()
 	state, exists := broadcastStates[adminID]
 	broadcastMutex.RUnlock()
 
 	if !exists {
-		// This shouldn't happen, but handle it gracefully
+		// Initialize state only if it doesn't exist
 		broadcastMutex.Lock()
 		broadcastStates[adminID] = &BroadcastState{
 			Text:             "",
