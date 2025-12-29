@@ -5,8 +5,6 @@ import (
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
-	"github.com/govdbot/govd/internal/localization"
-	"github.com/govdbot/govd/internal/util"
 )
 
 // prevents the bot from processing a large

@@ -279,7 +279,7 @@ func AdminBroadcastPreviewHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 				btnURL := btn.URL // Copy to avoid loop variable issue
 				row = append(row, gotgbot.InlineKeyboardButton{
 					Text: btn.Text,
-					Url:  &btnURL, // Use pointer to string
+					Url:  &btnURL,
 				})
 				if len(row) == 2 {
 					inlineKeyboard = append(inlineKeyboard, row)
@@ -433,7 +433,7 @@ func AdminBroadcastConfirmHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 				btnURL := btn.URL // Copy to avoid loop variable issue
 				row = append(row, gotgbot.InlineKeyboardButton{
 					Text: btn.Text,
-					Url:  &btnURL, // Use pointer to string
+					Url:  &btnURL,
 				})
 				if len(row) == 2 {
 					inlineKeyboard = append(inlineKeyboard, row)
