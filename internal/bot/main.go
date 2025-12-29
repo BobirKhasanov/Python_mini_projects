@@ -263,7 +263,7 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 	dispatcher.AddHandlerToGroup(handlers.NewMessage(
 		message.All,
 		botHandlers.HandleBroadcastInput,
-	), 10) // Higher priority to catch broadcast input
+	), 15) // Higher priority than user search to catch broadcast input first
 
 	// whitelist
 	if len(config.Env.Whitelist) > 0 {
