@@ -656,10 +656,15 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Handle text input - check state while holding the lock
-	if state.Text == "WAITING_FOR_INPUT" {
+	// Read all state values while holding the lock
+	textWaiting := state.Text == "WAITING_FOR_INPUT"
+	mediaWaiting := state.MediaType == "WAITING_FOR_INPUT"
+	buttonWaiting := state.WaitingForButton
+	broadcastMutex.RUnlock() // Unlock before processing
+
+	// Handle text input
+	if textWaiting {
 		text := ctx.EffectiveMessage.Text
-		broadcastMutex.RUnlock() // Unlock before processing
 		if text == "" {
 			ctx.EffectiveMessage.Reply(bot, "Please send a text message.", nil)
 			return ext.EndGroups
@@ -676,7 +681,7 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Handle media input
-	if state.MediaType == "WAITING_FOR_INPUT" {
+	if mediaWaiting {
 		var mediaType string
 		var fileID string
 
