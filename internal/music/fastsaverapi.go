@@ -69,16 +69,22 @@ func RecognizeAndSearchMusic(fileURL string) ([]*SongResult, error) {
 		return nil, fmt.Errorf("failed to read response: %w", err)
 	}
 
+	bodyStr := string(body)
+	logger.L.Infof("FastSaverAPI recognize response: status=%d, body=%s", resp.StatusCode, bodyStr)
+
 	if resp.StatusCode != http.StatusOK {
-		logger.L.Errorf("FastSaverAPI recognize error: status=%d, body=%s", resp.StatusCode, string(body))
+		logger.L.Errorf("FastSaverAPI recognize error: status=%d, body=%s", resp.StatusCode, bodyStr)
 		return nil, fmt.Errorf("API error: %d", resp.StatusCode)
 	}
 
 	var apiResp FastSaverRecognitionResponse
 	if err := json.Unmarshal(body, &apiResp); err != nil {
-		logger.L.Errorf("Failed to decode FastSaverAPI recognition response: %v, body: %s", err, string(body))
+		logger.L.Errorf("Failed to decode FastSaverAPI recognition response: %v, body: %s", err, bodyStr)
 		return nil, fmt.Errorf("failed to decode response: %w", err)
 	}
+
+	logger.L.Infof("FastSaverAPI recognition parsed: status=%s, message=%s, hasData=%v", 
+		apiResp.Status, apiResp.Message, apiResp.Data.Title != "")
 
 	if apiResp.Status != "success" {
 		logger.L.Warnf("FastSaverAPI recognition failed: status=%s, message=%s", apiResp.Status, apiResp.Message)
