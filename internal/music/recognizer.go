@@ -198,13 +198,16 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	// Prepare request
 	httpMethod := "POST"
 	httpURL := fmt.Sprintf("https://%s/v1/identify", r.acrCloudHost)
+	httpURI := "/v1/identify" // URI path for signature (not full URL)
 	dataType := "audio"
 	signatureVersion := "1"
 	timestamp := time.Now().Unix()
 
-	// Create signature
+	// Create signature - ACRCloud requires URI path, not full URL
 	stringToSign := fmt.Sprintf("%s\n%s\n%s\n%s\n%d",
-		httpMethod, httpURL, dataType, signatureVersion, timestamp)
+		httpMethod, httpURI, dataType, signatureVersion, timestamp)
+	
+	logger.L.Debugf("ACRCloud signature stringToSign: %q", stringToSign)
 	
 	mac := hmac.New(sha1.New, []byte(secret))
 	mac.Write([]byte(stringToSign))
