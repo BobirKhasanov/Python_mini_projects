@@ -106,112 +106,35 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Get file info
+	// Get file info to construct public URL (Telegram file URLs are publicly accessible)
 	videoFile, err := bot.GetFile(video.FileId, nil)
 	if err != nil {
-		statusMsg.EditText(bot, "❌ Video yuklab olinmadi", nil)
-		return ext.EndGroups
-	}
-
-	// Create temp directory
-	tempDir := filepath.Join(os.TempDir(), fmt.Sprintf("music_%d", chatID))
-	os.MkdirAll(tempDir, 0755)
-	defer os.RemoveAll(tempDir)
-
-	videoPath := filepath.Join(tempDir, "video.mp4")
-	
-	// Download video file using HTTP
-	fileURL := fmt.Sprintf("https://api.telegram.org/file/bot%s/%s", config.Env.BotToken, videoFile.FilePath)
-	resp, err := http.Get(fileURL)
-	if err != nil {
-		logger.L.Errorf("Failed to download video file: %v", err)
-		statusMsg.EditText(bot, "❌ Video yuklab olinmadi", nil)
-		return ext.EndGroups
-	}
-	defer resp.Body.Close()
-
-	// Save to file
-	outFile, err := os.Create(videoPath)
-	if err != nil {
-		logger.L.Errorf("Failed to create video file: %v", err)
-		statusMsg.EditText(bot, "❌ Video yuklab olinmadi", nil)
-		return ext.EndGroups
-	}
-	defer outFile.Close()
-
-	_, err = io.Copy(outFile, resp.Body)
-	if err != nil {
-		logger.L.Errorf("Failed to save video file: %v", err)
-		statusMsg.EditText(bot, "❌ Video yuklab olinmadi", nil)
-		return ext.EndGroups
-	}
-	
-	logger.L.Infof("Video downloaded successfully: %s", videoPath)
-
-	// Recognize music using ACRCloud/AudD to get song title and artist
-	logger.L.Infof("Starting music recognition for video: %s", videoPath)
-	song, err := getMusicRecognizer().RecognizeMusic(videoPath)
-	
-	var searchQuery string
-	if err != nil {
-		logger.L.Warnf("Music recognition failed, will try generic search: %v", err)
-		// If recognition fails, we can't search for specific songs
-		errorMsg := "❌ **Qo'shiq aniqlanmadi**\n\n"
-		if strings.Contains(err.Error(), "credentials not configured") {
-			errorMsg += "Musiqa aniqlash xizmati sozlangan emas.\n\nIltimos, administrator bilan bog'laning."
-		} else if strings.Contains(err.Error(), "ffmpeg") {
-			errorMsg += "Video audio qismini ajratib bo'lmadi.\n\nBoshqa video bilan urinib ko'ring."
-		} else {
-			errorMsg += "Qo'shiq topilmadi yoki xatolik yuz berdi.\n\nBoshqa video bilan urinib ko'ring."
+		logger.L.Errorf("Failed to get video file info: %v", err)
+		_, _, editErr := statusMsg.EditText(bot, "❌ Video fayli ma'lumotlari olinmadi", &gotgbot.EditMessageTextOpts{
+			ParseMode: gotgbot.ParseModeMarkdown,
+		})
+		if editErr != nil {
+			bot.SendMessage(chatID, "❌ Video fayli ma'lumotlari olinmadi", nil)
 		}
+		return ext.EndGroups
+	}
+
+	// Construct publicly accessible Telegram file URL
+	// Telegram file URLs are publicly accessible: https://api.telegram.org/file/bot{token}/{file_path}
+	publicFileURL := fmt.Sprintf("https://api.telegram.org/file/bot%s/%s", config.Env.BotToken, videoFile.FilePath)
+	logger.L.Infof("Using public file URL for recognition: %s", publicFileURL)
+
+	// Recognize music using FastSaverAPI (it accepts publicly accessible URLs)
+	logger.L.Infof("Starting music recognition with FastSaverAPI for video: %s", publicFileURL)
+	results, err := music.RecognizeAndSearchMusic(publicFileURL)
+	if err != nil || len(results) == 0 {
+		logger.L.Warnf("FastSaverAPI search failed: %v", err)
+		errorMsg := "❌ **Qo'shiq topilmadi**\n\nQo'shiq varianti topilmadi yoki xatolik yuz berdi.\n\nBoshqa video bilan urinib ko'ring."
 		_, _, editErr := statusMsg.EditText(bot, errorMsg, &gotgbot.EditMessageTextOpts{
 			ParseMode: gotgbot.ParseModeMarkdown,
 		})
 		if editErr != nil {
-			logger.L.Errorf("Failed to edit error message: %v", editErr)
 			bot.SendMessage(chatID, errorMsg, &gotgbot.SendMessageOpts{
-				ParseMode: gotgbot.ParseModeMarkdown,
-			})
-		}
-		return ext.EndGroups
-	}
-	
-	logger.L.Infof("Music recognized successfully: %s - %s", song.Artist, song.Title)
-
-	// Build search query from recognized song
-	if song.Artist != "" && song.Title != "" {
-		searchQuery = fmt.Sprintf("%s %s", song.Artist, song.Title)
-	} else if song.Title != "" {
-		searchQuery = song.Title
-	} else {
-		searchQuery = fmt.Sprintf("%s %s", song.Artist, song.Title)
-	}
-
-	// Search for song variants using FastSaverAPI
-	logger.L.Infof("Searching for song variants: %s", searchQuery)
-	results, searchErr := music.SearchMusicByQuery(searchQuery)
-	if searchErr != nil || len(results) == 0 {
-		logger.L.Warnf("FastSaverAPI search failed, showing recognized song info only: %v", searchErr)
-		// Fallback: show recognized song info without download options
-		var infoParts []string
-		infoParts = append(infoParts, fmt.Sprintf("🎵 **%s**", escapeMarkdown(song.Title)))
-		if song.Artist != "" {
-			infoParts = append(infoParts, fmt.Sprintf("👤 %s", escapeMarkdown(song.Artist)))
-		}
-		if song.Album != "" {
-			infoParts = append(infoParts, fmt.Sprintf("💿 %s", escapeMarkdown(song.Album)))
-		}
-		if song.Duration > 0 {
-			infoParts = append(infoParts, fmt.Sprintf("⏱ %s", music.FormatDuration(song.Duration)))
-		}
-		infoText := strings.Join(infoParts, "\n")
-		infoText += "\n\n❌ Qo'shiq varianti topilmadi."
-
-		_, _, editErr := statusMsg.EditText(bot, infoText, &gotgbot.EditMessageTextOpts{
-			ParseMode: gotgbot.ParseModeMarkdown,
-		})
-		if editErr != nil {
-			bot.SendMessage(chatID, infoText, &gotgbot.SendMessageOpts{
 				ParseMode: gotgbot.ParseModeMarkdown,
 			})
 		}
@@ -238,13 +161,8 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		resultLines = append(resultLines, fmt.Sprintf("%d. %s", i+1, line))
 	}
 
-	// Build result text with artist and title header
-	resultText := ""
-	if song.Artist != "" && song.Title != "" {
-		resultText = fmt.Sprintf("🎵 **%s — %s**\n\n", escapeMarkdown(song.Artist), escapeMarkdown(song.Title))
-	} else {
-		resultText = fmt.Sprintf("🎵 **%s**\n\n", escapeMarkdown(song.Title))
-	}
+	// Build result text with header (use first result's artist/title or generic header)
+	resultText := "🎵 **Topilgan qo'shiqlar:**\n\n"
 	resultText += strings.Join(resultLines, "\n")
 
 	// Create keyboard with numbered buttons (1, 2, 3, 4, 5)

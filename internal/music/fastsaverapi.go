@@ -15,30 +15,123 @@ import (
 type FastSaverAPIResponse struct {
 	Status string `json:"status"`
 	Data   []struct {
-		ID       string `json:"id"`
-		Title    string `json:"title"`
-		Artist   string `json:"artist"`
-		Duration int    `json:"duration"`
-		URL      string `json:"url"`
+		ID        string `json:"id"`
+		Title     string `json:"title"`
+		Artist    string `json:"artist"`
+		Duration  int    `json:"duration"`
+		URL       string `json:"url"`
 		Thumbnail string `json:"thumbnail"`
+		Shortcode string `json:"shortcode"` // YouTube video ID
 	} `json:"data"`
 	Message string `json:"message"`
 }
 
-// RecognizeAndSearchMusic recognizes music from video and searches for download links
-func RecognizeAndSearchMusic(videoPath string) ([]*SongResult, error) {
+type FastSaverRecognitionResponse struct {
+	Status string `json:"status"`
+	Data   struct {
+		Title    string   `json:"title"`
+		Artist   string   `json:"artist"`
+		Duration int      `json:"duration"`
+		Shortcode string  `json:"shortcode"` // YouTube video ID
+		Results  []struct {
+			Title     string `json:"title"`
+			Artist    string `json:"artist"`
+			Duration  int    `json:"duration"`
+			Shortcode string `json:"shortcode"`
+		} `json:"results"`
+	} `json:"data"`
+	Message string `json:"message"`
+}
+
+// RecognizeAndSearchMusic recognizes music from video file URL using FastSaverAPI
+// fileURL should be a publicly accessible URL to the video/audio file
+func RecognizeAndSearchMusic(fileURL string) ([]*SongResult, error) {
 	token := config.Env.FastSaverAPIToken
 	if token == "" {
 		return nil, fmt.Errorf("FastSaverAPI token not configured")
 	}
 
-	// Step 1: Upload audio and recognize (using existing recognition first to get song info)
-	// For now, we'll use a generic search approach
-	// In production, you'd upload the audio file to FastSaverAPI for recognition
-	
-	// For now, return empty - we'll implement the actual API call
-	// This is a placeholder structure
-	return nil, fmt.Errorf("FastSaverAPI integration pending")
+	// Call FastSaverAPI recognize-music endpoint
+	apiURL := fmt.Sprintf("https://fastsaverapi.com/recognize-music?file_url=%s&token=%s",
+		url.QueryEscape(fileURL), token)
+
+	logger.L.Infof("Calling FastSaverAPI recognize-music: %s", fileURL)
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Get(apiURL)
+	if err != nil {
+		return nil, fmt.Errorf("failed to recognize music: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read response: %w", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		logger.L.Errorf("FastSaverAPI recognize error: status=%d, body=%s", resp.StatusCode, string(body))
+		return nil, fmt.Errorf("API error: %d", resp.StatusCode)
+	}
+
+	var apiResp FastSaverRecognitionResponse
+	if err := json.Unmarshal(body, &apiResp); err != nil {
+		logger.L.Errorf("Failed to decode FastSaverAPI recognition response: %v, body: %s", err, string(body))
+		return nil, fmt.Errorf("failed to decode response: %w", err)
+	}
+
+	if apiResp.Status != "success" {
+		logger.L.Warnf("FastSaverAPI recognition failed: status=%s, message=%s", apiResp.Status, apiResp.Message)
+		return nil, fmt.Errorf("recognition failed: %s", apiResp.Message)
+	}
+
+	// Convert recognition results to SongResult format
+	results := make([]*SongResult, 0)
+
+	// Add the main recognized result
+	if apiResp.Data.Title != "" {
+		duration := FormatDuration(apiResp.Data.Duration)
+		if duration == "" && apiResp.Data.Duration > 0 {
+			duration = fmt.Sprintf("%d:%02d", apiResp.Data.Duration/60, apiResp.Data.Duration%60)
+		}
+
+		youtubeURL := ""
+		if apiResp.Data.Shortcode != "" {
+			youtubeURL = fmt.Sprintf("https://www.youtube.com/watch?v=%s", apiResp.Data.Shortcode)
+		}
+
+		results = append(results, &SongResult{
+			Title:    apiResp.Data.Title,
+			Artist:   apiResp.Data.Artist,
+			Duration: duration,
+			URL:      youtubeURL,
+			Source:   "fastsaverapi",
+		})
+	}
+
+	// Add additional results if available
+	for _, result := range apiResp.Data.Results {
+		duration := FormatDuration(result.Duration)
+		if duration == "" && result.Duration > 0 {
+			duration = fmt.Sprintf("%d:%02d", result.Duration/60, result.Duration%60)
+		}
+
+		youtubeURL := ""
+		if result.Shortcode != "" {
+			youtubeURL = fmt.Sprintf("https://www.youtube.com/watch?v=%s", result.Shortcode)
+		}
+
+		results = append(results, &SongResult{
+			Title:    result.Title,
+			Artist:   result.Artist,
+			Duration: duration,
+			URL:      youtubeURL,
+			Source:   "fastsaverapi",
+		})
+	}
+
+	logger.L.Infof("FastSaverAPI recognition successful: found %d results", len(results))
+	return results, nil
 }
 
 // SearchMusicByQuery searches for music using FastSaverAPI
@@ -48,10 +141,11 @@ func SearchMusicByQuery(query string) ([]*SongResult, error) {
 		return nil, fmt.Errorf("FastSaverAPI token not configured")
 	}
 
-	// API endpoint - adjust this URL based on actual FastSaverAPI documentation
-	// Common patterns: /search, /find, /recognize
-	apiURL := fmt.Sprintf("https://fastsaverapi.com/api/search?q=%s&token=%s", 
+	// API endpoint: GET /search-music
+	apiURL := fmt.Sprintf("https://fastsaverapi.com/search-music?q=%s&token=%s",
 		url.QueryEscape(query), token)
+
+	logger.L.Infof("Calling FastSaverAPI search-music: %s", query)
 
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Get(apiURL)
