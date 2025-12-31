@@ -245,18 +245,19 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 
-	// Set Content-Type with exact boundary match
+	// Set headers in the order ACRCloud expects
+	// Content-Type must be set first for multipart requests
 	contentType := fmt.Sprintf("multipart/form-data; boundary=%s", boundary)
 	req.Header.Set("Content-Type", contentType)
 	
-	logger.L.Debugf("ACRCloud request: Content-Type=%s, bodySize=%d", contentType, requestBody.Len())
-	req.Header.Set("Access-Key", accessKey) // Use trimmed access key
+	// ACRCloud authentication headers
+	req.Header.Set("Access-Key", accessKey)
 	req.Header.Set("Signature-Version", signatureVersion)
 	req.Header.Set("Signature", signature)
 	req.Header.Set("Timestamp", fmt.Sprintf("%d", timestamp))
 	
-	logger.L.Debugf("ACRCloud request headers: Access-Key=%s (len=%d), Signature-Version=%s, Timestamp=%d", 
-		accessKey, len(accessKey), signatureVersion, timestamp)
+	logger.L.Infof("ACRCloud request: Content-Type=%s, bodySize=%d, Access-Key=%s, Timestamp=%d", 
+		contentType, requestBody.Len(), accessKey, timestamp)
 
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)
