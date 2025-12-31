@@ -203,18 +203,19 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	signatureVersion := "1"
 	timestamp := time.Now().Unix()
 
-	// Create signature - ACRCloud requires URI path, not full URL
-	stringToSign := fmt.Sprintf("%s\n%s\n%s\n%s\n%d",
-		httpMethod, httpURI, dataType, signatureVersion, timestamp)
+	// Create signature according to ACRCloud API documentation
+	// Format: httpMethod + "\n" + httpUri + "\n" + accessKey + "\n" + dataType + "\n" + signatureVersion + "\n" + timestamp
+	stringToSign := fmt.Sprintf("%s\n%s\n%s\n%s\n%s\n%d",
+		httpMethod, httpURI, accessKey, dataType, signatureVersion, timestamp)
 	
-	logger.L.Debugf("ACRCloud signature stringToSign: %q", stringToSign)
+	logger.L.Infof("ACRCloud signature stringToSign: %q", stringToSign)
 	
 	mac := hmac.New(sha1.New, []byte(secret))
 	mac.Write([]byte(stringToSign))
 	signature := base64.StdEncoding.EncodeToString(mac.Sum(nil))
 	
-	logger.L.Infof("ACRCloud signature: stringToSign=%q, signatureLen=%d, signaturePreview=%s...", 
-		stringToSign, len(signature), func() string {
+	logger.L.Infof("ACRCloud signature created: signatureLen=%d, signaturePreview=%s...", 
+		len(signature), func() string {
 			if len(signature) > 8 {
 				return signature[:8]
 			}
