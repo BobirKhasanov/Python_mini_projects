@@ -205,10 +205,16 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 
 	// Create signature according to ACRCloud API documentation
 	// Format: httpMethod + "\n" + httpUri + "\n" + accessKey + "\n" + dataType + "\n" + signatureVersion + "\n" + timestamp
+	// Note: Each component should be on a separate line with \n
 	stringToSign := fmt.Sprintf("%s\n%s\n%s\n%s\n%s\n%d",
 		httpMethod, httpURI, accessKey, dataType, signatureVersion, timestamp)
 	
-	logger.L.Infof("ACRCloud signature stringToSign: %q", stringToSign)
+	// Verify stringToSign format (should have exactly 5 newlines)
+	newlineCount := strings.Count(stringToSign, "\n")
+	logger.L.Infof("ACRCloud signature stringToSign: %q (newlines=%d)", stringToSign, newlineCount)
+	if newlineCount != 5 {
+		logger.L.Warnf("ACRCloud stringToSign has %d newlines, expected 5", newlineCount)
+	}
 	
 	mac := hmac.New(sha1.New, []byte(secret))
 	mac.Write([]byte(stringToSign))
