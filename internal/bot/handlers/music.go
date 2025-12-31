@@ -17,8 +17,12 @@ import (
 
 var musicRecognizer *music.Recognizer
 
-func init() {
-	musicRecognizer = music.NewRecognizer()
+// getMusicRecognizer returns the music recognizer, initializing it lazily
+func getMusicRecognizer() *music.Recognizer {
+	if musicRecognizer == nil {
+		musicRecognizer = music.NewRecognizer()
+	}
+	return musicRecognizer
 }
 
 // MusicRecognitionHandler handles music recognition from video messages
