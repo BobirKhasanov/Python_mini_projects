@@ -66,11 +66,11 @@ func SendFormats(
 		
 		util.SendMediaAction(bot, chatID, format.Format.Type)
 
-		// Create keyboard with music recognition button
+		// Create keyboard with music download button
 		keyboard := [][]gotgbot.InlineKeyboardButton{
 			{
 				{
-					Text:         "🎵 Qo'shiqni aniqlash",
+					Text:         "🎵 Qo'shiqni yuklab olish",
 					CallbackData: "music:recognize",
 				},
 			},
@@ -200,16 +200,16 @@ func SendFormats(
 			if len(msgs) > 0 && len(chunk) > 0 && chunk[0].Format.Type == database.MediaTypeVideo {
 				firstMsg := msgs[0]
 				if firstMsg.Video != nil {
-					// Send a follow-up message with the music recognition button
+					// Send a follow-up message with the music download button
 					keyboard := [][]gotgbot.InlineKeyboardButton{
 						{
 							{
-								Text:         "🎵 Qo'shiqni aniqlash",
+								Text:         "🎵 Qo'shiqni yuklab olish",
 								CallbackData: "music:recognize",
 							},
 						},
 					}
-					bot.SendMessage(chatID, "🎵 Video ichidagi qo'shiqni aniqlash uchun tugmani bosing:", &gotgbot.SendMessageOpts{
+					bot.SendMessage(chatID, "🎵 Video ichidagi qo'shiqni yuklab olish uchun tugmani bosing:", &gotgbot.SendMessageOpts{
 						ReplyParameters: &gotgbot.ReplyParameters{
 							MessageId: firstMsg.MessageId,
 						},

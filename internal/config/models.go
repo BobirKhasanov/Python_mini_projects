@@ -52,6 +52,7 @@ type EnvConfig struct {
 	ACRCloudAccessKey string
 	ACRCloudSecret    string
 	AuddToken         string
+	FastSaverAPIToken string
 }
 
 type ExtractorConfig struct {

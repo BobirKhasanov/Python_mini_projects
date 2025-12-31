@@ -1,12 +1,16 @@
 package handlers
 
 import (
+	"crypto/md5"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
@@ -15,13 +19,33 @@ import (
 	"github.com/govdbot/govd/internal/music"
 )
 
-var musicRecognizer *music.Recognizer
+// Simple in-memory cache for URL mapping (use Redis in production)
+var urlCache = make(map[string]string)
+var urlCacheMutex sync.RWMutex
+
+func storeURLCache(key, url string) {
+	urlCacheMutex.Lock()
+	defer urlCacheMutex.Unlock()
+	urlCache[key] = url
+}
+
+func getURLCache(key string) (string, bool) {
+	urlCacheMutex.RLock()
+	defer urlCacheMutex.RUnlock()
+	url, ok := urlCache[key]
+	return url, ok
+}
+
+var (
+	musicRecognizer     *music.Recognizer
+	musicRecognizerOnce sync.Once
+)
 
 // getMusicRecognizer returns the music recognizer, initializing it lazily
 func getMusicRecognizer() *music.Recognizer {
-	if musicRecognizer == nil {
+	musicRecognizerOnce.Do(func() {
 		musicRecognizer = music.NewRecognizer()
-	}
+	})
 	return musicRecognizer
 }
 
@@ -124,12 +148,14 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	
 	logger.L.Infof("Video downloaded successfully: %s", videoPath)
 
-	// Recognize music using ACRCloud and AudD
+	// Recognize music using ACRCloud/AudD to get song title and artist
 	logger.L.Infof("Starting music recognition for video: %s", videoPath)
 	song, err := getMusicRecognizer().RecognizeMusic(videoPath)
+	
+	var searchQuery string
 	if err != nil {
-		logger.L.Errorf("Music recognition failed: %v", err)
-		// Provide user-friendly error message
+		logger.L.Warnf("Music recognition failed, will try generic search: %v", err)
+		// If recognition fails, we can't search for specific songs
 		errorMsg := "❌ **Qo'shiq aniqlanmadi**\n\n"
 		if strings.Contains(err.Error(), "credentials not configured") {
 			errorMsg += "Musiqa aniqlash xizmati sozlangan emas.\n\nIltimos, administrator bilan bog'laning."
@@ -143,7 +169,6 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		})
 		if editErr != nil {
 			logger.L.Errorf("Failed to edit error message: %v", editErr)
-			// Send as new message if edit fails
 			bot.SendMessage(chatID, errorMsg, &gotgbot.SendMessageOpts{
 				ParseMode: gotgbot.ParseModeMarkdown,
 			})
@@ -153,42 +178,111 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	
 	logger.L.Infof("Music recognized successfully: %s - %s", song.Artist, song.Title)
 
-	// Format song info
-	var infoParts []string
-	infoParts = append(infoParts, fmt.Sprintf("🎵 **%s**", escapeMarkdown(song.Title)))
-	if song.Artist != "" {
-		infoParts = append(infoParts, fmt.Sprintf("👤 %s", escapeMarkdown(song.Artist)))
-	}
-	if song.Album != "" {
-		infoParts = append(infoParts, fmt.Sprintf("💿 %s", escapeMarkdown(song.Album)))
-	}
-	if song.Year > 0 {
-		infoParts = append(infoParts, fmt.Sprintf("📅 %d", song.Year))
-	}
-	if song.Duration > 0 {
-		infoParts = append(infoParts, fmt.Sprintf("⏱ %s", music.FormatDuration(song.Duration)))
+	// Build search query from recognized song
+	if song.Artist != "" && song.Title != "" {
+		searchQuery = fmt.Sprintf("%s %s", song.Artist, song.Title)
+	} else if song.Title != "" {
+		searchQuery = song.Title
+	} else {
+		searchQuery = fmt.Sprintf("%s %s", song.Artist, song.Title)
 	}
 
-	infoText := strings.Join(infoParts, "\n")
+	// Search for song variants using FastSaverAPI
+	logger.L.Infof("Searching for song variants: %s", searchQuery)
+	results, searchErr := music.SearchMusicByQuery(searchQuery)
+	if searchErr != nil || len(results) == 0 {
+		logger.L.Warnf("FastSaverAPI search failed, showing recognized song info only: %v", searchErr)
+		// Fallback: show recognized song info without download options
+		var infoParts []string
+		infoParts = append(infoParts, fmt.Sprintf("🎵 **%s**", escapeMarkdown(song.Title)))
+		if song.Artist != "" {
+			infoParts = append(infoParts, fmt.Sprintf("👤 %s", escapeMarkdown(song.Artist)))
+		}
+		if song.Album != "" {
+			infoParts = append(infoParts, fmt.Sprintf("💿 %s", escapeMarkdown(song.Album)))
+		}
+		if song.Duration > 0 {
+			infoParts = append(infoParts, fmt.Sprintf("⏱ %s", music.FormatDuration(song.Duration)))
+		}
+		infoText := strings.Join(infoParts, "\n")
+		infoText += "\n\n❌ Qo'shiq varianti topilmadi."
 
-	// Update status message with recognized song info
-	logger.L.Infof("Sending music recognition result: %s", infoText)
-	_, _, err = statusMsg.EditText(bot, infoText, &gotgbot.EditMessageTextOpts{
-		ParseMode: gotgbot.ParseModeMarkdown,
-	})
-	if err != nil {
-		logger.L.Errorf("Failed to edit music recognition result: %v", err)
-		// Try sending as a new message if edit fails
-		_, sendErr := bot.SendMessage(chatID, infoText, &gotgbot.SendMessageOpts{
+		_, _, editErr := statusMsg.EditText(bot, infoText, &gotgbot.EditMessageTextOpts{
 			ParseMode: gotgbot.ParseModeMarkdown,
 		})
-		if sendErr != nil {
-			logger.L.Errorf("Failed to send music recognition result as new message: %v", sendErr)
-		} else {
-			logger.L.Infof("Successfully sent music recognition result as new message")
+		if editErr != nil {
+			bot.SendMessage(chatID, infoText, &gotgbot.SendMessageOpts{
+				ParseMode: gotgbot.ParseModeMarkdown,
+			})
 		}
+		return ext.EndGroups
+	}
+
+	// Limit to 5 results
+	if len(results) > 5 {
+		results = results[:5]
+	}
+
+	// Format results like in the screenshot: "Artist — Title"
+	var resultLines []string
+	for i, result := range results {
+		line := ""
+		if result.Artist != "" {
+			line = fmt.Sprintf("%s — %s", escapeMarkdown(result.Artist), escapeMarkdown(result.Title))
+		} else {
+			line = escapeMarkdown(result.Title)
+		}
+		if result.Duration != "" {
+			line += fmt.Sprintf(" (%s)", result.Duration)
+		}
+		resultLines = append(resultLines, fmt.Sprintf("%d. %s", i+1, line))
+	}
+
+	// Build result text with artist and title header
+	resultText := ""
+	if song.Artist != "" && song.Title != "" {
+		resultText = fmt.Sprintf("🎵 **%s — %s**\n\n", escapeMarkdown(song.Artist), escapeMarkdown(song.Title))
 	} else {
-		logger.L.Infof("Successfully updated message with music recognition result")
+		resultText = fmt.Sprintf("🎵 **%s**\n\n", escapeMarkdown(song.Title))
+	}
+	resultText += strings.Join(resultLines, "\n")
+
+	// Create keyboard with numbered buttons (1, 2, 3, 4, 5)
+	// Use base64 encoding for URLs to fit in callback_data (64 bytes limit)
+	var keyboard [][]gotgbot.InlineKeyboardButton
+	for i, result := range results {
+		// Encode URL using base64 to make it shorter and safe
+		encodedURL := base64.StdEncoding.EncodeToString([]byte(result.URL))
+		callbackData := fmt.Sprintf("music:download:%s", encodedURL)
+		
+		// Telegram callback_data has 64 byte limit, truncate if needed
+		if len(callbackData) > 64 {
+			// Use a hash instead if URL is too long
+			hash := fmt.Sprintf("%x", md5.Sum([]byte(result.URL)))
+			callbackData = fmt.Sprintf("music:download:%s", hash)
+			// Store URL mapping in a simple cache (for production, use Redis or similar)
+			storeURLCache(hash, result.URL)
+		}
+		
+		keyboard = append(keyboard, []gotgbot.InlineKeyboardButton{
+			{
+				Text:         fmt.Sprintf("%d", i+1),
+				CallbackData: callbackData,
+			},
+		})
+	}
+
+	// Update status message with song variants
+	_, _, err = statusMsg.EditText(bot, resultText, &gotgbot.EditMessageTextOpts{
+		ParseMode:   gotgbot.ParseModeMarkdown,
+		ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+	})
+	if err != nil {
+		logger.L.Errorf("Failed to edit message with song variants: %v", err)
+		bot.SendMessage(chatID, resultText, &gotgbot.SendMessageOpts{
+			ParseMode:   gotgbot.ParseModeMarkdown,
+			ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+		})
 	}
 
 	return ext.EndGroups
@@ -322,7 +416,25 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	songURL := strings.TrimPrefix(data, "music:download:")
+	encodedData := strings.TrimPrefix(data, "music:download:")
+	
+	// Decode URL (try base64 first, fallback to direct or hash lookup)
+	var songURL string
+	if decoded, err := base64.StdEncoding.DecodeString(encodedData); err == nil {
+		songURL = string(decoded)
+	} else {
+		// Try hash lookup
+		if url, ok := getURLCache(encodedData); ok {
+			songURL = url
+		} else {
+			songURL = encodedData // Fallback to direct URL
+		}
+	}
+
+	if songURL == "" {
+		logger.L.Errorf("Failed to decode song URL from callback data")
+		return ext.EndGroups
+	}
 
 	// Answer callback
 	_, err := callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
@@ -346,13 +458,88 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// For now, send the URL as a message
-	// In production, you'd download and send the audio file
-	statusMsg.EditText(bot, 
-		fmt.Sprintf("📥 **Qo'shiq yuklab olish**\n\n🔗 %s\n\n⚠️ Qo'shiqni yuklab olish funksiyasi hozircha ishlab chiqilmoqda.", songURL),
-		&gotgbot.EditMessageTextOpts{
-			ParseMode: gotgbot.ParseModeMarkdown,
-		})
+	// Download audio using yt-dlp
+	tempDir := filepath.Join(os.TempDir(), fmt.Sprintf("music_download_%d", chatID))
+	os.MkdirAll(tempDir, 0755)
+	defer os.RemoveAll(tempDir)
+
+	audioPath := filepath.Join(tempDir, "audio.%(ext)s")
+	
+	logger.L.Infof("Downloading audio from: %s", songURL)
+	
+	// Use yt-dlp to download audio
+	cmd := exec.Command("yt-dlp",
+		"-x",                    // Extract audio
+		"--audio-format", "mp3", // Convert to MP3
+		"--audio-quality", "0",  // Best quality
+		"-o", audioPath,         // Output path
+		songURL,
+	)
+	
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		logger.L.Errorf("yt-dlp failed: %v, output: %s", err, string(output))
+		_, _, editErr := statusMsg.EditText(bot, 
+			"❌ **Xatolik**\n\nQo'shiqni yuklab bo'lmadi. Iltimos, qayta urinib ko'ring.",
+			&gotgbot.EditMessageTextOpts{
+				ParseMode: gotgbot.ParseModeMarkdown,
+			})
+		if editErr != nil {
+			bot.SendMessage(chatID, "❌ Qo'shiqni yuklab bo'lmadi.", nil)
+		}
+		return ext.EndGroups
+	}
+
+	// Find the downloaded file (yt-dlp may add extension)
+	var audioFile string
+	files, _ := os.ReadDir(tempDir)
+	for _, file := range files {
+		if !file.IsDir() && (strings.HasSuffix(file.Name(), ".mp3") || 
+			strings.HasSuffix(file.Name(), ".m4a") || 
+			strings.HasSuffix(file.Name(), ".ogg")) {
+			audioFile = filepath.Join(tempDir, file.Name())
+			break
+		}
+	}
+
+	if audioFile == "" {
+		logger.L.Errorf("Audio file not found after download")
+		_, _, editErr := statusMsg.EditText(bot, 
+			"❌ **Xatolik**\n\nYuklangan fayl topilmadi.",
+			&gotgbot.EditMessageTextOpts{
+				ParseMode: gotgbot.ParseModeMarkdown,
+			})
+		if editErr != nil {
+			bot.SendMessage(chatID, "❌ Xatolik yuz berdi.", nil)
+		}
+		return ext.EndGroups
+	}
+
+	logger.L.Infof("Audio downloaded successfully: %s", audioFile)
+
+	// Send audio file
+	file, err := os.Open(audioFile)
+	if err != nil {
+		logger.L.Errorf("Failed to open audio file: %v", err)
+		return ext.EndGroups
+	}
+	defer file.Close()
+
+	// Delete status message and send audio
+	statusMsg.Delete(bot, nil)
+	
+	audioInput := gotgbot.InputFileByReader(filepath.Base(audioFile), file)
+	_, err = bot.SendAudio(chatID, audioInput, &gotgbot.SendAudioOpts{
+		ParseMode: gotgbot.ParseModeMarkdown,
+	})
+	
+	if err != nil {
+		logger.L.Errorf("Failed to send audio: %v", err)
+		bot.SendMessage(chatID, "❌ Qo'shiqni yuborishda xatolik yuz berdi.", nil)
+		return ext.EndGroups
+	}
+
+	logger.L.Infof("Audio sent successfully to chat %d", chatID)
 
 	return ext.EndGroups
 }

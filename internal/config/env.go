@@ -60,6 +60,7 @@ func loadFromEnv() {
 	parseEnvString("ACRCLOUD_ACCESS_KEY", &Env.ACRCloudAccessKey, false)
 	parseEnvString("ACRCLOUD_SECRET", &Env.ACRCloudSecret, false)
 	parseEnvString("AUDD_TOKEN", &Env.AuddToken, false)
+	parseEnvString("FASTSAVERAPI_TOKEN", &Env.FastSaverAPIToken, false)
 }
 
 func GetDefaultConfig() *EnvConfig {
