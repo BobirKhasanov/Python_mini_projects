@@ -92,7 +92,7 @@ func SendFormats(
 					SupportsStreaming: true,
 					ParseMode:         gotgbot.ParseModeHTML,
 					HasSpoiler:        options.IsSpoiler,
-					ReplyMarkup:       &gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+					ReplyMarkup:       gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
 					ReplyParameters:   messageOptions.ReplyParameters,
 				},
 			)
@@ -146,7 +146,7 @@ func SendFormats(
 					SupportsStreaming: true,
 					ParseMode:         gotgbot.ParseModeHTML,
 					HasSpoiler:        options.IsSpoiler,
-					ReplyMarkup:       &gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+					ReplyMarkup:       gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
 					ReplyParameters:   messageOptions.ReplyParameters,
 				},
 			)
