@@ -213,8 +213,13 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	mac.Write([]byte(stringToSign))
 	signature := base64.StdEncoding.EncodeToString(mac.Sum(nil))
 	
-	logger.L.Debugf("ACRCloud signature created: stringToSign=%s, signatureLen=%d", 
-		stringToSign, len(signature))
+	logger.L.Infof("ACRCloud signature: stringToSign=%q, signatureLen=%d, signaturePreview=%s...", 
+		stringToSign, len(signature), func() string {
+			if len(signature) > 8 {
+				return signature[:8]
+			}
+			return signature
+		}())
 
 	// Create multipart form with proper boundary
 	boundary := "----WebKitFormBoundary" + fmt.Sprintf("%d", time.Now().UnixNano())
