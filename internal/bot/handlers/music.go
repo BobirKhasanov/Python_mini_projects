@@ -10,6 +10,7 @@ import (
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
+	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/music"
 )
@@ -83,7 +84,7 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	videoPath := filepath.Join(tempDir, "video.mp4")
 	
 	// Download video file using HTTP
-	fileURL := fmt.Sprintf("https://api.telegram.org/file/bot%s/%s", bot.GetToken(), videoFile.FilePath)
+	fileURL := fmt.Sprintf("https://api.telegram.org/file/bot%s/%s", config.Env.BotToken, videoFile.FilePath)
 	resp, err := http.Get(fileURL)
 	if err != nil {
 		statusMsg.EditText(bot, "❌ Video yuklab olinmadi", nil)
@@ -258,7 +259,7 @@ func MusicSearchHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	statusMsg.EditText(bot, resultText, &gotgbot.EditMessageTextOpts{
 		ParseMode:   gotgbot.ParseModeMarkdown,
-		ReplyMarkup: &gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+		ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
 	})
 
 	return ext.EndGroups
