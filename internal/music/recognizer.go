@@ -150,6 +150,14 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 		return nil, fmt.Errorf("ACRCloud credentials not configured")
 	}
 
+	// Trim whitespace from credentials (in case they have newlines from env var)
+	accessKey := strings.TrimSpace(r.acrCloudAccessKey)
+	secret := strings.TrimSpace(r.acrCloudSecret)
+	
+	// Log key lengths for debugging (without exposing actual keys)
+	logger.L.Infof("ACRCloud credentials: host=%s, accessKeyLen=%d, secretLen=%d", 
+		r.acrCloudHost, len(accessKey), len(secret))
+
 	// Read audio file
 	audioData, err := os.ReadFile(audioPath)
 	if err != nil {
@@ -167,14 +175,12 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	stringToSign := fmt.Sprintf("%s\n%s\n%s\n%s\n%d",
 		httpMethod, httpURL, dataType, signatureVersion, timestamp)
 	
-	// Trim whitespace from secret (in case it has newlines from env var)
-	secret := strings.TrimSpace(r.acrCloudSecret)
 	mac := hmac.New(sha1.New, []byte(secret))
 	mac.Write([]byte(stringToSign))
 	signature := base64.StdEncoding.EncodeToString(mac.Sum(nil))
 	
-	logger.L.Debugf("ACRCloud signature created: host=%s, accessKey=%s, secretLen=%d", 
-		r.acrCloudHost, r.acrCloudAccessKey, len(secret))
+	logger.L.Debugf("ACRCloud signature created: stringToSign=%s, signatureLen=%d", 
+		stringToSign, len(signature))
 
 	// Create multipart form with proper boundary
 	boundary := "----WebKitFormBoundary" + fmt.Sprintf("%d", time.Now().UnixNano())
@@ -192,10 +198,13 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	}
 
 	req.Header.Set("Content-Type", fmt.Sprintf("multipart/form-data; boundary=%s", boundary))
-	req.Header.Set("Access-Key", r.acrCloudAccessKey)
+	req.Header.Set("Access-Key", accessKey) // Use trimmed access key
 	req.Header.Set("Signature-Version", signatureVersion)
 	req.Header.Set("Signature", signature)
 	req.Header.Set("Timestamp", fmt.Sprintf("%d", timestamp))
+	
+	logger.L.Debugf("ACRCloud request headers: Access-Key=%s (len=%d), Signature-Version=%s, Timestamp=%d", 
+		accessKey, len(accessKey), signatureVersion, timestamp)
 
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)
