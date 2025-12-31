@@ -60,22 +60,10 @@ func SendFormats(
 
 	var sentMessages []gotgbot.Message
 
-	// If single video, send with music recognition button
+	// If single video, send with music recognition button (works for both cached and new videos)
 	if len(formats) == 1 && formats[0].Format.Type == database.MediaTypeVideo {
 		format := formats[0]
-		inputMedia, err := format.Format.GetInputMedia(
-			format.FilePath, format.ThumbnailFilePath,
-			options.Caption, options.IsSpoiler,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("failed to get input media: %w", err)
-		}
-
-		videoMedia, ok := inputMedia.(*gotgbot.InputMediaVideo)
-		if !ok {
-			return nil, fmt.Errorf("expected video media")
-		}
-
+		
 		util.SendMediaAction(bot, chatID, format.Format.Type)
 
 		// Create keyboard with music recognition button
@@ -88,45 +76,82 @@ func SendFormats(
 			},
 		}
 
-		// Use InputFileByReader - the library will handle file closing
-		fileObj, err := os.Open(format.FilePath)
-		if err != nil {
-			return nil, fmt.Errorf("failed to open file: %w", err)
-		}
-		// Don't defer close - let gotgbot handle it after sending
-		fileInputMedia := gotgbot.InputFileByReader(
-			filepath.Base(format.FilePath),
-			fileObj,
-		)
+		var msg *gotgbot.Message
+		var err error
 
-		var thumbInputMedia gotgbot.InputFile
-		if format.ThumbnailFilePath != "" {
-			thumbObj, err := os.Open(format.ThumbnailFilePath)
-			if err == nil {
-				// Don't defer close - let gotgbot handle it
-				thumbInputMedia = gotgbot.InputFileByReader(
-					filepath.Base(format.ThumbnailFilePath),
-					thumbObj,
-				)
+		// If video is cached (has FileID), send using FileID
+		if format.Format.FileID != "" {
+			msg, err = bot.SendVideo(
+				chatID,
+				gotgbot.InputFileByID(format.Format.FileID),
+				&gotgbot.SendVideoOpts{
+					Width:             int64(format.Format.Width),
+					Height:            int64(format.Format.Height),
+					Duration:          int64(format.Format.Duration),
+					Caption:           options.Caption,
+					SupportsStreaming: true,
+					ParseMode:         gotgbot.ParseModeHTML,
+					HasSpoiler:        options.IsSpoiler,
+					ReplyMarkup:       &gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+					ReplyParameters:   messageOptions.ReplyParameters,
+				},
+			)
+		} else {
+			// New video - send from file
+			inputMedia, err := format.Format.GetInputMedia(
+				format.FilePath, format.ThumbnailFilePath,
+				options.Caption, options.IsSpoiler,
+			)
+			if err != nil {
+				return nil, fmt.Errorf("failed to get input media: %w", err)
 			}
-		}
 
-		msg, err := bot.SendVideo(
-			chatID,
-			fileInputMedia,
-			&gotgbot.SendVideoOpts{
-				Thumbnail:         thumbInputMedia,
-				Width:             videoMedia.Width,
-				Height:            videoMedia.Height,
-				Duration:          videoMedia.Duration,
-				Caption:           options.Caption,
-				SupportsStreaming: true,
-				ParseMode:         gotgbot.ParseModeHTML,
-				HasSpoiler:        options.IsSpoiler,
-				ReplyMarkup:       &gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
-				ReplyParameters:   messageOptions.ReplyParameters,
-			},
-		)
+			videoMedia, ok := inputMedia.(*gotgbot.InputMediaVideo)
+			if !ok {
+				return nil, fmt.Errorf("expected video media")
+			}
+
+			// Use InputFileByReader - the library will handle file closing
+			fileObj, err := os.Open(format.FilePath)
+			if err != nil {
+				return nil, fmt.Errorf("failed to open file: %w", err)
+			}
+			// Don't defer close - let gotgbot handle it after sending
+			fileInputMedia := gotgbot.InputFileByReader(
+				filepath.Base(format.FilePath),
+				fileObj,
+			)
+
+			var thumbInputMedia gotgbot.InputFile
+			if format.ThumbnailFilePath != "" {
+				thumbObj, err := os.Open(format.ThumbnailFilePath)
+				if err == nil {
+					// Don't defer close - let gotgbot handle it
+					thumbInputMedia = gotgbot.InputFileByReader(
+						filepath.Base(format.ThumbnailFilePath),
+						thumbObj,
+					)
+				}
+			}
+
+			msg, err = bot.SendVideo(
+				chatID,
+				fileInputMedia,
+				&gotgbot.SendVideoOpts{
+					Thumbnail:         thumbInputMedia,
+					Width:             videoMedia.Width,
+					Height:            videoMedia.Height,
+					Duration:          videoMedia.Duration,
+					Caption:           options.Caption,
+					SupportsStreaming: true,
+					ParseMode:         gotgbot.ParseModeHTML,
+					HasSpoiler:        options.IsSpoiler,
+					ReplyMarkup:       &gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+					ReplyParameters:   messageOptions.ReplyParameters,
+				},
+			)
+		}
+		
 		if err != nil {
 			return nil, fmt.Errorf("failed to send video: %w", err)
 		}
