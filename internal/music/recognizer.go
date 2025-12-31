@@ -165,9 +165,15 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	// Create signature
 	stringToSign := fmt.Sprintf("%s\n%s\n%s\n%s\n%d",
 		httpMethod, httpURL, dataType, signatureVersion, timestamp)
-	mac := hmac.New(sha1.New, []byte(r.acrCloudSecret))
+	
+	// Trim whitespace from secret (in case it has newlines from env var)
+	secret := strings.TrimSpace(r.acrCloudSecret)
+	mac := hmac.New(sha1.New, []byte(secret))
 	mac.Write([]byte(stringToSign))
 	signature := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	
+	logger.L.Debugf("ACRCloud signature created: host=%s, accessKey=%s, secretLen=%d", 
+		r.acrCloudHost, r.acrCloudAccessKey, len(secret))
 
 	// Create multipart form with proper boundary
 	boundary := "----WebKitFormBoundary" + fmt.Sprintf("%d", time.Now().UnixNano())
@@ -197,15 +203,22 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	}
 	defer resp.Body.Close()
 
+	bodyBytes, _ := io.ReadAll(resp.Body)
+	bodyStr := string(bodyBytes)
+	
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("ACRCloud API error: %d, body: %s", resp.StatusCode, string(body))
+		logger.L.Errorf("ACRCloud API error: status=%d, body=%s", resp.StatusCode, bodyStr)
+		return nil, fmt.Errorf("ACRCloud API error: %d, body: %s", resp.StatusCode, bodyStr)
 	}
 
 	var acrResp ACRCloudResponse
-	if err := json.NewDecoder(resp.Body).Decode(&acrResp); err != nil {
+	if err := json.Unmarshal(bodyBytes, &acrResp); err != nil {
+		logger.L.Errorf("Failed to decode ACRCloud response: %v, body: %s", err, bodyStr)
 		return nil, fmt.Errorf("failed to decode response: %w", err)
 	}
+
+	logger.L.Infof("ACRCloud response: code=%d, msg=%s, music_count=%d", 
+		acrResp.Status.Code, acrResp.Status.Msg, len(acrResp.Metadata.Music))
 
 	if acrResp.Status.Code != 0 || len(acrResp.Metadata.Music) == 0 {
 		return nil, fmt.Errorf("no music found: %s", acrResp.Status.Msg)
@@ -276,10 +289,16 @@ func (r *Recognizer) recognizeWithAudD(audioPath string) (*RecognizedSong, error
 		return nil, fmt.Errorf("AudD API error: %d, body: %s", resp.StatusCode, string(body))
 	}
 
+	bodyBytes, _ := io.ReadAll(resp.Body)
+	bodyStr := string(bodyBytes)
+	
 	var auddResp AudDResponse
-	if err := json.NewDecoder(resp.Body).Decode(&auddResp); err != nil {
+	if err := json.Unmarshal(bodyBytes, &auddResp); err != nil {
+		logger.L.Errorf("Failed to decode AudD response: %v, body: %s", err, bodyStr)
 		return nil, fmt.Errorf("failed to decode response: %w", err)
 	}
+
+	logger.L.Infof("AudD response: status=%s, title=%s", auddResp.Status, auddResp.Result.Title)
 
 	if auddResp.Status != "success" || auddResp.Result.Title == "" {
 		return nil, fmt.Errorf("no music found")
