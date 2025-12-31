@@ -27,8 +27,16 @@ func getMusicRecognizer() *music.Recognizer {
 
 // MusicRecognitionHandler handles music recognition from video messages
 func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	logger.L.Infof("MusicRecognitionHandler called with callback data: %s", func() string {
+		if ctx.CallbackQuery != nil {
+			return ctx.CallbackQuery.Data
+		}
+		return "nil"
+	}())
+	
 	callback := ctx.CallbackQuery
 	if callback == nil {
+		logger.L.Warn("MusicRecognitionHandler: callback is nil")
 		return ext.EndGroups
 	}
 
