@@ -46,6 +46,12 @@ type EnvConfig struct {
 	AutomaticLanguageDetection bool
 
 	NotificationChannelID int64
+
+	// Music recognition APIs
+	ACRCloudHost      string
+	ACRCloudAccessKey string
+	ACRCloudSecret    string
+	AuddToken         string
 }
 
 type ExtractorConfig struct {

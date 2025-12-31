@@ -2,6 +2,8 @@ package core
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
@@ -58,46 +60,150 @@ func SendFormats(
 
 	var sentMessages []gotgbot.Message
 
-	mediaGroupChunks := slices.Collect(slices.Chunk(formats, 10))
-
-	for _, chunk := range mediaGroupChunks {
-		var inputMediaList []gotgbot.InputMedia
-		for i, f := range chunk {
-			var caption string
-			if i == 0 {
-				caption = options.Caption
-			}
-			inputMedia, err := f.Format.GetInputMedia(
-				f.FilePath, f.ThumbnailFilePath,
-				caption, options.IsSpoiler,
-			)
-			if err != nil {
-				return nil, fmt.Errorf("failed to get input media: %w", err)
-			}
-			inputMediaList = append(inputMediaList, inputMedia)
-		}
-
-		util.SendMediaAction(bot, chatID, chunk[0].Format.Type)
-
-		msgs, err := bot.SendMediaGroup(
-			chatID,
-			inputMediaList,
-			messageOptions,
+	// If single video, send with music recognition button
+	if len(formats) == 1 && formats[0].Format.Type == database.MediaTypeVideo {
+		format := formats[0]
+		inputMedia, err := format.Format.GetInputMedia(
+			format.FilePath, format.ThumbnailFilePath,
+			options.Caption, options.IsSpoiler,
 		)
 		if err != nil {
-			return nil, fmt.Errorf("failed to send media group: %w", err)
+			return nil, fmt.Errorf("failed to get input media: %w", err)
 		}
 
-		// delete original messages if needed
-		if options.Delete {
-			go func(messages []gotgbot.Message) {
-				for _, m := range messages {
-					m.Delete(bot, nil)
+		videoMedia, ok := inputMedia.(*gotgbot.InputMediaVideo)
+		if !ok {
+			return nil, fmt.Errorf("expected video media")
+		}
+
+		util.SendMediaAction(bot, chatID, format.Format.Type)
+
+		// Create keyboard with music recognition button
+		keyboard := [][]gotgbot.InlineKeyboardButton{
+			{
+				{
+					Text:         "🎵 Qo'shiqni aniqlash",
+					CallbackData: "music:recognize",
+				},
+			},
+		}
+
+		// Use InputFileByReader - the library will handle file closing
+		fileObj, err := os.Open(format.FilePath)
+		if err != nil {
+			return nil, fmt.Errorf("failed to open file: %w", err)
+		}
+		// Don't defer close - let gotgbot handle it after sending
+		fileInputMedia := gotgbot.InputFileByReader(
+			filepath.Base(format.FilePath),
+			fileObj,
+		)
+
+		var thumbInputMedia gotgbot.InputFile
+		if format.ThumbnailFilePath != "" {
+			thumbObj, err := os.Open(format.ThumbnailFilePath)
+			if err == nil {
+				// Don't defer close - let gotgbot handle it
+				thumbInputMedia = gotgbot.InputFileByReader(
+					filepath.Base(format.ThumbnailFilePath),
+					thumbObj,
+				)
+			}
+		}
+
+		msg, err := bot.SendVideo(
+			chatID,
+			fileInputMedia,
+			&gotgbot.SendVideoOpts{
+				Thumbnail:         thumbInputMedia,
+				Width:             videoMedia.Width,
+				Height:            videoMedia.Height,
+				Duration:          videoMedia.Duration,
+				Caption:           options.Caption,
+				SupportsStreaming: true,
+				ParseMode:         gotgbot.ParseModeHTML,
+				HasSpoiler:        options.IsSpoiler,
+				ReplyMarkup:       &gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+				ReplyParameters:   messageOptions.ReplyParameters,
+			},
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to send video: %w", err)
+		}
+
+		if options.Delete && ctx.Message != nil {
+			go func(m *gotgbot.Message) {
+				m.Delete(bot, nil)
+			}(ctx.EffectiveMessage)
+		}
+
+		sentMessages = append(sentMessages, *msg)
+	} else {
+		// Multiple media items - send as media group
+		mediaGroupChunks := slices.Collect(slices.Chunk(formats, 10))
+
+		for _, chunk := range mediaGroupChunks {
+			var inputMediaList []gotgbot.InputMedia
+			for i, f := range chunk {
+				var caption string
+				if i == 0 {
+					caption = options.Caption
 				}
-			}(msgs)
-		}
+				inputMedia, err := f.Format.GetInputMedia(
+					f.FilePath, f.ThumbnailFilePath,
+					caption, options.IsSpoiler,
+				)
+				if err != nil {
+					return nil, fmt.Errorf("failed to get input media: %w", err)
+				}
+				inputMediaList = append(inputMediaList, inputMedia)
+			}
 
-		sentMessages = append(sentMessages, msgs...)
+			util.SendMediaAction(bot, chatID, chunk[0].Format.Type)
+
+			msgs, err := bot.SendMediaGroup(
+				chatID,
+				inputMediaList,
+				messageOptions,
+			)
+			if err != nil {
+				return nil, fmt.Errorf("failed to send media group: %w", err)
+			}
+
+			// Note: Media groups don't support reply markup
+			// For media groups with videos, we'll send a follow-up message with the button for the first video
+			if len(msgs) > 0 && len(chunk) > 0 && chunk[0].Format.Type == database.MediaTypeVideo {
+				firstMsg := msgs[0]
+				if firstMsg.Video != nil {
+					// Send a follow-up message with the music recognition button
+					keyboard := [][]gotgbot.InlineKeyboardButton{
+						{
+							{
+								Text:         "🎵 Qo'shiqni aniqlash",
+								CallbackData: "music:recognize",
+							},
+						},
+					}
+					bot.SendMessage(chatID, "🎵 Video ichidagi qo'shiqni aniqlash uchun tugmani bosing:", &gotgbot.SendMessageOpts{
+						ReplyParameters: &gotgbot.ReplyParameters{
+							MessageId: firstMsg.MessageId,
+						},
+						ReplyMarkup: &gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+					})
+				}
+			}
+
+			// delete original messages if needed
+			if options.Delete {
+				go func(messages []gotgbot.Message) {
+					for _, m := range messages {
+						m.Delete(bot, nil)
+					}
+				}(msgs)
+			}
+
+			sentMessages = append(sentMessages, msgs...)
+		}
 	}
 	if len(sentMessages) == 0 {
 		return nil, fmt.Errorf("no messages sent")

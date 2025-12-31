@@ -265,6 +265,20 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		botHandlers.HandleBroadcastInput,
 	), 15) // Higher priority than user search to catch broadcast input first
 
+	// music recognition
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Equal("music:recognize"),
+		botHandlers.MusicRecognitionHandler,
+	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Prefix("music:search:"),
+		botHandlers.MusicSearchHandler,
+	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Prefix("music:download:"),
+		botHandlers.MusicDownloadHandler,
+	))
+
 	// whitelist
 	if len(config.Env.Whitelist) > 0 {
 		dispatcher.AddHandlerToGroup(handlers.NewMessage(

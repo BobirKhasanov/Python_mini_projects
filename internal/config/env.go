@@ -54,6 +54,12 @@ func loadFromEnv() {
 	parseEnvBool("DEFAULT_DELETE_LINKS", &Env.DefaultDeleteLinks, false)
 	parseEnvBool("AUTOMATIC_LANGUAGE_DETECTION", &Env.AutomaticLanguageDetection, false)
 	parseEnvInt64("NOTIFICATION_CHANNEL_ID", &Env.NotificationChannelID, false)
+	
+	// Music recognition APIs
+	parseEnvString("ACRCLOUD_HOST", &Env.ACRCloudHost, false)
+	parseEnvString("ACRCLOUD_ACCESS_KEY", &Env.ACRCloudAccessKey, false)
+	parseEnvString("ACRCLOUD_SECRET", &Env.ACRCloudSecret, false)
+	parseEnvString("AUDD_TOKEN", &Env.AuddToken, false)
 }
 
 func GetDefaultConfig() *EnvConfig {

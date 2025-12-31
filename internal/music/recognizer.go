@@ -1,0 +1,285 @@
+package music
+
+import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"time"
+
+	"github.com/govdbot/govd/internal/config"
+	"github.com/govdbot/govd/internal/logger"
+)
+
+type RecognizedSong struct {
+	Title    string
+	Artist   string
+	Album    string
+	Duration int
+	Year     int
+	Source   string // "acrcloud" or "audd"
+}
+
+type ACRCloudResponse struct {
+	Status struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+	} `json:"status"`
+	Metadata struct {
+		Music []struct {
+			Title    string `json:"title"`
+			Artists  []struct {
+				Name string `json:"name"`
+			} `json:"artists"`
+			Album struct {
+				Name string `json:"name"`
+			} `json:"album"`
+			DurationMs int `json:"duration_ms"`
+			ReleaseDate string `json:"release_date"`
+		} `json:"music"`
+	} `json:"metadata"`
+}
+
+type AudDResponse struct {
+	Status string `json:"status"`
+	Result struct {
+		Title    string `json:"title"`
+		Artist   string `json:"artist"`
+		Album    string `json:"album"`
+		Duration int    `json:"duration"`
+		ReleaseDate string `json:"release_date"`
+	} `json:"result"`
+}
+
+type Recognizer struct {
+	acrCloudHost      string
+	acrCloudAccessKey string
+	acrCloudSecret    string
+	auddToken         string
+}
+
+func NewRecognizer() *Recognizer {
+	return &Recognizer{
+		acrCloudHost:      config.Env.ACRCloudHost,
+		acrCloudAccessKey: config.Env.ACRCloudAccessKey,
+		acrCloudSecret:    config.Env.ACRCloudSecret,
+		auddToken:         config.Env.AuddToken,
+	}
+}
+
+// RecognizeMusic extracts audio from video and recognizes the song
+func (r *Recognizer) RecognizeMusic(videoPath string) (*RecognizedSong, error) {
+	// Extract audio from video
+	audioPath, err := r.extractAudio(videoPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to extract audio: %w", err)
+	}
+	defer os.Remove(audioPath)
+
+	// Try ACRCloud first
+	song, err := r.recognizeWithACRCloud(audioPath)
+	if err == nil && song != nil {
+		return song, nil
+	}
+	logger.L.Warnf("ACRCloud recognition failed: %v", err)
+
+	// Fallback to AudD
+	song, err = r.recognizeWithAudD(audioPath)
+	if err == nil && song != nil {
+		return song, nil
+	}
+	logger.L.Warnf("AudD recognition failed: %v", err)
+
+	return nil, fmt.Errorf("music recognition failed with both services")
+}
+
+// extractAudio extracts audio from video file using ffmpeg
+func (r *Recognizer) extractAudio(videoPath string) (string, error) {
+	audioPath := videoPath + ".mp3"
+	
+	// Extract 20 seconds of audio starting from the beginning
+	cmd := exec.Command("ffmpeg",
+		"-i", videoPath,
+		"-vn",                    // No video
+		"-acodec", "libmp3lame",  // MP3 codec
+		"-ar", "44100",           // Sample rate
+		"-ac", "2",               // Stereo
+		"-ab", "192k",            // Bitrate
+		"-t", "20",               // Duration: 20 seconds
+		"-y",                     // Overwrite output file
+		audioPath,
+	)
+
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("ffmpeg failed: %v, stderr: %s", err, stderr.String())
+	}
+
+	return audioPath, nil
+}
+
+// recognizeWithACRCloud recognizes music using ACRCloud API
+func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, error) {
+	if r.acrCloudHost == "" || r.acrCloudAccessKey == "" || r.acrCloudSecret == "" {
+		return nil, fmt.Errorf("ACRCloud credentials not configured")
+	}
+
+	// Read audio file
+	audioData, err := os.ReadFile(audioPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read audio file: %w", err)
+	}
+
+	// Prepare request
+	httpMethod := "POST"
+	httpURL := fmt.Sprintf("https://%s/v1/identify", r.acrCloudHost)
+	dataType := "audio"
+	signatureVersion := "1"
+	timestamp := time.Now().Unix()
+
+	// Create signature
+	stringToSign := fmt.Sprintf("%s\n%s\n%s\n%s\n%d",
+		httpMethod, httpURL, dataType, signatureVersion, timestamp)
+	mac := hmac.New(sha1.New, []byte(r.acrCloudSecret))
+	mac.Write([]byte(stringToSign))
+	signature := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+
+	// Create multipart form with proper boundary
+	boundary := "----WebKitFormBoundary" + fmt.Sprintf("%d", time.Now().UnixNano())
+	var requestBody bytes.Buffer
+	
+	fmt.Fprintf(&requestBody, "--%s\r\n", boundary)
+	fmt.Fprintf(&requestBody, "Content-Disposition: form-data; name=\"sample\"\r\n")
+	fmt.Fprintf(&requestBody, "Content-Type: audio/mpeg\r\n\r\n")
+	requestBody.Write(audioData)
+	fmt.Fprintf(&requestBody, "\r\n--%s--\r\n", boundary)
+
+	req, err := http.NewRequest(httpMethod, httpURL, &requestBody)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=boundary")
+	req.Header.Set("Access-Key", r.acrCloudAccessKey)
+	req.Header.Set("Signature-Version", signatureVersion)
+	req.Header.Set("Signature", signature)
+	req.Header.Set("Timestamp", fmt.Sprintf("%d", timestamp))
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to send request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("ACRCloud API error: %d, body: %s", resp.StatusCode, string(body))
+	}
+
+	var acrResp ACRCloudResponse
+	if err := json.NewDecoder(resp.Body).Decode(&acrResp); err != nil {
+		return nil, fmt.Errorf("failed to decode response: %w", err)
+	}
+
+	if acrResp.Status.Code != 0 || len(acrResp.Metadata.Music) == 0 {
+		return nil, fmt.Errorf("no music found: %s", acrResp.Status.Msg)
+	}
+
+	music := acrResp.Metadata.Music[0]
+	artists := make([]string, 0, len(music.Artists))
+	for _, artist := range music.Artists {
+		artists = append(artists, artist.Name)
+	}
+
+	year := 0
+	if len(music.ReleaseDate) >= 4 {
+		fmt.Sscanf(music.ReleaseDate[:4], "%d", &year)
+	}
+
+	return &RecognizedSong{
+		Title:    music.Title,
+		Artist:   artists[0],
+		Album:    music.Album.Name,
+		Duration: music.DurationMs / 1000,
+		Year:     year,
+		Source:   "acrcloud",
+	}, nil
+}
+
+// recognizeWithAudD recognizes music using AudD API
+func (r *Recognizer) recognizeWithAudD(audioPath string) (*RecognizedSong, error) {
+	if r.auddToken == "" {
+		return nil, fmt.Errorf("AudD token not configured")
+	}
+
+	// Read audio file
+	audioData, err := os.ReadFile(audioPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read audio file: %w", err)
+	}
+
+	// Create multipart form with proper boundary
+	boundary := "----WebKitFormBoundary" + fmt.Sprintf("%d", time.Now().UnixNano())
+	var requestBody bytes.Buffer
+	
+	fmt.Fprintf(&requestBody, "--%s\r\n", boundary)
+	fmt.Fprintf(&requestBody, "Content-Disposition: form-data; name=\"file\"; filename=\"audio.mp3\"\r\n")
+	fmt.Fprintf(&requestBody, "Content-Type: audio/mpeg\r\n\r\n")
+	requestBody.Write(audioData)
+	fmt.Fprintf(&requestBody, "\r\n--%s\r\n", boundary)
+	fmt.Fprintf(&requestBody, "Content-Disposition: form-data; name=\"api_token\"\r\n\r\n")
+	fmt.Fprintf(&requestBody, "%s\r\n", r.auddToken)
+	fmt.Fprintf(&requestBody, "--%s--\r\n", boundary)
+
+	req, err := http.NewRequest("POST", "https://api.audd.io/", &requestBody)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+
+	req.Header.Set("Content-Type", fmt.Sprintf("multipart/form-data; boundary=%s", boundary))
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to send request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("AudD API error: %d, body: %s", resp.StatusCode, string(body))
+	}
+
+	var auddResp AudDResponse
+	if err := json.NewDecoder(resp.Body).Decode(&auddResp); err != nil {
+		return nil, fmt.Errorf("failed to decode response: %w", err)
+	}
+
+	if auddResp.Status != "success" || auddResp.Result.Title == "" {
+		return nil, fmt.Errorf("no music found")
+	}
+
+	year := 0
+	if len(auddResp.Result.ReleaseDate) >= 4 {
+		fmt.Sscanf(auddResp.Result.ReleaseDate[:4], "%d", &year)
+	}
+
+	return &RecognizedSong{
+		Title:    auddResp.Result.Title,
+		Artist:   auddResp.Result.Artist,
+		Album:    auddResp.Result.Album,
+		Duration: auddResp.Result.Duration,
+		Year:     year,
+		Source:   "audd",
+	}, nil
+}
+
