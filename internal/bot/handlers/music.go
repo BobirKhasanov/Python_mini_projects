@@ -87,6 +87,7 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	fileURL := fmt.Sprintf("https://api.telegram.org/file/bot%s/%s", config.Env.BotToken, videoFile.FilePath)
 	resp, err := http.Get(fileURL)
 	if err != nil {
+		logger.L.Errorf("Failed to download video file: %v", err)
 		statusMsg.EditText(bot, "❌ Video yuklab olinmadi", nil)
 		return ext.EndGroups
 	}
@@ -95,6 +96,7 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	// Save to file
 	outFile, err := os.Create(videoPath)
 	if err != nil {
+		logger.L.Errorf("Failed to create video file: %v", err)
 		statusMsg.EditText(bot, "❌ Video yuklab olinmadi", nil)
 		return ext.EndGroups
 	}
@@ -102,9 +104,12 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	_, err = io.Copy(outFile, resp.Body)
 	if err != nil {
+		logger.L.Errorf("Failed to save video file: %v", err)
 		statusMsg.EditText(bot, "❌ Video yuklab olinmadi", nil)
 		return ext.EndGroups
 	}
+	
+	logger.L.Infof("Video downloaded successfully: %s", videoPath)
 
 	// Recognize music using ACRCloud and AudD
 	logger.L.Infof("Starting music recognition for video: %s", videoPath)
@@ -120,9 +125,16 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		} else {
 			errorMsg += "Qo'shiq topilmadi yoki xatolik yuz berdi.\n\nBoshqa video bilan urinib ko'ring."
 		}
-		statusMsg.EditText(bot, errorMsg, &gotgbot.EditMessageTextOpts{
+		_, _, editErr := statusMsg.EditText(bot, errorMsg, &gotgbot.EditMessageTextOpts{
 			ParseMode: gotgbot.ParseModeMarkdown,
 		})
+		if editErr != nil {
+			logger.L.Errorf("Failed to edit error message: %v", editErr)
+			// Send as new message if edit fails
+			bot.SendMessage(chatID, errorMsg, &gotgbot.SendMessageOpts{
+				ParseMode: gotgbot.ParseModeMarkdown,
+			})
+		}
 		return ext.EndGroups
 	}
 	
@@ -147,15 +159,23 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	infoText := strings.Join(infoParts, "\n")
 
 	// Update status message with recognized song info
+	logger.L.Infof("Sending music recognition result: %s", infoText)
 	_, _, err = statusMsg.EditText(bot, infoText, &gotgbot.EditMessageTextOpts{
 		ParseMode: gotgbot.ParseModeMarkdown,
 	})
 	if err != nil {
-		logger.L.Errorf("Failed to send music recognition result: %v", err)
+		logger.L.Errorf("Failed to edit music recognition result: %v", err)
 		// Try sending as a new message if edit fails
-		bot.SendMessage(chatID, infoText, &gotgbot.SendMessageOpts{
+		_, sendErr := bot.SendMessage(chatID, infoText, &gotgbot.SendMessageOpts{
 			ParseMode: gotgbot.ParseModeMarkdown,
 		})
+		if sendErr != nil {
+			logger.L.Errorf("Failed to send music recognition result as new message: %v", sendErr)
+		} else {
+			logger.L.Infof("Successfully sent music recognition result as new message")
+		}
+	} else {
+		logger.L.Infof("Successfully updated message with music recognition result")
 	}
 
 	return ext.EndGroups
