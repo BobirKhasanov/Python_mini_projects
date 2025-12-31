@@ -147,7 +147,7 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	infoText := strings.Join(infoParts, "\n")
 
 	// Update status message with recognized song info
-	_, err = statusMsg.EditText(bot, infoText, &gotgbot.EditMessageTextOpts{
+	_, _, err = statusMsg.EditText(bot, infoText, &gotgbot.EditMessageTextOpts{
 		ParseMode: gotgbot.ParseModeMarkdown,
 	})
 	if err != nil {
