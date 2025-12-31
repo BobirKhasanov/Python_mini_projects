@@ -154,9 +154,32 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	accessKey := strings.TrimSpace(r.acrCloudAccessKey)
 	secret := strings.TrimSpace(r.acrCloudSecret)
 	
-	// Log key lengths for debugging (without exposing actual keys)
-	logger.L.Infof("ACRCloud credentials: host=%s, accessKeyLen=%d, secretLen=%d", 
-		r.acrCloudHost, len(accessKey), len(secret))
+	// Log key info for debugging (showing safe preview without exposing full keys)
+	accessKeyPreview := ""
+	if len(accessKey) >= 4 {
+		accessKeyPreview = accessKey[:4] + "..." + accessKey[len(accessKey)-4:]
+	} else {
+		accessKeyPreview = "***"
+	}
+	secretPreview := ""
+	if len(secret) >= 4 {
+		secretPreview = secret[:4] + "..." + secret[len(secret)-4:]
+	} else {
+		secretPreview = "***"
+	}
+	
+	logger.L.Infof("ACRCloud credentials: host=%s, accessKey=%s (len=%d), secret=%s (len=%d)", 
+		r.acrCloudHost, accessKeyPreview, len(accessKey), secretPreview, len(secret))
+	
+	// Expected values from ACRCloud console:
+	// Access Key: c55b55102d50db230eeea13 (24 chars) - should start with "c55b" and end with "ea13"
+	// Secret Key: CuDCV2952tz7fhplh4yas6YWIoQXLp5wMjHyWKRt (40 chars) - should start with "CuDC" and end with "WKRt"
+	if len(accessKey) != 24 {
+		logger.L.Warnf("ACRCloud Access Key length is %d, expected 24. Please verify it matches the console exactly.", len(accessKey))
+	}
+	if len(secret) != 40 {
+		logger.L.Warnf("ACRCloud Secret Key length is %d, expected 40. Please verify it matches the console exactly.", len(secret))
+	}
 
 	// Read audio file
 	audioData, err := os.ReadFile(audioPath)
