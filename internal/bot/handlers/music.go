@@ -200,15 +200,11 @@ func MusicSearchHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	// Handle direct search (user wants to search without recognition)
 	if query == "direct" {
 		// Ask user for search query
-		msg := callback.Message
+		msg := ctx.EffectiveMessage
 		if msg == nil {
 			return ext.EndGroups
 		}
-		accessibleMsg, ok := msg.(*gotgbot.Message)
-		if !ok {
-			return ext.EndGroups
-		}
-		chatID := accessibleMsg.GetChat().Id
+		chatID := msg.GetChat().Id
 		
 		_, err := callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
 			Text: "Qo'shiq nomini yuboring",
@@ -233,15 +229,11 @@ func MusicSearchHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Warnf("failed to answer callback: %v", err)
 	}
 
-	msg := callback.Message
+	msg := ctx.EffectiveMessage
 	if msg == nil {
 		return ext.EndGroups
 	}
-	accessibleMsg, ok := msg.(*gotgbot.Message)
-	if !ok {
-		return ext.EndGroups
-	}
-	chatID := accessibleMsg.GetChat().Id
+	chatID := msg.GetChat().Id
 
 	// Send searching message
 	statusMsg, err := bot.SendMessage(chatID, "🔍 **Qo'shiq qidirilmoqda...**", &gotgbot.SendMessageOpts{
@@ -328,15 +320,11 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Warnf("failed to answer callback: %v", err)
 	}
 
-	msg := callback.Message
+	msg := ctx.EffectiveMessage
 	if msg == nil {
 		return ext.EndGroups
 	}
-	accessibleMsg, ok := msg.(*gotgbot.Message)
-	if !ok {
-		return ext.EndGroups
-	}
-	chatID := accessibleMsg.GetChat().Id
+	chatID := msg.GetChat().Id
 
 	// Send downloading message
 	statusMsg, err := bot.SendMessage(chatID, "📥 **Qo'shiq yuklanmoqda...**", &gotgbot.SendMessageOpts{
