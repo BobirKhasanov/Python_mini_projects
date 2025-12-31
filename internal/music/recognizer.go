@@ -223,9 +223,11 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 		}())
 
 	// Create multipart form with proper boundary
+	// ACRCloud requires the boundary to be exactly as specified
 	boundary := "----WebKitFormBoundary" + fmt.Sprintf("%d", time.Now().UnixNano())
 	var requestBody bytes.Buffer
 	
+	// Write multipart form data
 	fmt.Fprintf(&requestBody, "--%s\r\n", boundary)
 	fmt.Fprintf(&requestBody, "Content-Disposition: form-data; name=\"sample\"\r\n")
 	fmt.Fprintf(&requestBody, "Content-Type: audio/mpeg\r\n\r\n")
@@ -237,7 +239,11 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 
-	req.Header.Set("Content-Type", fmt.Sprintf("multipart/form-data; boundary=%s", boundary))
+	// Set Content-Type with exact boundary match
+	contentType := fmt.Sprintf("multipart/form-data; boundary=%s", boundary)
+	req.Header.Set("Content-Type", contentType)
+	
+	logger.L.Debugf("ACRCloud request: Content-Type=%s, bodySize=%d", contentType, requestBody.Len())
 	req.Header.Set("Access-Key", accessKey) // Use trimmed access key
 	req.Header.Set("Signature-Version", signatureVersion)
 	req.Header.Set("Signature", signature)
