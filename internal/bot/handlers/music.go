@@ -2,18 +2,16 @@ package handlers
 
 import (
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
-	"github.com/PaulSonOfLars/gotgbot/v2/ext/handlers/filters/callbackquery"
-	"github.com/govdbot/govd/internal/core"
 	"github.com/govdbot/govd/internal/logger"
-	"github.com/govdbot/govd/internal/localization"
 	"github.com/govdbot/govd/internal/music"
-	"github.com/govdbot/govd/internal/util"
 )
 
 var musicRecognizer *music.Recognizer
@@ -38,13 +36,23 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	msg := callback.Message
-	chatID := msg.GetChat().Id
+	if msg == nil {
+		return ext.EndGroups
+	}
+
+	// Check if message is accessible
+	accessibleMsg, ok := msg.(*gotgbot.Message)
+	if !ok {
+		return ext.EndGroups
+	}
+
+	chatID := accessibleMsg.GetChat().Id
 
 	// Check if message has video
 	var video *gotgbot.Video
-	if msg.Video != nil {
-		video = msg.Video
-	} else if msg.Document != nil && strings.HasPrefix(msg.Document.MimeType, "video/") {
+	if accessibleMsg.Video != nil {
+		video = accessibleMsg.Video
+	} else if accessibleMsg.Document != nil && strings.HasPrefix(accessibleMsg.Document.MimeType, "video/") {
 		// Handle video as document
 		return sendError(bot, chatID, "❌ Bu funksiya faqat videolar uchun!")
 	} else {
@@ -60,10 +68,10 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Download video
+	// Get file info
 	videoFile, err := bot.GetFile(video.FileId, nil)
 	if err != nil {
-		statusMsg.EditText(bot, chatID, "❌ Video yuklab olinmadi", nil)
+		statusMsg.EditText(bot, "❌ Video yuklab olinmadi", nil)
 		return ext.EndGroups
 	}
 
@@ -74,17 +82,33 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	videoPath := filepath.Join(tempDir, "video.mp4")
 	
-	// Download video file
-	err = bot.DownloadFile(videoFile.FilePath, videoPath, nil)
+	// Download video file using HTTP
+	fileURL := fmt.Sprintf("https://api.telegram.org/file/bot%s/%s", bot.GetToken(), videoFile.FilePath)
+	resp, err := http.Get(fileURL)
 	if err != nil {
-		statusMsg.EditText(bot, chatID, "❌ Video yuklab olinmadi", nil)
+		statusMsg.EditText(bot, "❌ Video yuklab olinmadi", nil)
+		return ext.EndGroups
+	}
+	defer resp.Body.Close()
+
+	// Save to file
+	outFile, err := os.Create(videoPath)
+	if err != nil {
+		statusMsg.EditText(bot, "❌ Video yuklab olinmadi", nil)
+		return ext.EndGroups
+	}
+	defer outFile.Close()
+
+	_, err = io.Copy(outFile, resp.Body)
+	if err != nil {
+		statusMsg.EditText(bot, "❌ Video yuklab olinmadi", nil)
 		return ext.EndGroups
 	}
 
 	// Recognize music using ACRCloud and AudD
 	song, err := musicRecognizer.RecognizeMusic(videoPath)
 	if err != nil {
-		statusMsg.EditText(bot, chatID, 
+		statusMsg.EditText(bot, 
 			fmt.Sprintf("❌ **Qo'shiq aniqlanmadi**\n\n%s\n\nBoshqa video bilan urinib ko'ring.", err.Error()),
 			&gotgbot.EditMessageTextOpts{
 				ParseMode: gotgbot.ParseModeMarkdown,
@@ -110,13 +134,9 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	infoText := strings.Join(infoParts, "\n")
 
-	_, err = statusMsg.EditText(bot, chatID, infoText, &gotgbot.EditMessageTextOpts{
-		ParseMode:             gotgbot.ParseModeMarkdown,
-		DisableWebPagePreview: true,
+	statusMsg.EditText(bot, infoText, &gotgbot.EditMessageTextOpts{
+		ParseMode: gotgbot.ParseModeMarkdown,
 	})
-	if err != nil {
-		logger.L.Errorf("failed to edit message: %v", err)
-	}
 
 	return ext.EndGroups
 }
@@ -140,7 +160,14 @@ func MusicSearchHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	if query == "direct" {
 		// Ask user for search query
 		msg := callback.Message
-		chatID := msg.GetChat().Id
+		if msg == nil {
+			return ext.EndGroups
+		}
+		accessibleMsg, ok := msg.(*gotgbot.Message)
+		if !ok {
+			return ext.EndGroups
+		}
+		chatID := accessibleMsg.GetChat().Id
 		
 		_, err := callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
 			Text: "Qo'shiq nomini yuboring",
@@ -166,7 +193,14 @@ func MusicSearchHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	msg := callback.Message
-	chatID := msg.GetChat().Id
+	if msg == nil {
+		return ext.EndGroups
+	}
+	accessibleMsg, ok := msg.(*gotgbot.Message)
+	if !ok {
+		return ext.EndGroups
+	}
+	chatID := accessibleMsg.GetChat().Id
 
 	// Send searching message
 	statusMsg, err := bot.SendMessage(chatID, "🔍 **Qo'shiq qidirilmoqda...**", &gotgbot.SendMessageOpts{
@@ -179,7 +213,7 @@ func MusicSearchHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	// Search for songs
 	results, err := music.SearchSong(query)
 	if err != nil || len(results) == 0 {
-		statusMsg.EditText(bot, chatID, 
+		statusMsg.EditText(bot, 
 			fmt.Sprintf("❌ **Qo'shiq topilmadi**\n\n\"%s\" uchun natijalar topilmadi.", escapeMarkdown(query)),
 			&gotgbot.EditMessageTextOpts{
 				ParseMode: gotgbot.ParseModeMarkdown,
@@ -222,10 +256,9 @@ func MusicSearchHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		})
 	}
 
-	statusMsg.EditText(bot, chatID, resultText, &gotgbot.EditMessageTextOpts{
-		ParseMode:             gotgbot.ParseModeMarkdown,
-		ReplyMarkup:           &gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
-		DisableWebPagePreview: true,
+	statusMsg.EditText(bot, resultText, &gotgbot.EditMessageTextOpts{
+		ParseMode:   gotgbot.ParseModeMarkdown,
+		ReplyMarkup: &gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
 	})
 
 	return ext.EndGroups
@@ -255,7 +288,14 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	msg := callback.Message
-	chatID := msg.GetChat().Id
+	if msg == nil {
+		return ext.EndGroups
+	}
+	accessibleMsg, ok := msg.(*gotgbot.Message)
+	if !ok {
+		return ext.EndGroups
+	}
+	chatID := accessibleMsg.GetChat().Id
 
 	// Send downloading message
 	statusMsg, err := bot.SendMessage(chatID, "📥 **Qo'shiq yuklanmoqda...**", &gotgbot.SendMessageOpts{
@@ -267,7 +307,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	// For now, send the URL as a message
 	// In production, you'd download and send the audio file
-	statusMsg.EditText(bot, chatID, 
+	statusMsg.EditText(bot, 
 		fmt.Sprintf("📥 **Qo'shiq yuklab olish**\n\n🔗 %s\n\n⚠️ Qo'shiqni yuklab olish funksiyasi hozircha ishlab chiqilmoqda.", songURL),
 		&gotgbot.EditMessageTextOpts{
 			ParseMode: gotgbot.ParseModeMarkdown,
