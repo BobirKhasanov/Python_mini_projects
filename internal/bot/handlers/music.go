@@ -146,9 +146,17 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	infoText := strings.Join(infoParts, "\n")
 
-	statusMsg.EditText(bot, infoText, &gotgbot.EditMessageTextOpts{
+	// Update status message with recognized song info
+	_, err = statusMsg.EditText(bot, infoText, &gotgbot.EditMessageTextOpts{
 		ParseMode: gotgbot.ParseModeMarkdown,
 	})
+	if err != nil {
+		logger.L.Errorf("Failed to send music recognition result: %v", err)
+		// Try sending as a new message if edit fails
+		bot.SendMessage(chatID, infoText, &gotgbot.SendMessageOpts{
+			ParseMode: gotgbot.ParseModeMarkdown,
+		})
+	}
 
 	return ext.EndGroups
 }
