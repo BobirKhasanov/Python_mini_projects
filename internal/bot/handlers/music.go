@@ -38,25 +38,32 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	msg := callback.Message
 	if msg == nil {
+		logger.L.Error("Callback message is nil")
 		return ext.EndGroups
 	}
 
 	// Check if message is accessible
 	accessibleMsg, ok := msg.(*gotgbot.Message)
 	if !ok {
+		logger.L.Errorf("Callback message is not accessible: %T", msg)
 		return ext.EndGroups
 	}
 
 	chatID := accessibleMsg.GetChat().Id
+	logger.L.Infof("Processing music recognition request from chat %d, message ID %d", chatID, accessibleMsg.MessageId)
 
 	// Check if message has video
 	var video *gotgbot.Video
 	if accessibleMsg.Video != nil {
 		video = accessibleMsg.Video
+		logger.L.Infof("Found video in message: FileID=%s, Duration=%d", video.FileId, video.Duration)
 	} else if accessibleMsg.Document != nil && strings.HasPrefix(accessibleMsg.Document.MimeType, "video/") {
 		// Handle video as document
+		logger.L.Warnf("Video found as document, not supported yet")
 		return sendError(bot, chatID, "❌ Bu funksiya faqat videolar uchun!")
 	} else {
+		logger.L.Errorf("No video found in message. Video=%v, Document=%v, Photo=%v", 
+			accessibleMsg.Video != nil, accessibleMsg.Document != nil, len(accessibleMsg.Photo) > 0)
 		return sendError(bot, chatID, "❌ Bu funksiya faqat videolar uchun!")
 	}
 
