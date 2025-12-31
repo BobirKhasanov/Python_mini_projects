@@ -24,7 +24,7 @@ func init() {
 // MusicRecognitionHandler handles music recognition from video messages
 func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	callback := ctx.CallbackQuery
-	if callback == nil || callback.Message == nil {
+	if callback == nil {
 		return ext.EndGroups
 	}
 
@@ -36,34 +36,28 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Warnf("failed to answer callback: %v", err)
 	}
 
-	msg := callback.Message
+	// Use EffectiveMessage which handles MaybeInaccessibleMessage automatically
+	msg := ctx.EffectiveMessage
 	if msg == nil {
-		logger.L.Error("Callback message is nil")
+		logger.L.Error("EffectiveMessage is nil")
 		return ext.EndGroups
 	}
 
-	// Check if message is accessible
-	accessibleMsg, ok := msg.(*gotgbot.Message)
-	if !ok {
-		logger.L.Errorf("Callback message is not accessible: %T", msg)
-		return ext.EndGroups
-	}
-
-	chatID := accessibleMsg.GetChat().Id
-	logger.L.Infof("Processing music recognition request from chat %d, message ID %d", chatID, accessibleMsg.MessageId)
+	chatID := msg.GetChat().Id
+	logger.L.Infof("Processing music recognition request from chat %d, message ID %d", chatID, msg.MessageId)
 
 	// Check if message has video
 	var video *gotgbot.Video
-	if accessibleMsg.Video != nil {
-		video = accessibleMsg.Video
+	if msg.Video != nil {
+		video = msg.Video
 		logger.L.Infof("Found video in message: FileID=%s, Duration=%d", video.FileId, video.Duration)
-	} else if accessibleMsg.Document != nil && strings.HasPrefix(accessibleMsg.Document.MimeType, "video/") {
+	} else if msg.Document != nil && strings.HasPrefix(msg.Document.MimeType, "video/") {
 		// Handle video as document
 		logger.L.Warnf("Video found as document, not supported yet")
 		return sendError(bot, chatID, "❌ Bu funksiya faqat videolar uchun!")
 	} else {
 		logger.L.Errorf("No video found in message. Video=%v, Document=%v, Photo=%v", 
-			accessibleMsg.Video != nil, accessibleMsg.Document != nil, len(accessibleMsg.Photo) > 0)
+			msg.Video != nil, msg.Document != nil, len(msg.Photo) > 0)
 		return sendError(bot, chatID, "❌ Bu funksiya faqat videolar uchun!")
 	}
 
