@@ -107,15 +107,26 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Recognize music using ACRCloud and AudD
+	logger.L.Infof("Starting music recognition for video: %s", videoPath)
 	song, err := musicRecognizer.RecognizeMusic(videoPath)
 	if err != nil {
-		statusMsg.EditText(bot, 
-			fmt.Sprintf("❌ **Qo'shiq aniqlanmadi**\n\n%s\n\nBoshqa video bilan urinib ko'ring.", err.Error()),
-			&gotgbot.EditMessageTextOpts{
-				ParseMode: gotgbot.ParseModeMarkdown,
-			})
+		logger.L.Errorf("Music recognition failed: %v", err)
+		// Provide user-friendly error message
+		errorMsg := "❌ **Qo'shiq aniqlanmadi**\n\n"
+		if strings.Contains(err.Error(), "credentials not configured") {
+			errorMsg += "Musiqa aniqlash xizmati sozlangan emas.\n\nIltimos, administrator bilan bog'laning."
+		} else if strings.Contains(err.Error(), "ffmpeg") {
+			errorMsg += "Video audio qismini ajratib bo'lmadi.\n\nBoshqa video bilan urinib ko'ring."
+		} else {
+			errorMsg += "Qo'shiq topilmadi yoki xatolik yuz berdi.\n\nBoshqa video bilan urinib ko'ring."
+		}
+		statusMsg.EditText(bot, errorMsg, &gotgbot.EditMessageTextOpts{
+			ParseMode: gotgbot.ParseModeMarkdown,
+		})
 		return ext.EndGroups
 	}
+	
+	logger.L.Infof("Music recognized successfully: %s - %s", song.Artist, song.Title)
 
 	// Format song info
 	var infoParts []string

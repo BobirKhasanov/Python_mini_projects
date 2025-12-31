@@ -167,7 +167,7 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 
-	req.Header.Set("Content-Type", "multipart/form-data; boundary=boundary")
+	req.Header.Set("Content-Type", fmt.Sprintf("multipart/form-data; boundary=%s", boundary))
 	req.Header.Set("Access-Key", r.acrCloudAccessKey)
 	req.Header.Set("Signature-Version", signatureVersion)
 	req.Header.Set("Signature", signature)
