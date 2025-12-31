@@ -79,6 +79,9 @@ func (r *Recognizer) RecognizeMusic(videoPath string) (*RecognizedSong, error) {
 	hasACRCloud := r.acrCloudHost != "" && r.acrCloudAccessKey != "" && r.acrCloudSecret != ""
 	hasAudD := r.auddToken != ""
 	
+	logger.L.Infof("Music recognition API status - ACRCloud: host=%s (hasKey=%v, hasSecret=%v), AudD: hasToken=%v", 
+		r.acrCloudHost, r.acrCloudAccessKey != "", r.acrCloudSecret != "", hasAudD)
+	
 	if !hasACRCloud && !hasAudD {
 		return nil, fmt.Errorf("music recognition APIs not configured - please set ACRCloud or AudD credentials")
 	}

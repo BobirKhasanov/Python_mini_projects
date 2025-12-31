@@ -114,7 +114,7 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	// Recognize music using ACRCloud and AudD
 	logger.L.Infof("Starting music recognition for video: %s", videoPath)
-	song, err := musicRecognizer.RecognizeMusic(videoPath)
+	song, err := getMusicRecognizer().RecognizeMusic(videoPath)
 	if err != nil {
 		logger.L.Errorf("Music recognition failed: %v", err)
 		// Provide user-friendly error message
