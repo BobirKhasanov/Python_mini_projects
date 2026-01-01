@@ -346,10 +346,55 @@ Yuqoridagi xabarni ko'rib chiqing.
 
 Agar yaxshi bo'lsa, "Yuborish" tugmasini bosing.`
 
-	keyboard := getBroadcastMainKeyboard()
+	keyboard := getBroadcastPreviewKeyboard()
 
 	ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
 		Text: "Preview sent to your chat",
+	})
+	ctx.EffectiveMessage.EditText(
+		bot, text,
+		&gotgbot.EditMessageTextOpts{
+			ReplyMarkup: keyboard,
+			ParseMode:  gotgbot.ParseModeHTML,
+		},
+	)
+
+	return nil
+}
+
+// AdminBroadcastCancelHandler cancels the broadcast and clears state
+func AdminBroadcastCancelHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	ok := util.IsBotAdmin(ctx)
+	if !ok {
+		return ext.EndGroups
+	}
+
+	if ctx.CallbackQuery == nil {
+		return ext.EndGroups
+	}
+
+	adminID := ctx.EffectiveUser.Id
+	broadcastMutex.Lock()
+	delete(broadcastStates, adminID)
+	broadcastMutex.Unlock()
+
+	text := `❌ <b>Reklama Bekor Qilindi</b>
+
+Reklama holati tozalandi.`
+
+	keyboard := gotgbot.InlineKeyboardMarkup{
+		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
+			{
+				{
+					Text:         "⬅️ Admin Panelga Qaytish",
+					CallbackData: "admin:panel",
+				},
+			},
+		},
+	}
+
+	ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
+		Text: "Reklama bekor qilindi",
 	})
 	ctx.EffectiveMessage.EditText(
 		bot, text,
@@ -642,6 +687,10 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	} else if ctx.EffectiveMessage.Document != nil {
 		state.MediaType = "document"
 		state.MediaFileID = ctx.EffectiveMessage.Document.FileId
+	} else {
+		// Clear media if sending text-only message
+		state.MediaType = ""
+		state.MediaFileID = ""
 	}
 
 	// Store text/caption (caption takes priority if media is present)
@@ -711,6 +760,29 @@ func getBroadcastMainKeyboard() gotgbot.InlineKeyboardMarkup {
 				{
 					Text:         "✅ Yuborish",
 					CallbackData: "admin:broadcast:confirm",
+				},
+			},
+			{
+				{
+					Text:         "⬅️ Admin Panelga Qaytish",
+					CallbackData: "admin:panel",
+				},
+			},
+		},
+	}
+}
+
+func getBroadcastPreviewKeyboard() gotgbot.InlineKeyboardMarkup {
+	return gotgbot.InlineKeyboardMarkup{
+		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
+			{
+				{
+					Text:         "✅ Yuborish",
+					CallbackData: "admin:broadcast:confirm",
+				},
+				{
+					Text:         "❌ Bekor Qilish",
+					CallbackData: "admin:broadcast:cancel",
 				},
 			},
 			{

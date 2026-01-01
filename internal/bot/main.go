@@ -244,6 +244,10 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		callbackquery.Equal("admin:broadcast:confirm"),
 		botHandlers.AdminBroadcastConfirmHandler,
 	), -20) // Higher priority than whitelist
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
+		callbackquery.Equal("admin:broadcast:cancel"),
+		botHandlers.AdminBroadcastCancelHandler,
+	), -20) // Higher priority than whitelist
 	// Removed admin:broadcast:remove_media and admin:broadcast:clear_buttons handlers
 	// Broadcast now accepts any message directly
 	dispatcher.AddHandlerToGroup(handlers.NewMessage(
