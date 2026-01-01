@@ -154,6 +154,10 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	accessKey := strings.TrimSpace(r.acrCloudAccessKey)
 	secret := strings.TrimSpace(r.acrCloudSecret)
 	
+	// Also trim any quotes that might have been added
+	accessKey = strings.Trim(accessKey, `"'`)
+	secret = strings.Trim(secret, `"'`)
+	
 	// Log key info for debugging (showing safe preview without exposing full keys)
 	accessKeyPreview := ""
 	if len(accessKey) >= 4 {
@@ -170,6 +174,21 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	
 	logger.L.Infof("ACRCloud credentials: host=%s, accessKey=%s (len=%d), secret=%s (len=%d)", 
 		r.acrCloudHost, accessKeyPreview, len(accessKey), secretPreview, len(secret))
+	
+	// Log first and last few characters to verify key format
+	logger.L.Debugf("ACRCloud accessKey first 8: %s, last 8: %s", 
+		func() string {
+			if len(accessKey) >= 8 {
+				return accessKey[:8]
+			}
+			return accessKey
+		}(),
+		func() string {
+			if len(accessKey) >= 8 {
+				return accessKey[len(accessKey)-8:]
+			}
+			return accessKey
+		}())
 	
 	// Validate credentials are not empty
 	if len(accessKey) == 0 {
