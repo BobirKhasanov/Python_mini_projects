@@ -250,10 +250,11 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 	), -20) // Higher priority than whitelist
 	// Removed admin:broadcast:remove_media and admin:broadcast:clear_buttons handlers
 	// Broadcast now accepts any message directly
+	// Use very high priority (50) to ensure it runs before other message handlers
 	dispatcher.AddHandlerToGroup(handlers.NewMessage(
 		message.All,
 		botHandlers.HandleBroadcastInput,
-	), 15) // Higher priority than user search to catch broadcast input first
+	), 50) // Very high priority to catch broadcast input before other handlers
 
 	// music recognition
 	dispatcher.AddHandler(handlers.NewCallback(
