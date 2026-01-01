@@ -182,21 +182,19 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	resultText += strings.Join(resultLines, "\n")
 
 	// Create keyboard with numbered buttons (1, 2, 3, 4, 5) in a horizontal row
-	// Use base64 encoding for URLs to fit in callback_data (64 bytes limit)
+	// Telegram callback_data has 64 byte limit, so we use MD5 hash for URLs
 	var keyboardButtons []gotgbot.InlineKeyboardButton
 	for i, result := range results {
-		// Encode URL using base64 to make it shorter and safe
-		encodedURL := base64.StdEncoding.EncodeToString([]byte(result.URL))
-		callbackData := fmt.Sprintf("music:download:%s", encodedURL)
+		// Always use MD5 hash to ensure we stay within 64 byte limit
+		// "music:download:" = 16 bytes, MD5 hex = 32 bytes, total = 48 bytes (safe)
+		hash := fmt.Sprintf("%x", md5.Sum([]byte(result.URL)))
+		callbackData := fmt.Sprintf("music:download:%s", hash)
 		
-		// Telegram callback_data has 64 byte limit, truncate if needed
-		if len(callbackData) > 64 {
-			// Use a hash instead if URL is too long
-			hash := fmt.Sprintf("%x", md5.Sum([]byte(result.URL)))
-			callbackData = fmt.Sprintf("music:download:%s", hash)
-			// Store URL mapping in a simple cache (for production, use Redis or similar)
-			storeURLCache(hash, result.URL)
-		}
+		// Store URL mapping in cache
+		storeURLCache(hash, result.URL)
+		
+		logger.L.Debugf("Stored URL in cache: hash=%s, url=%s, callbackData length=%d", 
+			hash, result.URL, len(callbackData))
 		
 		keyboardButtons = append(keyboardButtons, gotgbot.InlineKeyboardButton{
 			Text:         fmt.Sprintf("%d", i+1),
@@ -353,23 +351,51 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	encodedData := strings.TrimPrefix(data, "music:download:")
 	
-	// Decode URL (try base64 first, fallback to direct or hash lookup)
+	logger.L.Infof("MusicDownloadHandler: callback data length=%d, encodedData length=%d, encodedData=%s", 
+		len(data), len(encodedData), encodedData)
+	
+	// Decode URL (try base64 first, fallback to hash lookup)
 	var songURL string
+	var decodeErr error
+	
+	// Try base64 decoding first
 	if decoded, err := base64.StdEncoding.DecodeString(encodedData); err == nil {
-		songURL = string(decoded)
+		decodedStr := string(decoded)
+		// Validate that it looks like a URL
+		if strings.HasPrefix(decodedStr, "http://") || strings.HasPrefix(decodedStr, "https://") {
+			songURL = decodedStr
+			logger.L.Infof("Successfully decoded URL from base64: %s", songURL)
+		} else {
+			logger.L.Warnf("Base64 decoded but doesn't look like URL: %s", decodedStr)
+			decodeErr = fmt.Errorf("decoded string is not a valid URL")
+		}
 	} else {
-		// Try hash lookup
+		logger.L.Warnf("Base64 decode failed: %v", err)
+		decodeErr = err
+	}
+	
+	// If base64 failed or produced invalid URL, try hash lookup
+	if songURL == "" {
 		if url, ok := getURLCache(encodedData); ok {
 			songURL = url
+			logger.L.Infof("Found URL in cache for hash: %s -> %s", encodedData, songURL)
 		} else {
-			songURL = encodedData // Fallback to direct URL
+			logger.L.Warnf("URL not found in cache for hash: %s", encodedData)
 		}
 	}
 
 	if songURL == "" {
-		logger.L.Errorf("Failed to decode song URL from callback data")
+		logger.L.Errorf("Failed to decode song URL from callback data. encodedData=%s, decodeErr=%v", encodedData, decodeErr)
+		_, err := callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
+			Text: "❌ Xatolik: URL topilmadi",
+		})
+		if err != nil {
+			logger.L.Warnf("failed to answer callback: %v", err)
+		}
 		return ext.EndGroups
 	}
+	
+	logger.L.Infof("Final song URL: %s", songURL)
 
 	// Answer callback
 	_, err := callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
