@@ -48,14 +48,24 @@ type FastSaverRecognitionResponse struct {
 func RecognizeAndSearchMusic(fileURL string) ([]*SongResult, error) {
 	token := config.Env.FastSaverAPIToken
 	if token == "" {
+		logger.L.Error("FastSaverAPI token is empty - check FASTSAVERAPI_TOKEN environment variable")
 		return nil, fmt.Errorf("FastSaverAPI token not configured")
 	}
+
+	// Log token preview (first 4 and last 4 characters for security)
+	tokenPreview := ""
+	if len(token) >= 8 {
+		tokenPreview = token[:4] + "..." + token[len(token)-4:]
+	} else {
+		tokenPreview = "***"
+	}
+	logger.L.Infof("FastSaverAPI token loaded: %s (len=%d)", tokenPreview, len(token))
 
 	// Call FastSaverAPI recognize-music endpoint
 	apiURL := fmt.Sprintf("https://fastsaverapi.com/recognize-music?file_url=%s&token=%s",
 		url.QueryEscape(fileURL), token)
 
-	logger.L.Infof("Calling FastSaverAPI recognize-music: %s", fileURL)
+	logger.L.Infof("Calling FastSaverAPI recognize-music: fileURL=%s, apiURL=%s", fileURL, apiURL)
 
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Get(apiURL)
