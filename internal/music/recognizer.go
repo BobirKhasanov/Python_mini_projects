@@ -122,19 +122,19 @@ func (r *Recognizer) RecognizeMusic(videoPath string) (*RecognizedSong, error) {
 }
 
 // extractAudio extracts audio from video file using ffmpeg for ACRCloud recognition
-// ACRCloud requirements: mono channel, 44.1kHz sample rate, 10-15 seconds duration
+// ACRCloud requirements: WAV format (PCM, 16-bit), mono channel, 44.1kHz sample rate, 10-15 seconds duration
+// WAV format is more reliable than MP3 for ACRCloud recognition
 func (r *Recognizer) extractAudio(videoPath string) (string, error) {
-	audioPath := videoPath + ".mp3"
+	audioPath := videoPath + ".wav"
 	
-	// Extract 12 seconds of mono audio for ACRCloud (optimal duration for recognition)
-	// ACRCloud requires: mono channel (-ac 1), 44.1kHz sample rate (-ar 44100)
+	// Extract 12 seconds of mono WAV audio for ACRCloud (optimal format for recognition)
+	// ACRCloud recommended format: PCM WAV, 16-bit, mono, 44.1kHz
 	cmd := exec.Command("ffmpeg",
 		"-i", videoPath,
 		"-vn",                    // No video
-		"-acodec", "libmp3lame",  // MP3 codec
+		"-acodec", "pcm_s16le",   // PCM 16-bit little-endian (WAV format)
 		"-ar", "44100",           // Sample rate: 44.1kHz (ACRCloud requirement)
-		"-ac", "1",               // Mono channel (ACRCloud requirement, not stereo)
-		"-ab", "128k",            // Bitrate: 128k (sufficient for recognition)
+		"-ac", "1",               // Mono channel (ACRCloud requirement)
 		"-t", "12",               // Duration: 12 seconds (10-15 seconds optimal)
 		"-y",                     // Overwrite output file
 		audioPath,
@@ -147,7 +147,7 @@ func (r *Recognizer) extractAudio(videoPath string) (string, error) {
 		return "", fmt.Errorf("ffmpeg failed: %v, stderr: %s", err, stderr.String())
 	}
 
-	logger.L.Infof("Audio extracted successfully: %s (mono, 44.1kHz, 12s)", audioPath)
+	logger.L.Infof("Audio extracted successfully: %s (WAV PCM 16-bit, mono, 44.1kHz, 12s)", audioPath)
 	return audioPath, nil
 }
 
@@ -270,40 +270,45 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 		}())
 
 	// Create multipart form with EXACT fields matching ACRCloud specification
-	// CRITICAL: Field order and values must match exactly what was signed
+	// CRITICAL: Field names must be exactly as specified (case-sensitive): access_key, data_type, signature_version, timestamp, signature, sample_bytes
 	var requestBody bytes.Buffer
 	writer := multipart.NewWriter(&requestBody)
 	
 	// Add authentication parameters as form fields (NOT headers)
-	// CRITICAL: These values MUST match exactly what was used in signature generation
-	writer.WriteField("access_key", accessKey)
-	writer.WriteField("data_type", dataType)                           // Must be "audio"
-	writer.WriteField("signature_version", signatureVersion)            // Must be "1"
-	writer.WriteField("timestamp", fmt.Sprintf("%d", timestamp))        // Must match signature timestamp
-	writer.WriteField("signature", signature)                           // The computed signature
-	writer.WriteField("sample_bytes", fmt.Sprintf("%d", len(audioData))) // Actual audio file size
+	// CRITICAL: Field names must match exactly: "access_key" (not "accessKey"), "data_type", "signature_version"
+	// CRITICAL: All values must be strings (timestamp and sample_bytes as string representations)
+	writer.WriteField("access_key", accessKey)                                    // String value
+	writer.WriteField("data_type", "audio")                                       // Must be literal string "audio"
+	writer.WriteField("signature_version", "1")                                   // Must be literal string "1"
+	writer.WriteField("timestamp", fmt.Sprintf("%d", timestamp))                  // String representation of int64
+	writer.WriteField("signature", signature)                                     // String value (Base64)
+	writer.WriteField("sample_bytes", fmt.Sprintf("%d", len(audioData)))          // String representation of int
 	
-	// Add audio sample file (RAW AUDIO BYTES ONLY - extracted audio, not video)
-	part, err := writer.CreateFormFile("sample", "audio.mp3")
+	// Add audio sample file as FILE PART (not form field)
+	// CRITICAL: Use CreateFormFile which sets correct Content-Disposition: form-data; name="sample"; filename="sample.wav"
+	// CRITICAL: File extension must match actual format (WAV, not MP3)
+	part, err := writer.CreateFormFile("sample", "sample.wav")
 	if err != nil {
 		writer.Close()
 		return nil, fmt.Errorf("failed to create form file: %w", err)
 	}
+	
+	// Write raw audio bytes directly (no encoding conversion, no buffering side-effects)
 	_, err = part.Write(audioData)
 	if err != nil {
 		writer.Close()
 		return nil, fmt.Errorf("failed to write audio data: %w", err)
 	}
 	
-	// Close multipart writer to finalize the form
+	// Close multipart writer to finalize the form (writes closing boundary)
 	err = writer.Close()
 	if err != nil {
 		return nil, fmt.Errorf("failed to close multipart writer: %w", err)
 	}
 	
-	// Debug: Log multipart form fields (excluding secret values)
-	logger.L.Infof("ACRCloud multipart fields: access_key=%s, data_type=%s, signature_version=%s, timestamp=%d, sample_bytes=%d, signatureLen=%d",
-		accessKeyPreview, dataType, signatureVersion, timestamp, len(audioData), len(signature))
+	// Debug: Log multipart form fields to verify exact values (excluding secrets)
+	logger.L.Infof("ACRCloud multipart fields: access_key=%s, data_type=%s, signature_version=%s, timestamp=%s, sample_bytes=%s, signatureLen=%d, audioSize=%d",
+		accessKeyPreview, "audio", "1", fmt.Sprintf("%d", timestamp), fmt.Sprintf("%d", len(audioData)), len(signature), len(audioData))
 
 	req, err := http.NewRequest("POST", acrURL, &requestBody)
 	if err != nil {
