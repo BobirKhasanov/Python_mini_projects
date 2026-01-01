@@ -653,10 +653,10 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		state.Buttons = []BroadcastButton{}
 		for _, row := range ctx.EffectiveMessage.ReplyMarkup.InlineKeyboard {
 			for _, btn := range row {
-				if btn.Url != nil {
+				if btn.Url != "" {
 					state.Buttons = append(state.Buttons, BroadcastButton{
 						Text: btn.Text,
-						URL:  *btn.Url,
+						URL:  btn.Url,
 					})
 				}
 			}
