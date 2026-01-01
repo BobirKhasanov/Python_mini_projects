@@ -727,15 +727,14 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Store text/caption (caption takes priority if media is present)
-	// Try both ctx.Message and ctx.EffectiveMessage to be safe
+	// Use ctx.Message which is the reliable source
 	if ctx.Message != nil {
-		// For text-only messages, use ctx.Message.Text
-		if ctx.Message.Text != "" {
-			state.Text = ctx.Message.Text
-		}
-		// For media with caption, use ctx.Message.Caption
+		// For media with caption, caption takes priority
 		if ctx.Message.Caption != "" {
 			state.Text = ctx.Message.Caption
+		} else if ctx.Message.Text != "" {
+			// For text-only messages, use ctx.Message.Text
+			state.Text = ctx.Message.Text
 		}
 	}
 
