@@ -551,6 +551,54 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Infof("Audio downloaded successfully: %s", audioFile)
 	}
 
+	// Get artist and title from YouTube video metadata
+	var artist, title string
+	if videoID != "" {
+		// Use yt-dlp to get video metadata
+		cmd := exec.Command("yt-dlp",
+			"--print", "%(artist)s|%(title)s",
+			"--no-playlist",
+			"--no-warnings",
+			songURL,
+		)
+		output, err := cmd.CombinedOutput()
+		if err == nil {
+			parts := strings.Split(strings.TrimSpace(string(output)), "|")
+			if len(parts) >= 2 {
+				artist = strings.TrimSpace(parts[0])
+				title = strings.TrimSpace(parts[1])
+				// If artist is "NA" or empty, try to extract from title
+				if artist == "NA" || artist == "" {
+					if strings.Contains(title, " - ") {
+						titleParts := strings.SplitN(title, " - ", 2)
+						if len(titleParts) == 2 {
+							artist = strings.TrimSpace(titleParts[0])
+							title = strings.TrimSpace(titleParts[1])
+						}
+					}
+				}
+			} else if len(parts) == 1 {
+				title = strings.TrimSpace(parts[0])
+				// Try to extract artist from title
+				if strings.Contains(title, " - ") {
+					titleParts := strings.SplitN(title, " - ", 2)
+					if len(titleParts) == 2 {
+						artist = strings.TrimSpace(titleParts[0])
+						title = strings.TrimSpace(titleParts[1])
+					}
+				}
+			}
+		}
+	}
+	
+	// Fallback: use title only if artist extraction failed
+	if title == "" {
+		title = "Qo'shiq"
+	}
+	
+	// Description text
+	caption := "📥 @savefasterbot orqali yuklab olindi."
+
 	// Send audio file
 	file, err := os.Open(audioFile)
 	if err != nil {
@@ -564,6 +612,9 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	
 	audioInput := gotgbot.InputFileByReader(filepath.Base(audioFile), file)
 	_, err = bot.SendAudio(chatID, audioInput, &gotgbot.SendAudioOpts{
+		Title:     title,
+		Performer: artist,
+		Caption:   caption,
 		ParseMode: gotgbot.ParseModeMarkdown,
 	})
 	
@@ -573,7 +624,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	logger.L.Infof("Audio sent successfully to chat %d", chatID)
+	logger.L.Infof("Audio sent successfully to chat %d (Title: %s, Artist: %s)", chatID, title, artist)
 
 	return ext.EndGroups
 }
