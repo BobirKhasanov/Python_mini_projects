@@ -474,17 +474,14 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Infof("Downloading audio from: %s", songURL)
 		
 		// Use yt-dlp to download audio AND get metadata in one call
-		// --print outputs metadata to stdout, but file is still downloaded
-		// Use --newline to ensure clean output parsing
+		// --print outputs metadata to stdout, file is still downloaded
 		cmd := exec.Command("yt-dlp",
 			"-x",                    // Extract audio
 			"--audio-format", "m4a", // Convert to M4A (faster than MP3)
 			"--audio-quality", "128K", // 128K quality (faster download/processing)
 			"--no-playlist",         // Skip playlists
 			"--no-warnings",         // Reduce output
-			"--newline",             // Use newline for output
 			"--print", "%(artist)s|%(title)s", // Get metadata during download
-			"--print", "after_dl:filepath:%(filepath)s", // Also print file path
 			"-o", audioPath,         // Output path
 			songURL,
 		)
