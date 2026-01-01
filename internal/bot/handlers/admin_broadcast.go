@@ -632,14 +632,7 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Store text if present
-	if ctx.EffectiveMessage.Text != "" {
-		state.Text = ctx.EffectiveMessage.Text
-	} else if ctx.EffectiveMessage.Caption != "" {
-		state.Text = ctx.EffectiveMessage.Caption
-	}
-
-	// Store media if present
+	// Store media first (if present)
 	if ctx.EffectiveMessage.Photo != nil && len(ctx.EffectiveMessage.Photo) > 0 {
 		state.MediaType = "photo"
 		state.MediaFileID = ctx.EffectiveMessage.Photo[len(ctx.EffectiveMessage.Photo)-1].FileId
@@ -649,6 +642,13 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	} else if ctx.EffectiveMessage.Document != nil {
 		state.MediaType = "document"
 		state.MediaFileID = ctx.EffectiveMessage.Document.FileId
+	}
+
+	// Store text/caption (caption takes priority if media is present)
+	if ctx.EffectiveMessage.Caption != "" {
+		state.Text = ctx.EffectiveMessage.Caption
+	} else if ctx.EffectiveMessage.Text != "" {
+		state.Text = ctx.EffectiveMessage.Text
 	}
 
 	// Store buttons if present
