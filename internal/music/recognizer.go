@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"os/exec"
@@ -237,36 +238,57 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 			return signature
 		}())
 
-	// Create multipart form with proper boundary
-	// ACRCloud requires the boundary to be exactly as specified
+	// Create multipart form with ALL auth params as form fields (NOT headers)
+	// ACRCloud requires authentication parameters in the multipart form, not HTTP headers
 	boundary := "----WebKitFormBoundary" + fmt.Sprintf("%d", time.Now().UnixNano())
 	var requestBody bytes.Buffer
+	writer := multipart.NewWriter(&requestBody)
+	writer.SetBoundary(boundary)
 	
-	// Write multipart form data
-	fmt.Fprintf(&requestBody, "--%s\r\n", boundary)
-	fmt.Fprintf(&requestBody, "Content-Disposition: form-data; name=\"sample\"\r\n")
-	fmt.Fprintf(&requestBody, "Content-Type: audio/mpeg\r\n\r\n")
-	requestBody.Write(audioData)
-	fmt.Fprintf(&requestBody, "\r\n--%s--\r\n", boundary)
+	// Add authentication parameters as form fields
+	if err := writer.WriteField("access_key", accessKey); err != nil {
+		return nil, fmt.Errorf("failed to write access_key field: %w", err)
+	}
+	if err := writer.WriteField("data_type", dataType); err != nil {
+		return nil, fmt.Errorf("failed to write data_type field: %w", err)
+	}
+	if err := writer.WriteField("signature_version", signatureVersion); err != nil {
+		return nil, fmt.Errorf("failed to write signature_version field: %w", err)
+	}
+	if err := writer.WriteField("timestamp", fmt.Sprintf("%d", timestamp)); err != nil {
+		return nil, fmt.Errorf("failed to write timestamp field: %w", err)
+	}
+	if err := writer.WriteField("signature", signature); err != nil {
+		return nil, fmt.Errorf("failed to write signature field: %w", err)
+	}
+	if err := writer.WriteField("sample_bytes", fmt.Sprintf("%d", len(audioData))); err != nil {
+		return nil, fmt.Errorf("failed to write sample_bytes field: %w", err)
+	}
+	
+	// Add audio file as "sample" field (raw audio bytes)
+	part, err := writer.CreateFormFile("sample", "audio.mp3")
+	if err != nil {
+		return nil, fmt.Errorf("failed to create sample file part: %w", err)
+	}
+	if _, err := part.Write(audioData); err != nil {
+		return nil, fmt.Errorf("failed to write audio data: %w", err)
+	}
+	
+	// Close multipart writer to finalize the form
+	if err := writer.Close(); err != nil {
+		return nil, fmt.Errorf("failed to close multipart writer: %w", err)
+	}
 
 	req, err := http.NewRequest(httpMethod, httpURL, &requestBody)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 
-	// Set headers in the order ACRCloud expects
-	// Content-Type must be set first for multipart requests
-	contentType := fmt.Sprintf("multipart/form-data; boundary=%s", boundary)
-	req.Header.Set("Content-Type", contentType)
+	// Set Content-Type header with boundary (multipart writer sets this correctly)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
 	
-	// ACRCloud authentication headers
-	req.Header.Set("Access-Key", accessKey)
-	req.Header.Set("Signature-Version", signatureVersion)
-	req.Header.Set("Signature", signature)
-	req.Header.Set("Timestamp", fmt.Sprintf("%d", timestamp))
-	
-	logger.L.Infof("ACRCloud request: Content-Type=%s, bodySize=%d, Access-Key=%s, Timestamp=%d", 
-		contentType, requestBody.Len(), accessKey, timestamp)
+	logger.L.Infof("ACRCloud request: Content-Type=%s, bodySize=%d, access_key=%s, timestamp=%d", 
+		writer.FormDataContentType(), requestBody.Len(), accessKeyPreview, timestamp)
 
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)
