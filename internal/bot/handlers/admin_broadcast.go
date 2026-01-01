@@ -9,6 +9,8 @@ import (
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
+	"github.com/PaulSonOfLars/gotgbot/v2/ext/handlers"
+	"github.com/PaulSonOfLars/gotgbot/v2/ext/handlers/filters/message"
 	"github.com/govdbot/govd/internal/database"
 	"github.com/govdbot/govd/internal/util"
 )
@@ -658,6 +660,11 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	if ctx.Message == nil {
+		return ext.EndGroups
+	}
+
+	// Skip commands - they should be handled by command handlers
+	if message.Command(nil)(ctx.Message) {
 		return ext.EndGroups
 	}
 
