@@ -35,10 +35,12 @@ RUN apk add --no-cache \
         libheif=1.20.2-r1 \
         python3 \
         py3-pip \
-        py3-setuptools
+        py3-setuptools \
+        curl
 
-# Install yt-dlp
-RUN pip3 install --no-cache-dir yt-dlp
+# Install yt-dlp as standalone binary (recommended for Alpine)
+RUN curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && \
+    chmod a+rx /usr/local/bin/yt-dlp
 
 COPY --from=builder /app/govd ./govd
 
