@@ -689,13 +689,6 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	broadcastMutex.Lock()
-	state, exists := broadcastStates[adminID]
-	if !exists {
-		broadcastMutex.Unlock()
-		return ext.EndGroups
-	}
-
 	// Store media first (if present)
 	if ctx.EffectiveMessage.Photo != nil && len(ctx.EffectiveMessage.Photo) > 0 {
 		state.MediaType = "photo"
