@@ -148,7 +148,9 @@ func (r *Recognizer) extractAudio(videoPath string) (string, error) {
 	return audioPath, nil
 }
 
-const acrCloudPath = "/v1/identify"
+// ACRCloud path constants - EU gateway quirk: signature uses path WITHOUT leading slash, HTTP uses WITH slash
+const acrSignPath = "v1/identify"  // Path for signature (no leading slash)
+const acrHTTPPath = "/v1/identify" // Path for HTTP request (with leading slash)
 
 // buildACRCloudSignature generates ACRCloud API signature following official spec
 // Signature string format: METHOD + "\n" + REQUEST_URI + "\n" + ACCESS_KEY + "\n" + DATA_TYPE + "\n" + SIGNATURE_VERSION + "\n" + TIMESTAMP
@@ -235,19 +237,18 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	}
 
 	// Prepare request parameters
-	// CRITICAL: Define path once and use it for BOTH signature and HTTP request
-	acrURL := fmt.Sprintf("https://%s%s", r.acrCloudHost, acrCloudPath)
+	// CRITICAL: ACRCloud EU gateway quirk - signature uses path WITHOUT leading slash, HTTP uses WITH slash
+	acrURL := fmt.Sprintf("https://%s%s", r.acrCloudHost, acrHTTPPath)
 	dataType := "audio"
 	signatureVersion := "1"
 	timestamp := time.Now().Unix()
 
-	// Generate signature using canonical function matching ACRCloud spec exactly
-	// CRITICAL: Use SAME acrCloudPath for signature that will be used in HTTP request
+	// Generate signature using acrSignPath (NO leading slash) - this is the EU gateway quirk
 	// CRITICAL: Use trimmed accessKey and secretKey, and same timestamp for signature and form field
-	signature := buildACRCloudSignature(acrCloudPath, accessKey, secretKey, timestamp)
+	signature := buildACRCloudSignature(acrSignPath, accessKey, secretKey, timestamp)
 	
-	// Debug: Log to verify path matches exactly
-	logger.L.Infof("ACRCloud HTTP URL=%q signedPath=%q", acrURL, acrCloudPath)
+	// Debug: Log to verify paths (signature path has no slash, HTTP path has slash)
+	logger.L.Infof("ACRCloud HTTP URL=%q signedPath=%q", acrURL, acrSignPath)
 	
 	logger.L.Infof("ACRCloud signature: timestamp=%d, signatureLen=%d, signaturePreview=%s...", 
 		timestamp, len(signature), func() string {
