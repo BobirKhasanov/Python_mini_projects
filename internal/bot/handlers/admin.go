@@ -32,7 +32,7 @@ func AdminPanelHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	)
 	if err != nil {
 		// If stats fail, show panel without stats
-		stats = &database.GetStatsRow{
+		stats = database.GetStatsRow{
 			TotalPrivateChats: 0,
 			TotalGroupChats:   0,
 			TotalDownloads:    0,
