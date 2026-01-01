@@ -488,7 +488,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		
 		output, err := cmd.CombinedOutput()
 		if err != nil {
-			logger.L.Errorf("yt-dlp failed: %v, output: %s", err, string(output))
+			logger.L.Errorf("yt-dlp download failed: %v, output: %s", err, string(output))
 			_, _, editErr := statusMsg.EditText(bot, 
 				"❌ **Xatolik**\n\nQo'shiqni yuklab bo'lmadi. Iltimos, qayta urinib ko'ring.",
 				&gotgbot.EditMessageTextOpts{
@@ -500,84 +500,48 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			return ext.EndGroups
 		}
 		
-		// Parse metadata from output (yt-dlp prints metadata first, then download info)
-		outputStr := string(output)
-		lines := strings.Split(outputStr, "\n")
-		var artist, title string
-		
-		// Find metadata line (format: "artist|title")
-		for _, line := range lines {
-			line = strings.TrimSpace(line)
-			if line == "" {
-				continue
-			}
-			if strings.Contains(line, "|") && !strings.Contains(line, "Downloading") && 
-				!strings.Contains(line, "Extracting") && !strings.Contains(line, "[download]") {
-				parts := strings.Split(line, "|")
-				if len(parts) >= 2 {
-					artist = strings.TrimSpace(parts[0])
-					title = strings.TrimSpace(parts[1])
-					// If artist is "NA" or empty, try to extract from title
-					if artist == "NA" || artist == "" {
-						if strings.Contains(title, " - ") {
-							titleParts := strings.SplitN(title, " - ", 2)
-							if len(titleParts) == 2 {
-								artist = strings.TrimSpace(titleParts[0])
-								title = strings.TrimSpace(titleParts[1])
-							}
-						}
-					}
-					break
-				} else if len(parts) == 1 && title == "" {
-					title = strings.TrimSpace(parts[0])
-					// Try to extract artist from title
-					if strings.Contains(title, " - ") {
-						titleParts := strings.SplitN(title, " - ", 2)
-						if len(titleParts) == 2 {
-							artist = strings.TrimSpace(titleParts[0])
-							title = strings.TrimSpace(titleParts[1])
-						}
-					}
-				}
-			}
+		// Get metadata from parallel goroutine
+		select {
+		case meta := <-metadataChan:
+			artist = meta.artist
+			title = meta.title
+			logger.L.Infof("Got metadata from parallel call: %s - %s", artist, title)
+		case <-time.After(100 * time.Millisecond):
+			// Metadata call might be slow, continue without it
+			logger.L.Warnf("Metadata call timed out, continuing without metadata")
 		}
-
-		// Find the downloaded file (yt-dlp may add extension)
-		// yt-dlp with --print outputs metadata first, then downloads
-		// The file might have a different name than expected
-		files, err := os.ReadDir(tempDir)
-		if err != nil {
-			logger.L.Errorf("Failed to read temp directory: %v", err)
+		
+		// Check if file exists at fixed path
+		if _, err := os.Stat(audioPath); err == nil {
+			audioFile = audioPath
+			logger.L.Infof("Found audio file at fixed path: %s", audioFile)
 		} else {
-			logger.L.Infof("Files in temp directory: %d", len(files))
-			for _, file := range files {
-				logger.L.Debugf("Found file: %s (isDir: %v)", file.Name(), file.IsDir())
-				if !file.IsDir() {
-					// Check for any audio file extension
-					name := strings.ToLower(file.Name())
-					if strings.HasSuffix(name, ".m4a") || 
-						strings.HasSuffix(name, ".mp3") || 
-						strings.HasSuffix(name, ".ogg") ||
-						strings.HasSuffix(name, ".opus") ||
-						strings.HasSuffix(name, ".webm") ||
-						strings.HasSuffix(name, ".aac") {
-						audioFile = filepath.Join(tempDir, file.Name())
-						logger.L.Infof("Found audio file: %s", audioFile)
-						break
+			// Fallback: search for any audio file in temp directory
+			files, err := os.ReadDir(tempDir)
+			if err != nil {
+				logger.L.Errorf("Failed to read temp directory: %v", err)
+			} else {
+				logger.L.Infof("Files in temp directory: %d", len(files))
+				for _, file := range files {
+					if !file.IsDir() {
+						name := strings.ToLower(file.Name())
+						if strings.HasSuffix(name, ".m4a") || 
+							strings.HasSuffix(name, ".mp3") || 
+							strings.HasSuffix(name, ".ogg") ||
+							strings.HasSuffix(name, ".opus") ||
+							strings.HasSuffix(name, ".webm") ||
+							strings.HasSuffix(name, ".aac") {
+							audioFile = filepath.Join(tempDir, file.Name())
+							logger.L.Infof("Found audio file: %s", audioFile)
+							break
+						}
 					}
 				}
 			}
 		}
 
 		if audioFile == "" {
-			logger.L.Errorf("Audio file not found after download. Temp dir: %s, Files: %v", tempDir, func() []string {
-				files, _ := os.ReadDir(tempDir)
-				names := make([]string, 0, len(files))
-				for _, f := range files {
-					names = append(names, f.Name())
-				}
-				return names
-			}())
+			logger.L.Errorf("Audio file not found after download. Temp dir: %s, Expected: %s", tempDir, audioPath)
 			_, _, editErr := statusMsg.EditText(bot, 
 				"❌ **Xatolik**\n\nYuklangan fayl topilmadi.",
 				&gotgbot.EditMessageTextOpts{
