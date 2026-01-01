@@ -474,14 +474,17 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Infof("Downloading audio from: %s", songURL)
 		
 		// Use yt-dlp to download audio AND get metadata in one call
-		// --print outputs metadata before download
+		// --print outputs metadata to stdout, but file is still downloaded
+		// Use --newline to ensure clean output parsing
 		cmd := exec.Command("yt-dlp",
 			"-x",                    // Extract audio
 			"--audio-format", "m4a", // Convert to M4A (faster than MP3)
 			"--audio-quality", "128K", // 128K quality (faster download/processing)
 			"--no-playlist",         // Skip playlists
 			"--no-warnings",         // Reduce output
+			"--newline",             // Use newline for output
 			"--print", "%(artist)s|%(title)s", // Get metadata during download
+			"--print", "after_dl:filepath:%(filepath)s", // Also print file path
 			"-o", audioPath,         // Output path
 			songURL,
 		)
@@ -500,15 +503,30 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			return ext.EndGroups
 		}
 		
-		// Parse metadata from output (yt-dlp prints metadata first, then download info)
+		// Parse metadata and file path from output
 		outputStr := string(output)
 		lines := strings.Split(outputStr, "\n")
 		var artist, title string
+		var downloadedFilePath string
 		
-		// Find metadata line (format: "artist|title")
+		// Parse output lines
 		for _, line := range lines {
 			line = strings.TrimSpace(line)
-			if strings.Contains(line, "|") && !strings.Contains(line, "Downloading") && !strings.Contains(line, "Extracting") && !strings.Contains(line, "[download]") {
+			if line == "" {
+				continue
+			}
+			
+			// Check for file path (format: "after_dl:filepath:/path/to/file")
+			if strings.HasPrefix(line, "after_dl:filepath:") {
+				downloadedFilePath = strings.TrimPrefix(line, "after_dl:filepath:")
+				logger.L.Infof("Found downloaded file path from yt-dlp: %s", downloadedFilePath)
+				continue
+			}
+			
+			// Find metadata line (format: "artist|title")
+			if strings.Contains(line, "|") && !strings.Contains(line, "Downloading") && 
+				!strings.Contains(line, "Extracting") && !strings.Contains(line, "[download]") &&
+				!strings.Contains(line, "after_dl:") {
 				parts := strings.Split(line, "|")
 				if len(parts) >= 2 {
 					artist = strings.TrimSpace(parts[0])
@@ -523,7 +541,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 							}
 						}
 					}
-					break
 				} else if len(parts) == 1 && title == "" {
 					title = strings.TrimSpace(parts[0])
 					// Try to extract artist from title
@@ -535,6 +552,14 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 						}
 					}
 				}
+			}
+		}
+		
+		// Use file path from yt-dlp output if available
+		if downloadedFilePath != "" {
+			if _, err := os.Stat(downloadedFilePath); err == nil {
+				audioFile = downloadedFilePath
+				logger.L.Infof("Using file path from yt-dlp output: %s", audioFile)
 			}
 		}
 
