@@ -1,0 +1,158 @@
+package music
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/govdbot/govd/internal/config"
+	"github.com/govdbot/govd/internal/logger"
+)
+
+// RecognizeAndSearchWithACRCloud recognizes music using ACRCloud, then searches YouTube for variants
+// fileURL should be a publicly accessible URL to the video file
+// Returns: (song results, recognized song info, error)
+func RecognizeAndSearchWithACRCloud(fileURL string) ([]*SongResult, *SongResult, error) {
+	recognizer := NewRecognizer()
+	
+	// Check if ACRCloud is configured
+	if recognizer.acrCloudHost == "" || recognizer.acrCloudAccessKey == "" || recognizer.acrCloudSecret == "" {
+		return nil, nil, fmt.Errorf("ACRCloud credentials not configured")
+	}
+
+	// Download video file temporarily
+	tempDir := filepath.Join(os.TempDir(), fmt.Sprintf("acrcloud_recognition_%d", time.Now().UnixNano()))
+	os.MkdirAll(tempDir, 0755)
+	defer os.RemoveAll(tempDir)
+
+	videoPath := filepath.Join(tempDir, "video.mp4")
+	
+	logger.L.Infof("Downloading video for ACRCloud recognition: %s", fileURL)
+	
+	// Download video
+	resp, err := http.Get(fileURL)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to download video: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, nil, fmt.Errorf("failed to download video: status %d", resp.StatusCode)
+	}
+
+	file, err := os.Create(videoPath)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to create temp file: %w", err)
+	}
+	defer file.Close()
+
+	_, err = io.Copy(file, resp.Body)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to save video: %w", err)
+	}
+	file.Close()
+
+	logger.L.Infof("Video downloaded successfully: %s", videoPath)
+
+	// Recognize music using ACRCloud
+	recognizedSong, err := recognizer.RecognizeMusic(videoPath)
+	if err != nil {
+		return nil, nil, fmt.Errorf("ACRCloud recognition failed: %w", err)
+	}
+
+	logger.L.Infof("ACRCloud recognized: %s - %s", recognizedSong.Artist, recognizedSong.Title)
+
+	// Search YouTube for variants using the recognized song
+	searchQuery := fmt.Sprintf("%s %s", recognizedSong.Artist, recognizedSong.Title)
+	logger.L.Infof("Searching YouTube for: %s", searchQuery)
+
+	// Use yt-dlp to search YouTube (more reliable than HTML parsing)
+	results, err := searchYouTubeWithYtDlp(searchQuery)
+	if err != nil {
+		logger.L.Warnf("YouTube search failed: %v, falling back to HTML parsing", err)
+		// Fallback to HTML parsing
+		results, err = searchYouTube(searchQuery)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to search YouTube: %w", err)
+		}
+	}
+
+	// Create recognized song result
+	recognizedResult := &SongResult{
+		Title:    recognizedSong.Title,
+		Artist:   recognizedSong.Artist,
+		Duration: FormatDuration(recognizedSong.Duration),
+		URL:      "", // ACRCloud doesn't provide direct URL
+		Source:   "acrcloud",
+	}
+
+	// Limit results to 5
+	if len(results) > 5 {
+		results = results[:5]
+	}
+
+	logger.L.Infof("Found %d YouTube variants for recognized song", len(results))
+
+	return results, recognizedResult, nil
+}
+
+// searchYouTubeWithYtDlp searches YouTube using yt-dlp
+func searchYouTubeWithYtDlp(query string) ([]*SongResult, error) {
+	// Use yt-dlp to search and get video info
+	// yt-dlp --flat-playlist --print "%(id)s|%(title)s|%(duration)s" "ytsearch5:query"
+	cmd := exec.Command("yt-dlp",
+		"--flat-playlist",
+		"--print", "%(id)s|%(title)s|%(duration)s",
+		"--default-search", "ytsearch5",
+		query,
+	)
+
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("yt-dlp search failed: %w", err)
+	}
+
+	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+	results := make([]*SongResult, 0, len(lines))
+
+	for _, line := range lines {
+		parts := strings.Split(line, "|")
+		if len(parts) < 2 {
+			continue
+		}
+
+		videoID := parts[0]
+		title := parts[1]
+		duration := ""
+		if len(parts) >= 3 && parts[2] != "NA" {
+			duration = parts[2]
+		}
+
+		// Parse title to extract artist and song name
+		artist := ""
+		songTitle := title
+		if strings.Contains(title, " - ") {
+			titleParts := strings.SplitN(title, " - ", 2)
+			if len(titleParts) == 2 {
+				artist = strings.TrimSpace(titleParts[0])
+				songTitle = strings.TrimSpace(titleParts[1])
+			}
+		}
+
+		results = append(results, &SongResult{
+			Title:    songTitle,
+			Artist:   artist,
+			Duration: duration,
+			URL:      fmt.Sprintf("https://www.youtube.com/watch?v=%s", videoID),
+			Source:   "youtube",
+		})
+	}
+
+	return results, nil
+}
+

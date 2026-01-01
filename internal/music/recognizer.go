@@ -171,22 +171,12 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	logger.L.Infof("ACRCloud credentials: host=%s, accessKey=%s (len=%d), secret=%s (len=%d)", 
 		r.acrCloudHost, accessKeyPreview, len(accessKey), secretPreview, len(secret))
 	
-	// Expected values from ACRCloud console:
-	// Access Key: c55b55102d50db230eeea13 (23 chars) - should start with "c55b" and end with "ea13"
-	// Secret Key: CuDCV2952tz7fhplh4yas6YWIoQXLp5wMjHyWKRt (40 chars) - should start with "CuDC" and end with "WKRt"
-	if len(accessKey) != 23 {
-		logger.L.Warnf("ACRCloud Access Key length is %d, expected 23. Please verify it matches the console exactly.", len(accessKey))
+	// Validate credentials are not empty
+	if len(accessKey) == 0 {
+		return nil, fmt.Errorf("ACRCloud Access Key is empty")
 	}
-	if len(secret) != 40 {
-		logger.L.Warnf("ACRCloud Secret Key length is %d, expected 40. Please verify it matches the console exactly.", len(secret))
-	}
-	
-	// Verify the access key matches expected pattern
-	expectedAccessKeyStart := "c55b"
-	expectedAccessKeyEnd := "ea13"
-	if !strings.HasPrefix(accessKey, expectedAccessKeyStart) || !strings.HasSuffix(accessKey, expectedAccessKeyEnd) {
-		logger.L.Warnf("ACRCloud Access Key doesn't match expected pattern. Got: %s...%s, Expected: %s...%s", 
-			accessKeyPreview[:4], accessKeyPreview[len(accessKeyPreview)-4:], expectedAccessKeyStart, expectedAccessKeyEnd)
+	if len(secret) == 0 {
+		return nil, fmt.Errorf("ACRCloud Secret Key is empty")
 	}
 
 	// Read audio file
