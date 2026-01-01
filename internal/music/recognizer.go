@@ -145,6 +145,15 @@ func (r *Recognizer) extractAudio(videoPath string) (string, error) {
 	return audioPath, nil
 }
 
+// acrcloudSignature generates ACRCloud API signature
+// Returns Base64-encoded HMAC-SHA1 of stringToSign using secret
+// DO NOT hex-encode - only Base64 encode the raw HMAC bytes
+func acrcloudSignature(stringToSign, secret string) string {
+	h := hmac.New(sha1.New, []byte(secret))
+	h.Write([]byte(stringToSign))
+	return base64.StdEncoding.EncodeToString(h.Sum(nil))
+}
+
 // recognizeWithACRCloud recognizes music using ACRCloud API
 func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, error) {
 	if r.acrCloudHost == "" || r.acrCloudAccessKey == "" || r.acrCloudSecret == "" {
@@ -195,15 +204,15 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	timestamp := time.Now().Unix()
 
 	// Create signature according to ACRCloud API documentation
-	// Format: POST\n/v1/identify\n{access_key}\naudio\n1\n{timestamp}
+	// Signature string format: POST\n/v1/identify\n{access_key}\naudio\n1\n{timestamp}
 	stringToSign := fmt.Sprintf("%s\n%s\n%s\n%s\n%s\n%d",
 		httpMethod, httpURI, accessKey, dataType, signatureVersion, timestamp)
 	
 	logger.L.Infof("ACRCloud signature stringToSign: %q", stringToSign)
 	
-	mac := hmac.New(sha1.New, []byte(secret))
-	mac.Write([]byte(stringToSign))
-	signature := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	// Generate signature: HMAC-SHA1 of stringToSign, then Base64 encode raw bytes
+	// DO NOT hex-encode or stringify - only Base64 encode the raw HMAC bytes
+	signature := acrcloudSignature(stringToSign, secret)
 	
 	logger.L.Infof("ACRCloud signature created: signatureLen=%d, signaturePreview=%s...", 
 		len(signature), func() string {
