@@ -270,10 +270,17 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 		return nil, fmt.Errorf("failed to decode response: %w", err)
 	}
 
-	logger.L.Infof("ACRCloud response: code=%d, msg=%s, music_count=%d", 
-		acrResp.Status.Code, acrResp.Status.Msg, len(acrResp.Metadata.Music))
+	logger.L.Infof("ACRCloud response: code=%d, msg=%s, music_count=%d, fullBody=%s", 
+		acrResp.Status.Code, acrResp.Status.Msg, len(acrResp.Metadata.Music), bodyStr)
 
-	if acrResp.Status.Code != 0 || len(acrResp.Metadata.Music) == 0 {
+	if acrResp.Status.Code != 0 {
+		if acrResp.Status.Code == 3001 {
+			logger.L.Errorf("ACRCloud authentication error (3001): Access Key may be invalid, expired, or project not configured. Verify credentials in ACRCloud console.")
+		}
+		return nil, fmt.Errorf("no music found: %s (code: %d)", acrResp.Status.Msg, acrResp.Status.Code)
+	}
+
+	if len(acrResp.Metadata.Music) == 0 {
 		return nil, fmt.Errorf("no music found: %s", acrResp.Status.Msg)
 	}
 
