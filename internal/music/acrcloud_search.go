@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/logger"
 )
 
@@ -105,11 +104,11 @@ func RecognizeAndSearchWithACRCloud(fileURL string) ([]*SongResult, *SongResult,
 func searchYouTubeWithYtDlp(query string) ([]*SongResult, error) {
 	// Use yt-dlp to search and get video info
 	// yt-dlp --flat-playlist --print "%(id)s|%(title)s|%(duration)s" "ytsearch5:query"
+	searchQuery := fmt.Sprintf("ytsearch5:%s", query)
 	cmd := exec.Command("yt-dlp",
 		"--flat-playlist",
 		"--print", "%(id)s|%(title)s|%(duration)s",
-		"--default-search", "ytsearch5",
-		query,
+		searchQuery,
 	)
 
 	output, err := cmd.CombinedOutput()
