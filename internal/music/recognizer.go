@@ -121,19 +121,21 @@ func (r *Recognizer) RecognizeMusic(videoPath string) (*RecognizedSong, error) {
 	return nil, fmt.Errorf("music recognition failed - no song found in video")
 }
 
-// extractAudio extracts audio from video file using ffmpeg
+// extractAudio extracts audio from video file using ffmpeg for ACRCloud recognition
+// ACRCloud requirements: mono channel, 44.1kHz sample rate, 10-15 seconds duration
 func (r *Recognizer) extractAudio(videoPath string) (string, error) {
 	audioPath := videoPath + ".mp3"
 	
-	// Extract 20 seconds of audio starting from the beginning
+	// Extract 12 seconds of mono audio for ACRCloud (optimal duration for recognition)
+	// ACRCloud requires: mono channel (-ac 1), 44.1kHz sample rate (-ar 44100)
 	cmd := exec.Command("ffmpeg",
 		"-i", videoPath,
 		"-vn",                    // No video
 		"-acodec", "libmp3lame",  // MP3 codec
-		"-ar", "44100",           // Sample rate
-		"-ac", "2",               // Stereo
-		"-ab", "192k",            // Bitrate
-		"-t", "20",               // Duration: 20 seconds
+		"-ar", "44100",           // Sample rate: 44.1kHz (ACRCloud requirement)
+		"-ac", "1",               // Mono channel (ACRCloud requirement, not stereo)
+		"-ab", "128k",            // Bitrate: 128k (sufficient for recognition)
+		"-t", "12",               // Duration: 12 seconds (10-15 seconds optimal)
 		"-y",                     // Overwrite output file
 		audioPath,
 	)
@@ -145,6 +147,7 @@ func (r *Recognizer) extractAudio(videoPath string) (string, error) {
 		return "", fmt.Errorf("ffmpeg failed: %v, stderr: %s", err, stderr.String())
 	}
 
+	logger.L.Infof("Audio extracted successfully: %s (mono, 44.1kHz, 12s)", audioPath)
 	return audioPath, nil
 }
 
@@ -233,27 +236,31 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	logger.L.Infof("ACRCloud credentials preview: host=%s, accessKey=%s (len=%d), secret=%s (len=%d)", 
 		r.acrCloudHost, accessKeyPreview, len(accessKey), secretPreview, len(secretKey))
 
-	// Read audio file
+	// CRITICAL: Read audio file FIRST to get actual file size for sample_bytes
 	audioData, err := os.ReadFile(audioPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read audio file: %w", err)
 	}
+	logger.L.Infof("ACRCloud audio file read: size=%d bytes", len(audioData))
 
 	// Prepare request parameters
 	// CRITICAL: Use same path constant for both signature and HTTP request
 	acrURL := fmt.Sprintf("https://%s%s", r.acrCloudHost, acrCloudPath)
 	dataType := "audio"
 	signatureVersion := "1"
+	
+	// CRITICAL: Capture timestamp ONCE and use same value for signature and multipart form
 	timestamp := time.Now().Unix()
 
-	// Generate signature using exact ACRCloud specification format
-	// Signature string: "POST\n/v1/identify\n{access_key}\naudio\n1\n{timestamp}"
-	// CRITICAL: Use trimmed accessKey and secretKey, and same timestamp for signature and form field
+	// CRITICAL: Generate signature AFTER audio is read (but sample_bytes is NOT in signature string)
+	// Signature string format per ACRCloud spec: "POST\n/v1/identify\n{access_key}\naudio\n1\n{timestamp}"
+	// Note: sample_bytes is NOT included in the signature string - only in multipart form
 	signature := buildACRCloudSignature(accessKey, secretKey, timestamp)
 	
-	// Debug: Log to verify URL and path match (both should use /v1/identify with leading slash)
+	// Debug: Log signature generation details
+	stringToSign := fmt.Sprintf("POST\n/v1/identify\n%s\naudio\n1\n%d", accessKey, timestamp)
+	logger.L.Infof("ACRCloud signature generation: stringToSign=%q", stringToSign)
 	logger.L.Infof("ACRCloud HTTP URL=%q signedPath=%q", acrURL, acrCloudPath)
-	
 	logger.L.Infof("ACRCloud signature: timestamp=%d, signatureLen=%d, signaturePreview=%s...", 
 		timestamp, len(signature), func() string {
 			if len(signature) > 8 {
@@ -262,19 +269,21 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 			return signature
 		}())
 
-	// Create multipart form with all auth params as form fields
+	// Create multipart form with EXACT fields matching ACRCloud specification
+	// CRITICAL: Field order and values must match exactly what was signed
 	var requestBody bytes.Buffer
 	writer := multipart.NewWriter(&requestBody)
 	
-	// Add all authentication parameters as form fields (NOT headers)
+	// Add authentication parameters as form fields (NOT headers)
+	// CRITICAL: These values MUST match exactly what was used in signature generation
 	writer.WriteField("access_key", accessKey)
-	writer.WriteField("data_type", dataType)
-	writer.WriteField("signature_version", signatureVersion)
-	writer.WriteField("timestamp", fmt.Sprintf("%d", timestamp))
-	writer.WriteField("signature", signature)
-	writer.WriteField("sample_bytes", fmt.Sprintf("%d", len(audioData)))
+	writer.WriteField("data_type", dataType)                           // Must be "audio"
+	writer.WriteField("signature_version", signatureVersion)            // Must be "1"
+	writer.WriteField("timestamp", fmt.Sprintf("%d", timestamp))        // Must match signature timestamp
+	writer.WriteField("signature", signature)                           // The computed signature
+	writer.WriteField("sample_bytes", fmt.Sprintf("%d", len(audioData))) // Actual audio file size
 	
-	// Add audio sample file
+	// Add audio sample file (RAW AUDIO BYTES ONLY - extracted audio, not video)
 	part, err := writer.CreateFormFile("sample", "audio.mp3")
 	if err != nil {
 		writer.Close()
@@ -291,6 +300,10 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	if err != nil {
 		return nil, fmt.Errorf("failed to close multipart writer: %w", err)
 	}
+	
+	// Debug: Log multipart form fields (excluding secret values)
+	logger.L.Infof("ACRCloud multipart fields: access_key=%s, data_type=%s, signature_version=%s, timestamp=%d, sample_bytes=%d, signatureLen=%d",
+		accessKeyPreview, dataType, signatureVersion, timestamp, len(audioData), len(signature))
 
 	req, err := http.NewRequest("POST", acrURL, &requestBody)
 	if err != nil {
