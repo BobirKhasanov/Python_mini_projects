@@ -178,12 +178,12 @@ func testACRCloudSignature() {
 	testSecretKey := "test_secret_key"
 	testTimestamp := int64(1700000000)
 	
-	sig := buildACRCloudSignature(acrCloudPath, testAccessKey, testSecretKey, testTimestamp)
+	sig := buildACRCloudSignature(acrSignPath, testAccessKey, testSecretKey, testTimestamp)
 	logger.L.Infof("ACRCloud signature self-test: path=%s, accessKey=%s, timestamp=%d, signature=%s (len=%d)", 
-		acrCloudPath, testAccessKey, testTimestamp, sig, len(sig))
+		acrSignPath, testAccessKey, testTimestamp, sig, len(sig))
 	
 	// Verify signature is deterministic (same inputs = same output)
-	sig2 := buildACRCloudSignature(acrCloudPath, testAccessKey, testSecretKey, testTimestamp)
+	sig2 := buildACRCloudSignature(acrSignPath, testAccessKey, testSecretKey, testTimestamp)
 	if sig != sig2 {
 		logger.L.Errorf("ACRCloud signature is NOT deterministic! sig1=%s, sig2=%s", sig, sig2)
 	} else {
