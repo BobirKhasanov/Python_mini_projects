@@ -539,18 +539,41 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 
 		// Find the downloaded file (yt-dlp may add extension)
-		files, _ := os.ReadDir(tempDir)
-		for _, file := range files {
-			if !file.IsDir() && (strings.HasSuffix(file.Name(), ".m4a") || 
-				strings.HasSuffix(file.Name(), ".mp3") || 
-				strings.HasSuffix(file.Name(), ".ogg")) {
-				audioFile = filepath.Join(tempDir, file.Name())
-				break
+		// yt-dlp with --print outputs metadata first, then downloads
+		// The file might have a different name than expected
+		files, err := os.ReadDir(tempDir)
+		if err != nil {
+			logger.L.Errorf("Failed to read temp directory: %v", err)
+		} else {
+			logger.L.Infof("Files in temp directory: %d", len(files))
+			for _, file := range files {
+				logger.L.Debugf("Found file: %s (isDir: %v)", file.Name(), file.IsDir())
+				if !file.IsDir() {
+					// Check for any audio file extension
+					name := strings.ToLower(file.Name())
+					if strings.HasSuffix(name, ".m4a") || 
+						strings.HasSuffix(name, ".mp3") || 
+						strings.HasSuffix(name, ".ogg") ||
+						strings.HasSuffix(name, ".opus") ||
+						strings.HasSuffix(name, ".webm") ||
+						strings.HasSuffix(name, ".aac") {
+						audioFile = filepath.Join(tempDir, file.Name())
+						logger.L.Infof("Found audio file: %s", audioFile)
+						break
+					}
+				}
 			}
 		}
 
 		if audioFile == "" {
-			logger.L.Errorf("Audio file not found after download")
+			logger.L.Errorf("Audio file not found after download. Temp dir: %s, Files: %v", tempDir, func() []string {
+				files, _ := os.ReadDir(tempDir)
+				names := make([]string, 0, len(files))
+				for _, f := range files {
+					names = append(names, f.Name())
+				}
+				return names
+			}())
 			_, _, editErr := statusMsg.EditText(bot, 
 				"❌ **Xatolik**\n\nYuklangan fayl topilmadi.",
 				&gotgbot.EditMessageTextOpts{
