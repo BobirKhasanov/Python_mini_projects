@@ -680,9 +680,13 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 
 		broadcastMutex.Lock()
-		if stateToUpdate, exists := broadcastStates[adminID]; exists {
-			stateToUpdate.Text = text
+		stateToUpdate, exists := broadcastStates[adminID]
+		if !exists {
+			broadcastMutex.Unlock()
+			ctx.EffectiveMessage.Reply(bot, "❌ Broadcast state was cleared. Please start over from the broadcast panel.", nil)
+			return ext.EndGroups
 		}
+		stateToUpdate.Text = text
 		broadcastMutex.Unlock()
 
 		ctx.EffectiveMessage.Reply(bot, "✅ Text saved! Return to broadcast panel to continue.", nil)
