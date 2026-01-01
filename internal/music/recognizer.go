@@ -165,6 +165,26 @@ func buildACRCloudSignature(accessKey, secret string, timestamp int64) string {
 	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
+// testACRCloudSignature is a self-test function to validate signature generation
+// Uses fixed test values to ensure deterministic output
+func testACRCloudSignature() {
+	testAccessKey := "test_access_key"
+	testSecretKey := "test_secret_key"
+	testTimestamp := int64(1700000000)
+	
+	sig := buildACRCloudSignature(testAccessKey, testSecretKey, testTimestamp)
+	logger.L.Infof("ACRCloud signature self-test: accessKey=%s, timestamp=%d, signature=%s (len=%d)", 
+		testAccessKey, testTimestamp, sig, len(sig))
+	
+	// Verify signature is deterministic (same inputs = same output)
+	sig2 := buildACRCloudSignature(testAccessKey, testSecretKey, testTimestamp)
+	if sig != sig2 {
+		logger.L.Errorf("ACRCloud signature is NOT deterministic! sig1=%s, sig2=%s", sig, sig2)
+	} else {
+		logger.L.Infof("ACRCloud signature self-test PASSED: deterministic output verified")
+	}
+}
+
 // recognizeWithACRCloud recognizes music using ACRCloud API
 func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, error) {
 	if r.acrCloudHost == "" || r.acrCloudAccessKey == "" || r.acrCloudSecret == "" {
