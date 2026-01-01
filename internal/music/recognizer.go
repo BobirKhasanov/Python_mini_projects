@@ -160,9 +160,21 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 		return nil, fmt.Errorf("ACRCloud credentials not configured")
 	}
 
-	// Trim whitespace from credentials (in case they have newlines from env var)
+	// TRIM credentials immediately - env vars often include trailing '\n' or spaces
 	accessKey := strings.TrimSpace(r.acrCloudAccessKey)
-	secret := strings.TrimSpace(r.acrCloudSecret)
+	secretKey := strings.TrimSpace(r.acrCloudSecret)
+	
+	// Validate credentials are not empty after trimming
+	if len(accessKey) == 0 {
+		return nil, fmt.Errorf("ACRCloud Access Key is empty after trimming")
+	}
+	if len(secretKey) == 0 {
+		return nil, fmt.Errorf("ACRCloud Secret Key is empty after trimming")
+	}
+	
+	// Debug: Log credential lengths and check for hidden whitespace
+	logger.L.Infof("ACRCloud credentials: accessKey len=%d bytes=%q, secretKey len=%d bytes=%q", 
+		len(accessKey), accessKey, len(secretKey), secretKey)
 	
 	// Log key info for debugging (showing safe preview without exposing full keys)
 	accessKeyPreview := ""
@@ -172,22 +184,14 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 		accessKeyPreview = "***"
 	}
 	secretPreview := ""
-	if len(secret) >= 4 {
-		secretPreview = secret[:4] + "..." + secret[len(secret)-4:]
+	if len(secretKey) >= 4 {
+		secretPreview = secretKey[:4] + "..." + secretKey[len(secretKey)-4:]
 	} else {
 		secretPreview = "***"
 	}
 	
-	logger.L.Infof("ACRCloud credentials: host=%s, accessKey=%s (len=%d), secret=%s (len=%d)", 
-		r.acrCloudHost, accessKeyPreview, len(accessKey), secretPreview, len(secret))
-	
-	// Validate credentials are not empty
-	if len(accessKey) == 0 {
-		return nil, fmt.Errorf("ACRCloud Access Key is empty")
-	}
-	if len(secret) == 0 {
-		return nil, fmt.Errorf("ACRCloud Secret Key is empty")
-	}
+	logger.L.Infof("ACRCloud credentials preview: host=%s, accessKey=%s (len=%d), secret=%s (len=%d)", 
+		r.acrCloudHost, accessKeyPreview, len(accessKey), secretPreview, len(secretKey))
 
 	// Read audio file
 	audioData, err := os.ReadFile(audioPath)
@@ -210,9 +214,10 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	
 	logger.L.Infof("ACRCloud signature stringToSign: %q", stringToSign)
 	
-	// Generate signature: HMAC-SHA1 of stringToSign, then Base64 encode raw bytes
+	// Generate signature: HMAC-SHA1 of stringToSign using TRIMMED secret, then Base64 encode raw bytes
 	// DO NOT hex-encode or stringify - only Base64 encode the raw HMAC bytes
-	signature := acrcloudSignature(stringToSign, secret)
+	// CRITICAL: Use trimmed secretKey (not r.acrCloudSecret directly)
+	signature := acrcloudSignature(stringToSign, secretKey)
 	
 	logger.L.Infof("ACRCloud signature created: signatureLen=%d, signaturePreview=%s...", 
 		len(signature), func() string {
