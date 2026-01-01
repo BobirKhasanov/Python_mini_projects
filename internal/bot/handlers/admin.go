@@ -608,9 +608,15 @@ func getAdminMainKeyboard() gotgbot.InlineKeyboardMarkup {
 }
 
 func getAdminBackKeyboard() gotgbot.InlineKeyboardMarkup {
-	// Back button removed - only show in main admin panel
 	return gotgbot.InlineKeyboardMarkup{
-		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{},
+		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
+			{
+				{
+					Text:         "⬅️ Admin Panelga Qaytish",
+					CallbackData: "admin:panel",
+				},
+			},
+		},
 	}
 }
 

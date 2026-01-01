@@ -113,13 +113,18 @@ func formatStatsMessage(period string) (string, error) {
 }
 
 func getStatsPeriodKeyboard() gotgbot.InlineKeyboardMarkup {
-	// No back button - only in main admin panel
 	return gotgbot.InlineKeyboardMarkup{
 		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
 			{
 				{
 					Text:         "🔄 Yangilash",
 					CallbackData: "admin:stats",
+				},
+			},
+			{
+				{
+					Text:         "⬅️ Admin Panelga Qaytish",
+					CallbackData: "admin:panel",
 				},
 			},
 		},

@@ -42,14 +42,17 @@ func AdminBroadcastHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Initialize or reset broadcast state
+	// Initialize broadcast state only if it doesn't exist (don't reset if user already has saved content)
 	adminID := ctx.EffectiveUser.Id
 	broadcastMutex.Lock()
-	broadcastStates[adminID] = &BroadcastState{
-		Text:             "",
-		MediaType:        "",
-		Buttons:          []BroadcastButton{},
-		WaitingForButton: false,
+	_, exists := broadcastStates[adminID]
+	if !exists {
+		broadcastStates[adminID] = &BroadcastState{
+			Text:             "",
+			MediaType:        "",
+			Buttons:          []BroadcastButton{},
+			WaitingForButton: false,
+		}
 	}
 	broadcastMutex.Unlock()
 
@@ -708,6 +711,12 @@ func getBroadcastMainKeyboard() gotgbot.InlineKeyboardMarkup {
 				{
 					Text:         "✅ Yuborish",
 					CallbackData: "admin:broadcast:confirm",
+				},
+			},
+			{
+				{
+					Text:         "⬅️ Admin Panelga Qaytish",
+					CallbackData: "admin:panel",
 				},
 			},
 		},
