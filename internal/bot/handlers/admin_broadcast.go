@@ -661,17 +661,20 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Skip commands - they should be handled by command handlers
-	if ctx.Message.Text != "" && strings.HasPrefix(ctx.Message.Text, "/") {
-		return ext.EndGroups
-	}
-
 	adminID := ctx.EffectiveUser.Id
+	
+	// Check if broadcast state exists first (before checking for commands)
 	broadcastMutex.RLock()
 	_, exists := broadcastStates[adminID]
 	broadcastMutex.RUnlock()
 
 	if !exists {
+		return ext.EndGroups
+	}
+
+	// Skip commands - they should be handled by command handlers
+	// Only skip if it's actually a command (starts with /)
+	if ctx.Message.Text != "" && strings.HasPrefix(ctx.Message.Text, "/") {
 		return ext.EndGroups
 	}
 
