@@ -45,11 +45,12 @@ type FastSaverRecognitionResponse struct {
 
 // RecognizeAndSearchMusic recognizes music from video file URL using FastSaverAPI
 // fileURL should be a publicly accessible URL to the video/audio file
-func RecognizeAndSearchMusic(fileURL string) ([]*SongResult, error) {
+// Returns: (song results, recognized song info, error)
+func RecognizeAndSearchMusic(fileURL string) ([]*SongResult, *SongResult, error) {
 	token := config.Env.FastSaverAPIToken
 	if token == "" {
 		logger.L.Error("FastSaverAPI token is empty - check FASTSAVERAPI_TOKEN environment variable")
-		return nil, fmt.Errorf("FastSaverAPI token not configured")
+		return nil, nil, fmt.Errorf("FastSaverAPI token not configured")
 	}
 
 	// Log token preview (first 4 and last 4 characters for security)
@@ -70,13 +71,13 @@ func RecognizeAndSearchMusic(fileURL string) ([]*SongResult, error) {
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Get(apiURL)
 	if err != nil {
-		return nil, fmt.Errorf("failed to recognize music: %w", err)
+		return nil, nil, fmt.Errorf("failed to recognize music: %w", err)
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read response: %w", err)
+		return nil, nil, fmt.Errorf("failed to read response: %w", err)
 	}
 
 	bodyStr := string(body)
@@ -84,13 +85,13 @@ func RecognizeAndSearchMusic(fileURL string) ([]*SongResult, error) {
 
 	if resp.StatusCode != http.StatusOK {
 		logger.L.Errorf("FastSaverAPI recognize error: status=%d, body=%s", resp.StatusCode, bodyStr)
-		return nil, fmt.Errorf("API error: %d", resp.StatusCode)
+		return nil, nil, fmt.Errorf("API error: %d", resp.StatusCode)
 	}
 
 	var apiResp FastSaverRecognitionResponse
 	if err := json.Unmarshal(body, &apiResp); err != nil {
 		logger.L.Errorf("Failed to decode FastSaverAPI recognition response: %v, body: %s", err, bodyStr)
-		return nil, fmt.Errorf("failed to decode response: %w", err)
+		return nil, nil, fmt.Errorf("failed to decode response: %w", err)
 	}
 
 	logger.L.Infof("FastSaverAPI recognition parsed: error=%v, title=%s, artist=%s, musicsCount=%d", 
@@ -98,7 +99,19 @@ func RecognizeAndSearchMusic(fileURL string) ([]*SongResult, error) {
 
 	if apiResp.Error {
 		logger.L.Warnf("FastSaverAPI recognition returned error=true")
-		return nil, fmt.Errorf("recognition failed: API returned error")
+		return nil, nil, fmt.Errorf("recognition failed: API returned error")
+	}
+
+	// Create recognized song info from main recognition result
+	var recognizedSong *SongResult
+	if apiResp.Title != "" {
+		recognizedSong = &SongResult{
+			Title:    apiResp.Title,
+			Artist:   apiResp.Artist,
+			Duration: "", // Main recognition doesn't provide duration
+			URL:      apiResp.TrackURL,
+			Source:   "fastsaverapi",
+		}
 	}
 
 	// Convert recognition results to SongResult format
@@ -136,7 +149,7 @@ func RecognizeAndSearchMusic(fileURL string) ([]*SongResult, error) {
 	}
 
 	logger.L.Infof("FastSaverAPI recognition successful: found %d results", len(results))
-	return results, nil
+	return results, recognizedSong, nil
 }
 
 // SearchMusicByQuery searches for music using FastSaverAPI

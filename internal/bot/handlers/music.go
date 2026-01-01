@@ -124,7 +124,7 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	// Recognize music using FastSaverAPI (it accepts publicly accessible URLs)
 	logger.L.Infof("Starting music recognition with FastSaverAPI for video: %s", publicFileURL)
-	results, err := music.RecognizeAndSearchMusic(publicFileURL)
+	results, recognizedSong, err := music.RecognizeAndSearchMusic(publicFileURL)
 	if err != nil || len(results) == 0 {
 		logger.L.Warnf("FastSaverAPI search failed: %v", err)
 		errorMsg := "❌ **Qo'shiq topilmadi**\n\nQo'shiq varianti topilmadi yoki xatolik yuz berdi.\n\nBoshqa video bilan urinib ko'ring."
@@ -159,13 +159,20 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		resultLines = append(resultLines, fmt.Sprintf("%d. %s", i+1, line))
 	}
 
-	// Build result text with header (use first result's artist/title or generic header)
-	resultText := "🎵 **Topilgan qo'shiqlar:**\n\n"
+	// Build result text with recognized song as header (like in screenshot)
+	resultText := ""
+	if recognizedSong != nil && recognizedSong.Artist != "" && recognizedSong.Title != "" {
+		resultText = fmt.Sprintf("🎵 **%s — %s**\n\n", escapeMarkdown(recognizedSong.Artist), escapeMarkdown(recognizedSong.Title))
+	} else if recognizedSong != nil && recognizedSong.Title != "" {
+		resultText = fmt.Sprintf("🎵 **%s**\n\n", escapeMarkdown(recognizedSong.Title))
+	} else {
+		resultText = "🎵 **Topilgan qo'shiqlar:**\n\n"
+	}
 	resultText += strings.Join(resultLines, "\n")
 
-	// Create keyboard with numbered buttons (1, 2, 3, 4, 5)
+	// Create keyboard with numbered buttons (1, 2, 3, 4, 5) in a horizontal row
 	// Use base64 encoding for URLs to fit in callback_data (64 bytes limit)
-	var keyboard [][]gotgbot.InlineKeyboardButton
+	var keyboardButtons []gotgbot.InlineKeyboardButton
 	for i, result := range results {
 		// Encode URL using base64 to make it shorter and safe
 		encodedURL := base64.StdEncoding.EncodeToString([]byte(result.URL))
@@ -180,13 +187,14 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			storeURLCache(hash, result.URL)
 		}
 		
-		keyboard = append(keyboard, []gotgbot.InlineKeyboardButton{
-			{
-				Text:         fmt.Sprintf("%d", i+1),
-				CallbackData: callbackData,
-			},
+		keyboardButtons = append(keyboardButtons, gotgbot.InlineKeyboardButton{
+			Text:         fmt.Sprintf("%d", i+1),
+			CallbackData: callbackData,
 		})
 	}
+	
+	// Put all buttons in one horizontal row
+	keyboard := [][]gotgbot.InlineKeyboardButton{keyboardButtons}
 
 	// Update status message with song variants
 	_, _, err = statusMsg.EditText(bot, resultText, &gotgbot.EditMessageTextOpts{
