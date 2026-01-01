@@ -67,6 +67,9 @@ type Recognizer struct {
 }
 
 func NewRecognizer() *Recognizer {
+	// Run self-test on initialization to validate signature generation
+	testACRCloudSignature()
+	
 	return &Recognizer{
 		acrCloudHost:      config.Env.ACRCloudHost,
 		acrCloudAccessKey: config.Env.ACRCloudAccessKey,
@@ -145,13 +148,21 @@ func (r *Recognizer) extractAudio(videoPath string) (string, error) {
 	return audioPath, nil
 }
 
-// acrcloudSignature generates ACRCloud API signature
-// Returns Base64-encoded HMAC-SHA1 of stringToSign using secret
-// DO NOT hex-encode - only Base64 encode the raw HMAC bytes
-func acrcloudSignature(stringToSign, secret string) string {
-	h := hmac.New(sha1.New, []byte(secret))
-	h.Write([]byte(stringToSign))
-	return base64.StdEncoding.EncodeToString(h.Sum(nil))
+// buildACRCloudSignature generates ACRCloud API signature following official spec
+// Signature string format: METHOD + "\n" + REQUEST_URI + "\n" + ACCESS_KEY + "\n" + DATA_TYPE + "\n" + SIGNATURE_VERSION + "\n" + TIMESTAMP
+// Returns Base64-encoded HMAC-SHA1 of the signature string using secret
+func buildACRCloudSignature(accessKey, secret string, timestamp int64) string {
+	// Exact format per ACRCloud documentation:
+	// POST\n/v1/identify\n{access_key}\naudio\n1\n{timestamp}
+	stringToSign := fmt.Sprintf(
+		"POST\n/v1/identify\n%s\naudio\n1\n%d",
+		accessKey,
+		timestamp,
+	)
+
+	mac := hmac.New(sha1.New, []byte(secret))
+	mac.Write([]byte(stringToSign))
+	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
 // recognizeWithACRCloud recognizes music using ACRCloud API
@@ -200,27 +211,17 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	}
 
 	// Prepare request parameters
-	httpMethod := "POST"
 	httpURL := fmt.Sprintf("https://%s/v1/identify", r.acrCloudHost)
-	httpURI := "/v1/identify" // URI path for signature
 	dataType := "audio"
 	signatureVersion := "1"
 	timestamp := time.Now().Unix()
 
-	// Create signature according to ACRCloud API documentation
-	// Signature string format: POST\n/v1/identify\n{access_key}\naudio\n1\n{timestamp}
-	stringToSign := fmt.Sprintf("%s\n%s\n%s\n%s\n%s\n%d",
-		httpMethod, httpURI, accessKey, dataType, signatureVersion, timestamp)
+	// Generate signature using canonical function matching ACRCloud spec exactly
+	// CRITICAL: Use trimmed accessKey and secretKey, and same timestamp for signature and form field
+	signature := buildACRCloudSignature(accessKey, secretKey, timestamp)
 	
-	logger.L.Infof("ACRCloud signature stringToSign: %q", stringToSign)
-	
-	// Generate signature: HMAC-SHA1 of stringToSign using TRIMMED secret, then Base64 encode raw bytes
-	// DO NOT hex-encode or stringify - only Base64 encode the raw HMAC bytes
-	// CRITICAL: Use trimmed secretKey (not r.acrCloudSecret directly)
-	signature := acrcloudSignature(stringToSign, secretKey)
-	
-	logger.L.Infof("ACRCloud signature created: signatureLen=%d, signaturePreview=%s...", 
-		len(signature), func() string {
+	logger.L.Infof("ACRCloud signature: timestamp=%d, signatureLen=%d, signaturePreview=%s...", 
+		timestamp, len(signature), func() string {
 			if len(signature) > 8 {
 				return signature[:8]
 			}
