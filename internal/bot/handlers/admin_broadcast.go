@@ -273,7 +273,7 @@ func AdminBroadcastPreviewHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	// Send preview
 	var err error
 
-	if state.MediaType != "" && state.MediaType != "WAITING_FOR_INPUT" && state.MediaFileID != "" {
+	if state.MediaType != "" && state.MediaFileID != "" {
 		switch state.MediaType {
 		case "photo":
 			_, err = bot.SendPhoto(
