@@ -664,7 +664,7 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Skip commands - they should be handled by command handlers
-	if message.Command(nil)(ctx.Message) {
+	if ctx.Message.Text != "" && strings.HasPrefix(ctx.Message.Text, "/") {
 		return ext.EndGroups
 	}
 
