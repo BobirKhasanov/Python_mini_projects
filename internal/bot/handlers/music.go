@@ -128,10 +128,16 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	if err != nil || len(results) == 0 {
 		logger.L.Warnf("FastSaverAPI recognition failed: %v", err)
 		errorMsg := "❌ **Qo'shiq topilmadi**\n\n"
-		if err != nil && strings.Contains(err.Error(), "timeout") {
-			errorMsg += "Qo'shiqni aniqlash vaqti tugadi.\n\nVideo juda katta yoki xizmat sekin ishlamoqda.\n\nIltimos, qayta urinib ko'ring."
+		if err != nil {
+			if strings.Contains(err.Error(), "timeout") {
+				errorMsg += "Qo'shiqni aniqlash vaqti tugadi.\n\nVideo juda katta yoki xizmat sekin ishlamoqda.\n\nIltimos, qayta urinib ko'ring."
+			} else if strings.Contains(err.Error(), "502") || strings.Contains(err.Error(), "temporarily unavailable") {
+				errorMsg += "Musiqa aniqlash xizmati vaqtincha ishlamayapti.\n\nIltimos, bir necha daqiqa o'tgach qayta urinib ko'ring."
+			} else {
+				errorMsg += "Qo'shiq varianti topilmadi yoki xatolik yuz berdi.\n\nBoshqa video bilan urinib ko'ring."
+			}
 		} else {
-			errorMsg += "Qo'shiq varianti topilmadi yoki xatolik yuz berdi.\n\nBoshqa video bilan urinib ko'ring."
+			errorMsg += "Qo'shiq varianti topilmadi.\n\nBoshqa video bilan urinib ko'ring."
 		}
 		_, _, editErr := statusMsg.EditText(bot, errorMsg, &gotgbot.EditMessageTextOpts{
 			ParseMode: gotgbot.ParseModeMarkdown,

@@ -70,15 +70,42 @@ func RecognizeAndSearchMusic(fileURL string) ([]*SongResult, *SongResult, error)
 
 	// FastSaverAPI may take longer to process video recognition, use longer timeout
 	client := &http.Client{Timeout: 120 * time.Second} // 2 minutes timeout
-	resp, err := client.Get(apiURL)
-	if err != nil {
-		if err, ok := err.(interface{ Timeout() bool }); ok && err.Timeout() {
-			logger.L.Warnf("FastSaverAPI recognition timeout after 120s - API may be slow or file too large")
-			return nil, nil, fmt.Errorf("recognition timeout: API took too long to respond")
+	
+	// Retry logic for 502 errors (Bad Gateway - server issues)
+	var resp *http.Response
+	var err error
+	maxRetries := 3
+	for attempt := 1; attempt <= maxRetries; attempt++ {
+		resp, err = client.Get(apiURL)
+		if err != nil {
+			if err, ok := err.(interface{ Timeout() bool }); ok && err.Timeout() {
+				logger.L.Warnf("FastSaverAPI recognition timeout after 120s (attempt %d/%d)", attempt, maxRetries)
+				if attempt < maxRetries {
+					time.Sleep(time.Duration(attempt) * 2 * time.Second) // Exponential backoff
+					continue
+				}
+				return nil, nil, fmt.Errorf("recognition timeout: API took too long to respond")
+			}
+			logger.L.Warnf("FastSaverAPI request failed (attempt %d/%d): %v", attempt, maxRetries, err)
+			if attempt < maxRetries {
+				time.Sleep(time.Duration(attempt) * 2 * time.Second)
+				continue
+			}
+			return nil, nil, fmt.Errorf("failed to recognize music: %w", err)
 		}
-		return nil, nil, fmt.Errorf("failed to recognize music: %w", err)
+		defer resp.Body.Close()
+
+		// If we get 502 (Bad Gateway), retry
+		if resp.StatusCode == 502 {
+			logger.L.Warnf("FastSaverAPI returned 502 Bad Gateway (attempt %d/%d), retrying...", attempt, maxRetries)
+			resp.Body.Close()
+			if attempt < maxRetries {
+				time.Sleep(time.Duration(attempt) * 2 * time.Second)
+				continue
+			}
+		}
+		break
 	}
-	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -90,6 +117,9 @@ func RecognizeAndSearchMusic(fileURL string) ([]*SongResult, *SongResult, error)
 
 	if resp.StatusCode != http.StatusOK {
 		logger.L.Errorf("FastSaverAPI recognize error: status=%d, body=%s", resp.StatusCode, bodyStr)
+		if resp.StatusCode == 502 {
+			return nil, nil, fmt.Errorf("API server error (502): FastSaverAPI service is temporarily unavailable")
+		}
 		return nil, nil, fmt.Errorf("API error: %d", resp.StatusCode)
 	}
 
