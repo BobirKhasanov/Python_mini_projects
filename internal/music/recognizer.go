@@ -284,16 +284,12 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	writer.WriteField("sample_bytes", fmt.Sprintf("%d", len(audioData)))          // String representation of int
 	
 	// Add audio sample file as FILE PART (not form field)
-	// CRITICAL: CreatePart with explicit headers ensures correct Content-Disposition and Content-Type
-	// ACRCloud requires the sample field to be a proper file part with filename and Content-Type
-	header := make(textproto.MIMEHeader)
-	header.Set("Content-Disposition", `form-data; name="sample"; filename="sample.wav"`)
-	header.Set("Content-Type", "audio/wav")
-	
-	part, err := writer.CreatePart(header)
+	// CRITICAL: Use CreateFormFile - it automatically sets correct Content-Disposition and Content-Type
+	// ACRCloud requires the sample field to be a proper file part
+	part, err := writer.CreateFormFile("sample", "sample.wav")
 	if err != nil {
 		writer.Close()
-		return nil, fmt.Errorf("failed to create file part: %w", err)
+		return nil, fmt.Errorf("failed to create form file: %w", err)
 	}
 	
 	// Write raw audio bytes directly (no encoding conversion, no buffering side-effects)
