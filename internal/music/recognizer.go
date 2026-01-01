@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"os/exec"
@@ -185,26 +186,20 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 		return nil, fmt.Errorf("failed to read audio file: %w", err)
 	}
 
-	// Prepare request
+	// Prepare request parameters
 	httpMethod := "POST"
 	httpURL := fmt.Sprintf("https://%s/v1/identify", r.acrCloudHost)
-	httpURI := "/v1/identify" // URI path for signature (not full URL)
+	httpURI := "/v1/identify" // URI path for signature
 	dataType := "audio"
 	signatureVersion := "1"
 	timestamp := time.Now().Unix()
 
 	// Create signature according to ACRCloud API documentation
-	// Format: httpMethod + "\n" + httpUri + "\n" + accessKey + "\n" + dataType + "\n" + signatureVersion + "\n" + timestamp
-	// Note: Each component should be on a separate line with \n
+	// Format: POST\n/v1/identify\n{access_key}\naudio\n1\n{timestamp}
 	stringToSign := fmt.Sprintf("%s\n%s\n%s\n%s\n%s\n%d",
 		httpMethod, httpURI, accessKey, dataType, signatureVersion, timestamp)
 	
-	// Verify stringToSign format (should have exactly 5 newlines)
-	newlineCount := strings.Count(stringToSign, "\n")
-	logger.L.Infof("ACRCloud signature stringToSign: %q (newlines=%d)", stringToSign, newlineCount)
-	if newlineCount != 5 {
-		logger.L.Warnf("ACRCloud stringToSign has %d newlines, expected 5", newlineCount)
-	}
+	logger.L.Infof("ACRCloud signature stringToSign: %q", stringToSign)
 	
 	mac := hmac.New(sha1.New, []byte(secret))
 	mac.Write([]byte(stringToSign))
@@ -218,36 +213,47 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 			return signature
 		}())
 
-	// Create multipart form with proper boundary
-	// ACRCloud requires the boundary to be exactly as specified
-	boundary := "----WebKitFormBoundary" + fmt.Sprintf("%d", time.Now().UnixNano())
+	// Create multipart form with all auth params as form fields
 	var requestBody bytes.Buffer
+	writer := multipart.NewWriter(&requestBody)
 	
-	// Write multipart form data
-	fmt.Fprintf(&requestBody, "--%s\r\n", boundary)
-	fmt.Fprintf(&requestBody, "Content-Disposition: form-data; name=\"sample\"\r\n")
-	fmt.Fprintf(&requestBody, "Content-Type: audio/mpeg\r\n\r\n")
-	requestBody.Write(audioData)
-	fmt.Fprintf(&requestBody, "\r\n--%s--\r\n", boundary)
+	// Add all authentication parameters as form fields (NOT headers)
+	writer.WriteField("access_key", accessKey)
+	writer.WriteField("data_type", dataType)
+	writer.WriteField("signature_version", signatureVersion)
+	writer.WriteField("timestamp", fmt.Sprintf("%d", timestamp))
+	writer.WriteField("signature", signature)
+	writer.WriteField("sample_bytes", fmt.Sprintf("%d", len(audioData)))
+	
+	// Add audio sample file
+	part, err := writer.CreateFormFile("sample", "audio.mp3")
+	if err != nil {
+		writer.Close()
+		return nil, fmt.Errorf("failed to create form file: %w", err)
+	}
+	_, err = part.Write(audioData)
+	if err != nil {
+		writer.Close()
+		return nil, fmt.Errorf("failed to write audio data: %w", err)
+	}
+	
+	// Close multipart writer to finalize the form
+	err = writer.Close()
+	if err != nil {
+		return nil, fmt.Errorf("failed to close multipart writer: %w", err)
+	}
 
 	req, err := http.NewRequest(httpMethod, httpURL, &requestBody)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 
-	// Set headers in the order ACRCloud expects
-	// Content-Type must be set first for multipart requests
-	contentType := fmt.Sprintf("multipart/form-data; boundary=%s", boundary)
-	req.Header.Set("Content-Type", contentType)
+	// Set Content-Type header from multipart writer (includes boundary)
+	// DO NOT set any authentication headers - all auth is in form fields
+	req.Header.Set("Content-Type", writer.FormDataContentType())
 	
-	// ACRCloud authentication headers
-	req.Header.Set("Access-Key", accessKey)
-	req.Header.Set("Signature-Version", signatureVersion)
-	req.Header.Set("Signature", signature)
-	req.Header.Set("Timestamp", fmt.Sprintf("%d", timestamp))
-	
-	logger.L.Infof("ACRCloud request: Content-Type=%s, bodySize=%d, Access-Key=%s, Timestamp=%d", 
-		contentType, requestBody.Len(), accessKey, timestamp)
+	logger.L.Infof("ACRCloud request: Content-Type=%s, bodySize=%d, Timestamp=%d", 
+		writer.FormDataContentType(), requestBody.Len(), timestamp)
 
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)
