@@ -584,16 +584,6 @@ func getAdminMainKeyboard() gotgbot.InlineKeyboardMarkup {
 					Text:         "📊 Statistika",
 					CallbackData: "admin:stats",
 				},
-				{
-					Text:         "📈 Analitika",
-					CallbackData: "admin:analytics",
-				},
-			},
-			{
-				{
-					Text:         "👥 Foydalanuvchilar",
-					CallbackData: "admin:users",
-				},
 			},
 			{
 				{
@@ -618,21 +608,9 @@ func getAdminMainKeyboard() gotgbot.InlineKeyboardMarkup {
 }
 
 func getAdminBackKeyboard() gotgbot.InlineKeyboardMarkup {
+	// Back button removed - only show in main admin panel
 	return gotgbot.InlineKeyboardMarkup{
-		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
-			{
-				{
-					Text:         "⬅️ Admin Panelga Qaytish",
-					CallbackData: "admin:panel",
-				},
-			},
-			{
-				{
-					Text:         "🚪 Chiqish",
-					CallbackData: "close",
-				},
-			},
-		},
+		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{},
 	}
 }
 

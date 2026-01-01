@@ -42,57 +42,22 @@ func AdminBroadcastHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Get or initialize broadcast state (don't reset if it already exists)
+	// Initialize or reset broadcast state
 	adminID := ctx.EffectiveUser.Id
-	broadcastMutex.RLock()
-	state, exists := broadcastStates[adminID]
-	broadcastMutex.RUnlock()
-
-	if !exists {
-		// Initialize state only if it doesn't exist
-		broadcastMutex.Lock()
-		broadcastStates[adminID] = &BroadcastState{
-			Text:             "",
-			MediaType:        "",
-			Buttons:          []BroadcastButton{},
-			WaitingForButton: false,
-		}
-		state = broadcastStates[adminID]
-		broadcastMutex.Unlock()
+	broadcastMutex.Lock()
+	broadcastStates[adminID] = &BroadcastState{
+		Text:             "",
+		MediaType:        "",
+		Buttons:          []BroadcastButton{},
+		WaitingForButton: false,
 	}
+	broadcastMutex.Unlock()
 
-	// Build status text
-	textStatus := "Not set"
-	if state.Text != "" && state.Text != "WAITING_FOR_INPUT" {
-		if len(state.Text) > 30 {
-			textStatus = state.Text[:30] + "..."
-		} else {
-			textStatus = state.Text
-		}
-	}
+	text := `📢 <b>Reklama Yuborish</b>
 
-	mediaStatus := "Not set"
-	if state.MediaType != "" && state.MediaType != "WAITING_FOR_INPUT" {
-		mediaStatus = strings.ToUpper(state.MediaType[:1]) + state.MediaType[1:]
-	}
+Barcha foydalanuvchilarga yuboriladigan xabarni yuboring.
 
-	buttonCount := 0
-	for _, btn := range state.Buttons {
-		if btn.Text != "" && btn.Text != "WAITING_FOR_INPUT" {
-			buttonCount++
-		}
-	}
-
-	text := fmt.Sprintf(`📢 <b>Broadcast Message</b>
-
-Create a message to broadcast to all users.
-
-<b>Current Status:</b>
-• Text: %s
-• Media: %s
-• Buttons: %d/8
-
-Use the buttons below to build your broadcast message.`, textStatus, mediaStatus, buttonCount)
+Yuborilgan xabar (matn, media, tugmalar) barcha foydalanuvchilarga yuboriladi.`
 
 	keyboard := getBroadcastMainKeyboard()
 
@@ -275,8 +240,8 @@ func AdminBroadcastPreviewHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	// Build preview message
 	previewText := state.Text
-	if previewText == "" || previewText == "WAITING_FOR_INPUT" {
-		previewText = "<i>No text set</i>"
+	if previewText == "" {
+		previewText = "<i>Matn yo'q</i>"
 	}
 
 	// Build inline keyboard from buttons
@@ -285,7 +250,7 @@ func AdminBroadcastPreviewHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		row := []gotgbot.InlineKeyboardButton{}
 		for i := range state.Buttons {
 			btn := state.Buttons[i]
-			if btn.Text != "" && btn.Text != "WAITING_FOR_INPUT" && btn.URL != "" {
+			if btn.Text != "" && btn.URL != "" {
 				urlStr := btn.URL // Copy to avoid loop variable issue
 				row = append(row, gotgbot.InlineKeyboardButton{
 					Text: btn.Text,
@@ -372,13 +337,13 @@ func AdminBroadcastPreviewHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	broadcastMutex.Unlock()
 
 	// Update the broadcast panel
-	text := `✅ <b>Preview Sent</b>
+	text := `✅ <b>Ko'rib Chiqish Yuborildi</b>
 
-Check your messages above to see the preview.
+Yuqoridagi xabarni ko'rib chiqing.
 
-If it looks good, click "Confirm & Send" to broadcast to all users.`
+Agar yaxshi bo'lsa, "Yuborish" tugmasini bosing.`
 
-	keyboard := getBroadcastConfirmKeyboard()
+	keyboard := getBroadcastMainKeyboard()
 
 	ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
 		Text: "Preview sent to your chat",
@@ -637,7 +602,7 @@ func AdminBroadcastClearButtonsHandler(bot *gotgbot.Bot, ctx *ext.Context) error
 	return AdminBroadcastButtonHandler(bot, ctx)
 }
 
-// HandleBroadcastInput processes text/media input for broadcast
+// HandleBroadcastInput processes any message (text/media/buttons) for broadcast
 func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	ok := util.IsBotAdmin(ctx)
 	if !ok {
@@ -650,129 +615,57 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	adminID := ctx.EffectiveUser.Id
 	broadcastMutex.RLock()
+	_, exists := broadcastStates[adminID]
+	broadcastMutex.RUnlock()
+
+	if !exists {
+		return ext.EndGroups
+	}
+
+	broadcastMutex.Lock()
 	state, exists := broadcastStates[adminID]
 	if !exists {
-		broadcastMutex.RUnlock()
-		return ext.EndGroups
-	}
-
-	// Read all state values while holding the lock
-	textWaiting := state.Text == "WAITING_FOR_INPUT"
-	mediaWaiting := state.MediaType == "WAITING_FOR_INPUT"
-	buttonWaiting := state.WaitingForButton
-	broadcastMutex.RUnlock() // Unlock before processing
-
-	// Handle text input
-	if textWaiting {
-		text := ctx.EffectiveMessage.Text
-		if text == "" {
-			ctx.EffectiveMessage.Reply(bot, "Please send a text message.", nil)
-			return ext.EndGroups
-		}
-
-		// Check for cancel command
-		if strings.HasPrefix(text, "/cancel") {
-			broadcastMutex.Lock()
-			delete(broadcastStates, adminID)
-			broadcastMutex.Unlock()
-			ctx.EffectiveMessage.Reply(bot, "❌ Broadcast cancelled. State cleared.", nil)
-			return ext.EndGroups
-		}
-
-		broadcastMutex.Lock()
-		stateToUpdate, exists := broadcastStates[adminID]
-		if !exists {
-			broadcastMutex.Unlock()
-			ctx.EffectiveMessage.Reply(bot, "❌ Broadcast state was cleared. Please start over from the broadcast panel.", nil)
-			return ext.EndGroups
-		}
-		stateToUpdate.Text = text
 		broadcastMutex.Unlock()
-
-		ctx.EffectiveMessage.Reply(bot, "✅ Text saved! Return to broadcast panel to continue.", nil)
 		return ext.EndGroups
 	}
 
-	// Handle media input
-	if mediaWaiting {
-		// Check for cancel command (if text message)
-		if ctx.EffectiveMessage.Text != "" && strings.HasPrefix(ctx.EffectiveMessage.Text, "/cancel") {
-			broadcastMutex.Lock()
-			delete(broadcastStates, adminID)
-			broadcastMutex.Unlock()
-			ctx.EffectiveMessage.Reply(bot, "❌ Broadcast cancelled. State cleared.", nil)
-			return ext.EndGroups
-		}
-
-		var mediaType string
-		var fileID string
-
-		if ctx.EffectiveMessage.Photo != nil && len(ctx.EffectiveMessage.Photo) > 0 {
-			mediaType = "photo"
-			fileID = ctx.EffectiveMessage.Photo[len(ctx.EffectiveMessage.Photo)-1].FileId
-		} else if ctx.EffectiveMessage.Video != nil {
-			mediaType = "video"
-			fileID = ctx.EffectiveMessage.Video.FileId
-		} else if ctx.EffectiveMessage.Document != nil {
-			mediaType = "document"
-			fileID = ctx.EffectiveMessage.Document.FileId
-		}
-
-		if mediaType != "" {
-			broadcastMutex.Lock()
-			if state, exists := broadcastStates[adminID]; exists {
-				state.MediaType = mediaType
-				state.MediaFileID = fileID
-			}
-			broadcastMutex.Unlock()
-
-			ctx.EffectiveMessage.Reply(bot, fmt.Sprintf("✅ %s saved! Return to broadcast panel to continue.", mediaType), nil)
-		} else {
-			ctx.EffectiveMessage.Reply(bot, "Please send a photo, video, or document. Send /cancel to cancel.", nil)
-		}
-		return ext.EndGroups
+	// Store text if present
+	if ctx.EffectiveMessage.Text != "" {
+		state.Text = ctx.EffectiveMessage.Text
+	} else if ctx.EffectiveMessage.Caption != "" {
+		state.Text = ctx.EffectiveMessage.Caption
 	}
 
-	// Handle button input
-	if buttonWaiting {
-		text := ctx.EffectiveMessage.Text
-		
-		// Check for cancel command
-		if strings.HasPrefix(text, "/cancel") {
-			broadcastMutex.Lock()
-			if state, exists := broadcastStates[adminID]; exists {
-				state.WaitingForButton = false
-			}
-			broadcastMutex.Unlock()
-			ctx.EffectiveMessage.Reply(bot, "❌ Button input cancelled.", nil)
-			return ext.EndGroups
-		}
+	// Store media if present
+	if ctx.EffectiveMessage.Photo != nil && len(ctx.EffectiveMessage.Photo) > 0 {
+		state.MediaType = "photo"
+		state.MediaFileID = ctx.EffectiveMessage.Photo[len(ctx.EffectiveMessage.Photo)-1].FileId
+	} else if ctx.EffectiveMessage.Video != nil {
+		state.MediaType = "video"
+		state.MediaFileID = ctx.EffectiveMessage.Video.FileId
+	} else if ctx.EffectiveMessage.Document != nil {
+		state.MediaType = "document"
+		state.MediaFileID = ctx.EffectiveMessage.Document.FileId
+	}
 
-		parts := splitButtonInput(text)
-		if len(parts) == 2 {
-			broadcastMutex.Lock()
-			if state, exists := broadcastStates[adminID]; exists {
-				if len(state.Buttons) < 8 {
+	// Store buttons if present
+	if ctx.EffectiveMessage.ReplyMarkup != nil && ctx.EffectiveMessage.ReplyMarkup.InlineKeyboard != nil {
+		state.Buttons = []BroadcastButton{}
+		for _, row := range ctx.EffectiveMessage.ReplyMarkup.InlineKeyboard {
+			for _, btn := range row {
+				if btn.Url != nil {
 					state.Buttons = append(state.Buttons, BroadcastButton{
-						Text: parts[0],
-						URL:  parts[1],
+						Text: btn.Text,
+						URL:  *btn.Url,
 					})
-					state.WaitingForButton = false // Clear waiting flag
-				} else {
-					broadcastMutex.Unlock()
-					ctx.EffectiveMessage.Reply(bot, "❌ Maximum 8 buttons allowed. Clear some buttons first.", nil)
-					return ext.EndGroups
 				}
 			}
-			broadcastMutex.Unlock()
-
-			ctx.EffectiveMessage.Reply(bot, "✅ Button added! Return to broadcast panel to continue.", nil)
-		} else {
-			ctx.EffectiveMessage.Reply(bot, "❌ Invalid format. Use: Button Text | URL\nSend /cancel to cancel.", nil)
 		}
-		return ext.EndGroups
 	}
 
+	broadcastMutex.Unlock()
+
+	ctx.EffectiveMessage.Reply(bot, "✅ Xabar saqlandi. 'Ko'rib Chiqish' yoki 'Yuborish' tugmasini bosing.", nil)
 	return ext.EndGroups
 }
 
@@ -809,34 +702,12 @@ func getBroadcastMainKeyboard() gotgbot.InlineKeyboardMarkup {
 		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
 			{
 				{
-					Text:         "📝 Set Text",
-					CallbackData: "admin:broadcast:text",
-				},
-			},
-			{
-				{
-					Text:         "🖼️ Add Media",
-					CallbackData: "admin:broadcast:media",
-				},
-				{
-					Text:         "🔘 Add Buttons",
-					CallbackData: "admin:broadcast:buttons",
-				},
-			},
-			{
-				{
-					Text:         "👁️ Preview",
+					Text:         "👁️ Ko'rib Chiqish",
 					CallbackData: "admin:broadcast:preview",
 				},
 				{
-					Text:         "✅ Confirm & Send",
+					Text:         "✅ Yuborish",
 					CallbackData: "admin:broadcast:confirm",
-				},
-			},
-			{
-				{
-					Text:         "⬅️ Back to Admin Panel",
-					CallbackData: "admin:panel",
 				},
 			},
 		},
@@ -884,24 +755,6 @@ func getBroadcastButtonsKeyboard(count int) gotgbot.InlineKeyboardMarkup {
 	return gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard}
 }
 
-func getBroadcastConfirmKeyboard() gotgbot.InlineKeyboardMarkup {
-	return gotgbot.InlineKeyboardMarkup{
-		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
-			{
-				{
-					Text:         "✅ Confirm & Send",
-					CallbackData: "admin:broadcast:confirm",
-				},
-			},
-			{
-				{
-					Text:         "⬅️ Back",
-					CallbackData: "admin:broadcast",
-				},
-			},
-		},
-	}
-}
 
 func getBroadcastBackKeyboard() gotgbot.InlineKeyboardMarkup {
 	return gotgbot.InlineKeyboardMarkup{

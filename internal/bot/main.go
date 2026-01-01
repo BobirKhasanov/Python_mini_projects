@@ -217,18 +217,6 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		botHandlers.AdminStatsPeriodHandler,
 	), -20) // Higher priority than whitelist
 	
-	// Analytics
-	dispatcher.AddHandlerToGroup(handlers.NewCallback(
-		callbackquery.Equal("admin:analytics"),
-		botHandlers.AdminAnalyticsHandler,
-	), -20) // Higher priority than whitelist
-	
-	// Users
-	dispatcher.AddHandlerToGroup(handlers.NewCallback(
-		callbackquery.Equal("admin:users"),
-		botHandlers.AdminUsersHandler,
-	), -20) // Higher priority than whitelist
-	
 	// Refresh
 	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:refresh"),
@@ -250,18 +238,8 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		callbackquery.Equal("admin:broadcast"),
 		botHandlers.AdminBroadcastHandler,
 	), -20) // Higher priority than whitelist
-	dispatcher.AddHandlerToGroup(handlers.NewCallback(
-		callbackquery.Equal("admin:broadcast:text"),
-		botHandlers.AdminBroadcastTextHandler,
-	), -20) // Higher priority than whitelist
-	dispatcher.AddHandlerToGroup(handlers.NewCallback(
-		callbackquery.Equal("admin:broadcast:media"),
-		botHandlers.AdminBroadcastMediaHandler,
-	), -20) // Higher priority than whitelist
-	dispatcher.AddHandlerToGroup(handlers.NewCallback(
-		callbackquery.Equal("admin:broadcast:buttons"),
-		botHandlers.AdminBroadcastButtonHandler,
-	), -20) // Higher priority than whitelist
+	// Removed admin:broadcast:text, admin:broadcast:media, admin:broadcast:buttons handlers
+	// Now admin can send any message directly
 	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:broadcast:preview"),
 		botHandlers.AdminBroadcastPreviewHandler,
@@ -270,14 +248,8 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		callbackquery.Equal("admin:broadcast:confirm"),
 		botHandlers.AdminBroadcastConfirmHandler,
 	), -20) // Higher priority than whitelist
-	dispatcher.AddHandlerToGroup(handlers.NewCallback(
-		callbackquery.Equal("admin:broadcast:remove_media"),
-		botHandlers.AdminBroadcastRemoveMediaHandler,
-	), -20) // Higher priority than whitelist
-	dispatcher.AddHandlerToGroup(handlers.NewCallback(
-		callbackquery.Equal("admin:broadcast:clear_buttons"),
-		botHandlers.AdminBroadcastClearButtonsHandler,
-	), -20) // Higher priority than whitelist
+	// Removed admin:broadcast:remove_media and admin:broadcast:clear_buttons handlers
+	// Broadcast now accepts any message directly
 	dispatcher.AddHandlerToGroup(handlers.NewMessage(
 		message.All,
 		botHandlers.HandleBroadcastInput,
