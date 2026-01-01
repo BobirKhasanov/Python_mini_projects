@@ -27,20 +27,19 @@ type FastSaverAPIResponse struct {
 }
 
 type FastSaverRecognitionResponse struct {
-	Status string `json:"status"`
-	Data   struct {
-		Title    string   `json:"title"`
-		Artist   string   `json:"artist"`
-		Duration int      `json:"duration"`
-		Shortcode string  `json:"shortcode"` // YouTube video ID
-		Results  []struct {
-			Title     string `json:"title"`
-			Artist    string `json:"artist"`
-			Duration  int    `json:"duration"`
-			Shortcode string `json:"shortcode"`
-		} `json:"results"`
-	} `json:"data"`
-	Message string `json:"message"`
+	Error    bool   `json:"error"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Artist   string `json:"artist"`
+	Thumb    string `json:"thumb"`
+	TrackURL string `json:"track_url"`
+	Musics   []struct {
+		Shortcode  string `json:"shortcode"`  // YouTube video ID
+		Title      string `json:"title"`
+		Duration   string `json:"duration"`   // Format: "2:09"
+		Thumb      string `json:"thumb"`
+		ThumbBest  string `json:"thumb_best"`
+	} `json:"musics"`
 }
 
 // RecognizeAndSearchMusic recognizes music from video file URL using FastSaverAPI
@@ -93,54 +92,43 @@ func RecognizeAndSearchMusic(fileURL string) ([]*SongResult, error) {
 		return nil, fmt.Errorf("failed to decode response: %w", err)
 	}
 
-	logger.L.Infof("FastSaverAPI recognition parsed: status=%s, message=%s, hasData=%v", 
-		apiResp.Status, apiResp.Message, apiResp.Data.Title != "")
+	logger.L.Infof("FastSaverAPI recognition parsed: error=%v, title=%s, artist=%s, musicsCount=%d", 
+		apiResp.Error, apiResp.Title, apiResp.Artist, len(apiResp.Musics))
 
-	if apiResp.Status != "success" {
-		logger.L.Warnf("FastSaverAPI recognition failed: status=%s, message=%s", apiResp.Status, apiResp.Message)
-		return nil, fmt.Errorf("recognition failed: %s", apiResp.Message)
+	if apiResp.Error {
+		logger.L.Warnf("FastSaverAPI recognition returned error=true")
+		return nil, fmt.Errorf("recognition failed: API returned error")
 	}
 
 	// Convert recognition results to SongResult format
 	results := make([]*SongResult, 0)
 
-	// Add the main recognized result
-	if apiResp.Data.Title != "" {
-		duration := FormatDuration(apiResp.Data.Duration)
-		if duration == "" && apiResp.Data.Duration > 0 {
-			duration = fmt.Sprintf("%d:%02d", apiResp.Data.Duration/60, apiResp.Data.Duration%60)
+	// Add all music results from the musics array
+	for _, music := range apiResp.Musics {
+		if music.Shortcode == "" {
+			continue // Skip if no YouTube shortcode
 		}
 
-		youtubeURL := ""
-		if apiResp.Data.Shortcode != "" {
-			youtubeURL = fmt.Sprintf("https://www.youtube.com/watch?v=%s", apiResp.Data.Shortcode)
+		// Parse title to extract artist and song name if needed
+		// Format is usually "Artist - Song Title" or just "Song Title"
+		title := music.Title
+		artist := apiResp.Artist // Use main artist from recognition
+		
+		// If title contains " - ", try to split it
+		if strings.Contains(title, " - ") {
+			parts := strings.SplitN(title, " - ", 2)
+			if len(parts) == 2 {
+				artist = strings.TrimSpace(parts[0])
+				title = strings.TrimSpace(parts[1])
+			}
 		}
+
+		youtubeURL := fmt.Sprintf("https://www.youtube.com/watch?v=%s", music.Shortcode)
 
 		results = append(results, &SongResult{
-			Title:    apiResp.Data.Title,
-			Artist:   apiResp.Data.Artist,
-			Duration: duration,
-			URL:      youtubeURL,
-			Source:   "fastsaverapi",
-		})
-	}
-
-	// Add additional results if available
-	for _, result := range apiResp.Data.Results {
-		duration := FormatDuration(result.Duration)
-		if duration == "" && result.Duration > 0 {
-			duration = fmt.Sprintf("%d:%02d", result.Duration/60, result.Duration%60)
-		}
-
-		youtubeURL := ""
-		if result.Shortcode != "" {
-			youtubeURL = fmt.Sprintf("https://www.youtube.com/watch?v=%s", result.Shortcode)
-		}
-
-		results = append(results, &SongResult{
-			Title:    result.Title,
-			Artist:   result.Artist,
-			Duration: duration,
+			Title:    title,
+			Artist:   artist,
+			Duration: music.Duration, // Already in "MM:SS" format
 			URL:      youtubeURL,
 			Source:   "fastsaverapi",
 		})
