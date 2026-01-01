@@ -246,8 +246,6 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	// Prepare request parameters
 	// CRITICAL: Use same path constant for both signature and HTTP request
 	acrURL := fmt.Sprintf("https://%s%s", r.acrCloudHost, acrCloudPath)
-	dataType := "audio"
-	signatureVersion := "1"
 	
 	// CRITICAL: Capture timestamp ONCE and use same value for signature and multipart form
 	timestamp := time.Now().Unix()
