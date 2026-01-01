@@ -669,6 +669,18 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	state, exists := broadcastStates[adminID]
 	broadcastMutex.RUnlock()
 
+	// DEBUG: Log to see if handler is being called
+	logger.L.Infof("HandleBroadcastInput called for admin %d, state exists: %v, message text: %q", 
+		adminID, exists, func() string {
+			if ctx.EffectiveMessage != nil && ctx.EffectiveMessage.Text != "" {
+				return ctx.EffectiveMessage.Text
+			}
+			if ctx.Message != nil && ctx.Message.Text != "" {
+				return ctx.Message.Text
+			}
+			return "(empty)"
+		}())
+
 	if !exists {
 		// No broadcast state - let other handlers process this message
 		return ext.EndGroups
