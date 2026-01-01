@@ -336,11 +336,7 @@ func AdminBroadcastPreviewHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return nil
 	}
 
-	broadcastMutex.Lock()
-	if state, exists := broadcastStates[adminID]; exists {
-		state.PreviewSent = true
-	}
-	broadcastMutex.Unlock()
+	// PreviewSent flag removed - no longer needed
 
 	// Update the broadcast panel
 	text := `✅ <b>Ko'rib Chiqish Yuborildi</b>
