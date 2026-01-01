@@ -703,28 +703,39 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Store media first (if present)
-	if ctx.EffectiveMessage.Photo != nil && len(ctx.EffectiveMessage.Photo) > 0 {
-		state.MediaType = "photo"
-		state.MediaFileID = ctx.EffectiveMessage.Photo[len(ctx.EffectiveMessage.Photo)-1].FileId
-	} else if ctx.EffectiveMessage.Video != nil {
-		state.MediaType = "video"
-		state.MediaFileID = ctx.EffectiveMessage.Video.FileId
-	} else if ctx.EffectiveMessage.Document != nil {
-		state.MediaType = "document"
-		state.MediaFileID = ctx.EffectiveMessage.Document.FileId
-	} else {
+	hasMedia := false
+	if ctx.EffectiveMessage != nil {
+		if ctx.EffectiveMessage.Photo != nil && len(ctx.EffectiveMessage.Photo) > 0 {
+			state.MediaType = "photo"
+			state.MediaFileID = ctx.EffectiveMessage.Photo[len(ctx.EffectiveMessage.Photo)-1].FileId
+			hasMedia = true
+		} else if ctx.EffectiveMessage.Video != nil {
+			state.MediaType = "video"
+			state.MediaFileID = ctx.EffectiveMessage.Video.FileId
+			hasMedia = true
+		} else if ctx.EffectiveMessage.Document != nil {
+			state.MediaType = "document"
+			state.MediaFileID = ctx.EffectiveMessage.Document.FileId
+			hasMedia = true
+		}
+	}
+	
+	if !hasMedia {
 		// Clear media if sending text-only message
 		state.MediaType = ""
 		state.MediaFileID = ""
 	}
 
 	// Store text/caption (caption takes priority if media is present)
-	// ctx.Message.Text is the reliable source for text messages
+	// Try both ctx.Message and ctx.EffectiveMessage to be safe
 	if ctx.Message != nil {
+		// For text-only messages, use ctx.Message.Text
+		if ctx.Message.Text != "" {
+			state.Text = ctx.Message.Text
+		}
+		// For media with caption, use ctx.Message.Caption
 		if ctx.Message.Caption != "" {
 			state.Text = ctx.Message.Caption
-		} else if ctx.Message.Text != "" {
-			state.Text = ctx.Message.Text
 		}
 	}
 
