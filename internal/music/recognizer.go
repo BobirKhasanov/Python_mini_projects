@@ -148,14 +148,18 @@ func (r *Recognizer) extractAudio(videoPath string) (string, error) {
 	return audioPath, nil
 }
 
+const acrCloudPath = "/v1/identify"
+
 // buildACRCloudSignature generates ACRCloud API signature following official spec
 // Signature string format: METHOD + "\n" + REQUEST_URI + "\n" + ACCESS_KEY + "\n" + DATA_TYPE + "\n" + SIGNATURE_VERSION + "\n" + TIMESTAMP
 // Returns Base64-encoded HMAC-SHA1 of the signature string using secret
-func buildACRCloudSignature(accessKey, secret string, timestamp int64) string {
+// CRITICAL: acrPath must exactly match the path used in HTTP request
+func buildACRCloudSignature(acrPath, accessKey, secret string, timestamp int64) string {
 	// Exact format per ACRCloud documentation:
-	// POST\n/v1/identify\n{access_key}\naudio\n1\n{timestamp}
+	// POST\n{acrPath}\n{access_key}\naudio\n1\n{timestamp}
 	stringToSign := fmt.Sprintf(
-		"POST\n/v1/identify\n%s\naudio\n1\n%d",
+		"POST\n%s\n%s\naudio\n1\n%d",
+		acrPath,
 		accessKey,
 		timestamp,
 	)
@@ -172,12 +176,12 @@ func testACRCloudSignature() {
 	testSecretKey := "test_secret_key"
 	testTimestamp := int64(1700000000)
 	
-	sig := buildACRCloudSignature(testAccessKey, testSecretKey, testTimestamp)
-	logger.L.Infof("ACRCloud signature self-test: accessKey=%s, timestamp=%d, signature=%s (len=%d)", 
-		testAccessKey, testTimestamp, sig, len(sig))
+	sig := buildACRCloudSignature(acrCloudPath, testAccessKey, testSecretKey, testTimestamp)
+	logger.L.Infof("ACRCloud signature self-test: path=%s, accessKey=%s, timestamp=%d, signature=%s (len=%d)", 
+		acrCloudPath, testAccessKey, testTimestamp, sig, len(sig))
 	
 	// Verify signature is deterministic (same inputs = same output)
-	sig2 := buildACRCloudSignature(testAccessKey, testSecretKey, testTimestamp)
+	sig2 := buildACRCloudSignature(acrCloudPath, testAccessKey, testSecretKey, testTimestamp)
 	if sig != sig2 {
 		logger.L.Errorf("ACRCloud signature is NOT deterministic! sig1=%s, sig2=%s", sig, sig2)
 	} else {
@@ -231,14 +235,19 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	}
 
 	// Prepare request parameters
-	httpURL := fmt.Sprintf("https://%s/v1/identify", r.acrCloudHost)
+	// CRITICAL: Define path once and use it for BOTH signature and HTTP request
+	acrURL := fmt.Sprintf("https://%s%s", r.acrCloudHost, acrCloudPath)
 	dataType := "audio"
 	signatureVersion := "1"
 	timestamp := time.Now().Unix()
 
 	// Generate signature using canonical function matching ACRCloud spec exactly
+	// CRITICAL: Use SAME acrCloudPath for signature that will be used in HTTP request
 	// CRITICAL: Use trimmed accessKey and secretKey, and same timestamp for signature and form field
-	signature := buildACRCloudSignature(accessKey, secretKey, timestamp)
+	signature := buildACRCloudSignature(acrCloudPath, accessKey, secretKey, timestamp)
+	
+	// Debug: Log to verify path matches exactly
+	logger.L.Infof("ACRCloud HTTP URL=%q signedPath=%q", acrURL, acrCloudPath)
 	
 	logger.L.Infof("ACRCloud signature: timestamp=%d, signatureLen=%d, signaturePreview=%s...", 
 		timestamp, len(signature), func() string {
