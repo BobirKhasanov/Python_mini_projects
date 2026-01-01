@@ -652,6 +652,7 @@ func AdminBroadcastClearButtonsHandler(bot *gotgbot.Bot, ctx *ext.Context) error
 
 // HandleBroadcastInput processes any message (text/media/buttons) for broadcast
 func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
+	// First check if user is admin - if not, let other handlers process
 	ok := util.IsBotAdmin(ctx)
 	if !ok {
 		return ext.EndGroups
@@ -663,18 +664,28 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	adminID := ctx.EffectiveUser.Id
 	
-	// Check if broadcast state exists first (before checking for commands)
+	// Check if broadcast state exists - if not, let other handlers process
 	broadcastMutex.RLock()
-	_, exists := broadcastStates[adminID]
+	state, exists := broadcastStates[adminID]
 	broadcastMutex.RUnlock()
 
 	if !exists {
+		// No broadcast state - let other handlers process this message
 		return ext.EndGroups
 	}
 
 	// Skip commands - they should be handled by command handlers
 	// Only skip if it's actually a command (starts with /)
 	if ctx.Message.Text != "" && strings.HasPrefix(ctx.Message.Text, "/") {
+		return ext.EndGroups
+	}
+
+	// We have a broadcast state - process this message
+	broadcastMutex.Lock()
+	// Re-check state exists (might have been cleared)
+	state, exists = broadcastStates[adminID]
+	if !exists {
+		broadcastMutex.Unlock()
 		return ext.EndGroups
 	}
 
