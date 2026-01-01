@@ -719,42 +719,13 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Store text/caption (caption takes priority if media is present)
-	// Try multiple ways to get text to ensure we capture it
-	textToSave := ""
-	if ctx.EffectiveMessage != nil {
-		if ctx.EffectiveMessage.Caption != "" {
-			textToSave = ctx.EffectiveMessage.Caption
-		} else if ctx.EffectiveMessage.Text != "" {
-			textToSave = ctx.EffectiveMessage.Text
-		}
-	}
-	if textToSave == "" && ctx.Message != nil {
+	// ctx.Message.Text is the reliable source for text messages
+	if ctx.Message != nil {
 		if ctx.Message.Caption != "" {
-			textToSave = ctx.Message.Caption
+			state.Text = ctx.Message.Caption
 		} else if ctx.Message.Text != "" {
-			textToSave = ctx.Message.Text
+			state.Text = ctx.Message.Text
 		}
-	}
-	
-	// DEBUG: Log what text we found
-	logger.L.Infof("Broadcast text extraction: EffectiveMessage.Text=%q, Message.Text=%q, final textToSave=%q", 
-		func() string {
-			if ctx.EffectiveMessage != nil {
-				return ctx.EffectiveMessage.Text
-			}
-			return "(nil)"
-		}(),
-		func() string {
-			if ctx.Message != nil {
-				return ctx.Message.Text
-			}
-			return "(nil)"
-		}(),
-		textToSave,
-	)
-	
-	if textToSave != "" {
-		state.Text = textToSave
 	}
 
 	// Store buttons if present
