@@ -730,7 +730,14 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	broadcastMutex.Unlock()
 
-	ctx.EffectiveMessage.Reply(bot, "✅ Xabar saqlandi. 'Ko'rib Chiqish' yoki 'Yuborish' tugmasini bosing.", nil)
+	// Always send confirmation message to verify handler is being called
+	// This helps debug if handler is triggered
+	confirmMsg := "✅ Xabar saqlandi. 'Ko'rib Chiqish' yoki 'Yuborish' tugmasini bosing."
+	if state.Text == "" && state.MediaType == "" {
+		confirmMsg = "⚠️ Xabar bo'sh. Matn yoki media yuboring."
+	}
+	
+	ctx.EffectiveMessage.Reply(bot, confirmMsg, nil)
 	return ext.EndGroups
 }
 
