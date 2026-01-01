@@ -4,6 +4,7 @@ import (
 	"crypto/md5"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -443,64 +444,112 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Download audio using yt-dlp
-	tempDir := filepath.Join(os.TempDir(), fmt.Sprintf("music_download_%d", chatID))
-	os.MkdirAll(tempDir, 0755)
-	defer os.RemoveAll(tempDir)
-
-	audioPath := filepath.Join(tempDir, "audio.%(ext)s")
+	// Extract YouTube video ID for caching
+	videoID := extractYouTubeVideoID(songURL)
 	
-	logger.L.Infof("Downloading audio from: %s", songURL)
+	// Cache directory for downloaded audio files
+	cacheDir := filepath.Join(os.TempDir(), "music_cache")
+	os.MkdirAll(cacheDir, 0755)
 	
-	// Use yt-dlp to download audio
-	cmd := exec.Command("yt-dlp",
-		"-x",                    // Extract audio
-		"--audio-format", "mp3", // Convert to MP3
-		"--audio-quality", "0",  // Best quality
-		"-o", audioPath,         // Output path
-		songURL,
-	)
-	
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		logger.L.Errorf("yt-dlp failed: %v, output: %s", err, string(output))
-		_, _, editErr := statusMsg.EditText(bot, 
-			"❌ **Xatolik**\n\nQo'shiqni yuklab bo'lmadi. Iltimos, qayta urinib ko'ring.",
-			&gotgbot.EditMessageTextOpts{
-				ParseMode: gotgbot.ParseModeMarkdown,
-			})
-		if editErr != nil {
-			bot.SendMessage(chatID, "❌ Qo'shiqni yuklab bo'lmadi.", nil)
-		}
-		return ext.EndGroups
-	}
-
-	// Find the downloaded file (yt-dlp may add extension)
 	var audioFile string
-	files, _ := os.ReadDir(tempDir)
-	for _, file := range files {
-		if !file.IsDir() && (strings.HasSuffix(file.Name(), ".mp3") || 
-			strings.HasSuffix(file.Name(), ".m4a") || 
-			strings.HasSuffix(file.Name(), ".ogg")) {
-			audioFile = filepath.Join(tempDir, file.Name())
-			break
+	
+	// Check cache first
+	if videoID != "" {
+		cachedFile := filepath.Join(cacheDir, fmt.Sprintf("%s.m4a", videoID))
+		if _, err := os.Stat(cachedFile); err == nil {
+			logger.L.Infof("Using cached audio file: %s", cachedFile)
+			audioFile = cachedFile
 		}
 	}
-
+	
+	// Download if not cached
 	if audioFile == "" {
-		logger.L.Errorf("Audio file not found after download")
-		_, _, editErr := statusMsg.EditText(bot, 
-			"❌ **Xatolik**\n\nYuklangan fayl topilmadi.",
-			&gotgbot.EditMessageTextOpts{
-				ParseMode: gotgbot.ParseModeMarkdown,
-			})
-		if editErr != nil {
-			bot.SendMessage(chatID, "❌ Xatolik yuz berdi.", nil)
-		}
-		return ext.EndGroups
-	}
+		tempDir := filepath.Join(os.TempDir(), fmt.Sprintf("music_download_%d", chatID))
+		os.MkdirAll(tempDir, 0755)
+		defer os.RemoveAll(tempDir)
 
-	logger.L.Infof("Audio downloaded successfully: %s", audioFile)
+		audioPath := filepath.Join(tempDir, "audio.%(ext)s")
+		
+		logger.L.Infof("Downloading audio from: %s", songURL)
+		
+		// Use yt-dlp to download audio with faster settings
+		cmd := exec.Command("yt-dlp",
+			"-x",                    // Extract audio
+			"--audio-format", "m4a", // Convert to M4A (faster than MP3)
+			"--audio-quality", "128K", // 128K quality (faster download/processing)
+			"--no-playlist",         // Skip playlists
+			"--no-warnings",         // Reduce output
+			"-o", audioPath,         // Output path
+			songURL,
+		)
+		
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			logger.L.Errorf("yt-dlp failed: %v, output: %s", err, string(output))
+			_, _, editErr := statusMsg.EditText(bot, 
+				"❌ **Xatolik**\n\nQo'shiqni yuklab bo'lmadi. Iltimos, qayta urinib ko'ring.",
+				&gotgbot.EditMessageTextOpts{
+					ParseMode: gotgbot.ParseModeMarkdown,
+				})
+			if editErr != nil {
+				bot.SendMessage(chatID, "❌ Qo'shiqni yuklab bo'lmadi.", nil)
+			}
+			return ext.EndGroups
+		}
+
+		// Find the downloaded file (yt-dlp may add extension)
+		files, _ := os.ReadDir(tempDir)
+		for _, file := range files {
+			if !file.IsDir() && (strings.HasSuffix(file.Name(), ".m4a") || 
+				strings.HasSuffix(file.Name(), ".mp3") || 
+				strings.HasSuffix(file.Name(), ".ogg")) {
+				audioFile = filepath.Join(tempDir, file.Name())
+				break
+			}
+		}
+
+		if audioFile == "" {
+			logger.L.Errorf("Audio file not found after download")
+			_, _, editErr := statusMsg.EditText(bot, 
+				"❌ **Xatolik**\n\nYuklangan fayl topilmadi.",
+				&gotgbot.EditMessageTextOpts{
+					ParseMode: gotgbot.ParseModeMarkdown,
+				})
+			if editErr != nil {
+				bot.SendMessage(chatID, "❌ Xatolik yuz berdi.", nil)
+			}
+			return ext.EndGroups
+		}
+
+		// Cache the downloaded file
+		if videoID != "" {
+			cachedFile := filepath.Join(cacheDir, fmt.Sprintf("%s.m4a", videoID))
+			// Convert to m4a if needed and copy to cache
+			if strings.HasSuffix(audioFile, ".m4a") {
+				if err := copyFile(audioFile, cachedFile); err == nil {
+					logger.L.Infof("Cached audio file: %s", cachedFile)
+				} else {
+					logger.L.Warnf("Failed to cache audio file: %v", err)
+				}
+			} else {
+				// If not m4a, convert it
+				convertCmd := exec.Command("ffmpeg",
+					"-i", audioFile,
+					"-acodec", "aac",
+					"-ab", "128k",
+					"-y",
+					cachedFile,
+				)
+				if err := convertCmd.Run(); err == nil {
+					logger.L.Infof("Converted and cached audio file: %s", cachedFile)
+				} else {
+					logger.L.Warnf("Failed to convert and cache audio file: %v", err)
+				}
+			}
+		}
+
+		logger.L.Infof("Audio downloaded successfully: %s", audioFile)
+	}
 
 	// Send audio file
 	file, err := os.Open(audioFile)
@@ -557,5 +606,52 @@ func escapeMarkdown(text string) string {
 		"!", "\\!",
 	)
 	return replacer.Replace(text)
+}
+
+// extractYouTubeVideoID extracts video ID from YouTube URL
+func extractYouTubeVideoID(url string) string {
+	// Handle different YouTube URL formats
+	// https://www.youtube.com/watch?v=VIDEO_ID
+	// https://youtu.be/VIDEO_ID
+	// https://www.youtube.com/embed/VIDEO_ID
+	
+	if strings.Contains(url, "youtube.com/watch?v=") {
+		parts := strings.Split(url, "v=")
+		if len(parts) > 1 {
+			videoID := strings.Split(parts[1], "&")[0]
+			return videoID
+		}
+	} else if strings.Contains(url, "youtu.be/") {
+		parts := strings.Split(url, "youtu.be/")
+		if len(parts) > 1 {
+			videoID := strings.Split(parts[1], "?")[0]
+			return videoID
+		}
+	} else if strings.Contains(url, "youtube.com/embed/") {
+		parts := strings.Split(url, "embed/")
+		if len(parts) > 1 {
+			videoID := strings.Split(parts[1], "?")[0]
+			return videoID
+		}
+	}
+	return ""
+}
+
+// copyFile copies a file from src to dst
+func copyFile(src, dst string) error {
+	sourceFile, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer sourceFile.Close()
+
+	destFile, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	defer destFile.Close()
+
+	_, err = io.Copy(destFile, sourceFile)
+	return err
 }
 
