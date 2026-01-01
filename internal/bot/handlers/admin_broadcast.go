@@ -16,12 +16,17 @@ import (
 
 // BroadcastState stores the broadcast state for each admin
 type BroadcastState struct {
+	// Draft fields - updated by HandleBroadcastInput
+	DraftText      string
+	DraftMediaType string // "photo", "video", "document", or ""
+	DraftMediaFileID string
+	DraftButtons   []BroadcastButton
+	
+	// Final fields - committed from Draft when Preview is pressed
 	Text           string
 	MediaType      string // "photo", "video", "document", or ""
 	MediaFileID    string
 	Buttons        []BroadcastButton
-	PreviewSent    bool
-	WaitingForButton bool // Flag to indicate we're waiting for button input
 }
 
 type BroadcastButton struct {
@@ -43,16 +48,20 @@ func AdminBroadcastHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Initialize broadcast state only if it doesn't exist (don't reset if user already has saved content)
+	// Initialize broadcast state only if it doesn't exist
 	adminID := ctx.EffectiveUser.Id
 	broadcastMutex.Lock()
 	_, exists := broadcastStates[adminID]
 	if !exists {
 		broadcastStates[adminID] = &BroadcastState{
+			DraftText:        "",
+			DraftMediaType:   "",
+			DraftMediaFileID: "",
+			DraftButtons:     []BroadcastButton{},
 			Text:             "",
 			MediaType:        "",
+			MediaFileID:      "",
 			Buttons:          []BroadcastButton{},
-			WaitingForButton: false,
 		}
 	}
 	broadcastMutex.Unlock()
@@ -212,12 +221,6 @@ You can add up to 8 buttons.`, buttonCount)
 		},
 	)
 
-	// Set flag to wait for button input
-	broadcastMutex.Lock()
-	if state, exists := broadcastStates[adminID]; exists {
-		state.WaitingForButton = true
-	}
-	broadcastMutex.Unlock()
 
 	return nil
 }
@@ -234,15 +237,32 @@ func AdminBroadcastPreviewHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	adminID := ctx.EffectiveUser.Id
-	broadcastMutex.RLock()
+	broadcastMutex.Lock()
 	state, exists := broadcastStates[adminID]
-	broadcastMutex.RUnlock()
-
 	if !exists {
+		broadcastMutex.Unlock()
 		return AdminBroadcastHandler(bot, ctx)
 	}
 
-	// Build preview message
+	// Check if draft has content
+	if state.DraftText == "" && state.DraftMediaType == "" && len(state.DraftButtons) == 0 {
+		broadcastMutex.Unlock()
+		ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
+			Text:      "Xabar yo'q",
+			ShowAlert: true,
+		})
+		return nil
+	}
+
+	// Commit: Copy Draft fields → Final fields
+	state.Text = state.DraftText
+	state.MediaType = state.DraftMediaType
+	state.MediaFileID = state.DraftMediaFileID
+	state.Buttons = make([]BroadcastButton, len(state.DraftButtons))
+	copy(state.Buttons, state.DraftButtons)
+	broadcastMutex.Unlock()
+
+	// Build preview message using Final fields
 	previewText := state.Text
 	if previewText == "" {
 		previewText = "<i>Matn yo'q</i>"
@@ -428,10 +448,10 @@ func AdminBroadcastConfirmHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return AdminBroadcastHandler(bot, ctx)
 	}
 
-	// Validate state
-	if state.Text == "" || state.Text == "WAITING_FOR_INPUT" {
+	// Validate Final fields (must be committed via Preview first)
+	if state.Text == "" && state.MediaType == "" {
 		ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
-			Text:      "Please set the broadcast text first",
+			Text:      "Avval 'Ko'rib Chiqish' tugmasini bosing",
 			ShowAlert: true,
 		})
 		return nil
@@ -453,7 +473,7 @@ func AdminBroadcastConfirmHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		row := []gotgbot.InlineKeyboardButton{}
 		for i := range state.Buttons {
 			btn := state.Buttons[i]
-			if btn.Text != "" && btn.Text != "WAITING_FOR_INPUT" && btn.URL != "" {
+			if btn.Text != "" && btn.URL != "" {
 				urlStr := btn.URL // Copy to avoid loop variable issue
 				row = append(row, gotgbot.InlineKeyboardButton{
 					Text: btn.Text,
@@ -501,7 +521,7 @@ Broadcast in progress...`, len(chats))
 
 		for _, chatID := range chats {
 			var err error
-			if state.MediaType != "" && state.MediaType != "WAITING_FOR_INPUT" && state.MediaFileID != "" {
+			if state.MediaType != "" && state.MediaFileID != "" {
 				switch state.MediaType {
 				case "photo":
 					_, err = bot.SendPhoto(
@@ -639,8 +659,7 @@ func AdminBroadcastClearButtonsHandler(bot *gotgbot.Bot, ctx *ext.Context) error
 	adminID := ctx.EffectiveUser.Id
 	broadcastMutex.Lock()
 	if state, exists := broadcastStates[adminID]; exists {
-		state.Buttons = []BroadcastButton{}
-		state.WaitingForButton = false
+		state.DraftButtons = []BroadcastButton{}
 	}
 	broadcastMutex.Unlock()
 
@@ -702,55 +721,48 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Store media first (if present)
+	// Update DRAFT fields only (never modify Final fields here)
+	
+	// Store draft media first (if present)
 	hasMedia := false
 	if ctx.EffectiveMessage != nil {
 		if ctx.EffectiveMessage.Photo != nil && len(ctx.EffectiveMessage.Photo) > 0 {
-			state.MediaType = "photo"
-			state.MediaFileID = ctx.EffectiveMessage.Photo[len(ctx.EffectiveMessage.Photo)-1].FileId
+			state.DraftMediaType = "photo"
+			state.DraftMediaFileID = ctx.EffectiveMessage.Photo[len(ctx.EffectiveMessage.Photo)-1].FileId
 			hasMedia = true
 		} else if ctx.EffectiveMessage.Video != nil {
-			state.MediaType = "video"
-			state.MediaFileID = ctx.EffectiveMessage.Video.FileId
+			state.DraftMediaType = "video"
+			state.DraftMediaFileID = ctx.EffectiveMessage.Video.FileId
 			hasMedia = true
 		} else if ctx.EffectiveMessage.Document != nil {
-			state.MediaType = "document"
-			state.MediaFileID = ctx.EffectiveMessage.Document.FileId
+			state.DraftMediaType = "document"
+			state.DraftMediaFileID = ctx.EffectiveMessage.Document.FileId
 			hasMedia = true
 		}
 	}
 	
 	if !hasMedia {
-		// Clear media if sending text-only message
-		state.MediaType = ""
-		state.MediaFileID = ""
+		// Clear draft media if sending text-only message
+		state.DraftMediaType = ""
+		state.DraftMediaFileID = ""
 	}
 
-	// Store text/caption (caption takes priority if media is present)
-	// Use ctx.Message which is the reliable source
+	// Store draft text/caption (caption takes priority if media is present)
 	if ctx.Message != nil {
-		// For media with caption, caption takes priority
 		if ctx.Message.Caption != "" {
-			state.Text = ctx.Message.Caption
-			logger.L.Infof("Broadcast: Saved caption: %q", ctx.Message.Caption)
+			state.DraftText = ctx.Message.Caption
 		} else if ctx.Message.Text != "" {
-			// For text-only messages, use ctx.Message.Text
-			state.Text = ctx.Message.Text
-			logger.L.Infof("Broadcast: Saved text: %q", ctx.Message.Text)
-		} else {
-			logger.L.Infof("Broadcast: No text found - Caption=%q, Text=%q", ctx.Message.Caption, ctx.Message.Text)
+			state.DraftText = ctx.Message.Text
 		}
-	} else {
-		logger.L.Warn("Broadcast: ctx.Message is nil!")
 	}
 
-	// Store buttons if present
+	// Store draft buttons if present
 	if ctx.EffectiveMessage.ReplyMarkup != nil && ctx.EffectiveMessage.ReplyMarkup.InlineKeyboard != nil {
-		state.Buttons = []BroadcastButton{}
+		state.DraftButtons = []BroadcastButton{}
 		for _, row := range ctx.EffectiveMessage.ReplyMarkup.InlineKeyboard {
 			for _, btn := range row {
 				if btn.Url != "" {
-					state.Buttons = append(state.Buttons, BroadcastButton{
+					state.DraftButtons = append(state.DraftButtons, BroadcastButton{
 						Text: btn.Text,
 						URL:  btn.Url,
 					})
@@ -761,27 +773,8 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	broadcastMutex.Unlock()
 
-	// Always send confirmation message to verify handler is being called
-	// Show what was actually saved for debugging
-	confirmMsg := fmt.Sprintf("✅ Xabar saqlandi.\n\nMatn: %s\nMedia: %s\n\n'Ko'rib Chiqish' yoki 'Yuborish' tugmasini bosing.", 
-		func() string {
-			if state.Text != "" {
-				if len(state.Text) > 50 {
-					return state.Text[:50] + "..."
-				}
-				return state.Text
-			}
-			return "yo'q"
-		}(),
-		func() string {
-			if state.MediaType != "" {
-				return state.MediaType
-			}
-			return "yo'q"
-		}(),
-	)
-	
-	ctx.EffectiveMessage.Reply(bot, confirmMsg, nil)
+	// Send confirmation that draft was saved
+	ctx.EffectiveMessage.Reply(bot, "✅ Xabar saqlandi. 'Ko'rib Chiqish' tugmasini bosing.", nil)
 	return ext.EndGroups
 }
 
