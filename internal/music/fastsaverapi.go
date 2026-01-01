@@ -74,11 +74,12 @@ func RecognizeAndSearchMusic(fileURL string) ([]*SongResult, *SongResult, error)
 	// Retry logic for 502 errors (Bad Gateway - server issues)
 	var resp *http.Response
 	var err error
+	var body []byte
 	maxRetries := 3
 	for attempt := 1; attempt <= maxRetries; attempt++ {
 		resp, err = client.Get(apiURL)
 		if err != nil {
-			if err, ok := err.(interface{ Timeout() bool }); ok && err.Timeout() {
+			if timeoutErr, ok := err.(interface{ Timeout() bool }); ok && timeoutErr.Timeout() {
 				logger.L.Warnf("FastSaverAPI recognition timeout after 120s (attempt %d/%d)", attempt, maxRetries)
 				if attempt < maxRetries {
 					time.Sleep(time.Duration(attempt) * 2 * time.Second) // Exponential backoff
@@ -93,12 +94,23 @@ func RecognizeAndSearchMusic(fileURL string) ([]*SongResult, *SongResult, error)
 			}
 			return nil, nil, fmt.Errorf("failed to recognize music: %w", err)
 		}
-		defer resp.Body.Close()
+
+		// Read body before checking status code
+		body, err = io.ReadAll(resp.Body)
+		resp.Body.Close()
+		
+		if err != nil {
+			logger.L.Warnf("Failed to read response body (attempt %d/%d): %v", attempt, maxRetries, err)
+			if attempt < maxRetries {
+				time.Sleep(time.Duration(attempt) * 2 * time.Second)
+				continue
+			}
+			return nil, nil, fmt.Errorf("failed to read response: %w", err)
+		}
 
 		// If we get 502 (Bad Gateway), retry
 		if resp.StatusCode == 502 {
 			logger.L.Warnf("FastSaverAPI returned 502 Bad Gateway (attempt %d/%d), retrying...", attempt, maxRetries)
-			resp.Body.Close()
 			if attempt < maxRetries {
 				time.Sleep(time.Duration(attempt) * 2 * time.Second)
 				continue
@@ -107,12 +119,8 @@ func RecognizeAndSearchMusic(fileURL string) ([]*SongResult, *SongResult, error)
 		break
 	}
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to read response: %w", err)
-	}
-
 	bodyStr := string(body)
+
 	logger.L.Infof("FastSaverAPI recognize response: status=%d, body=%s", resp.StatusCode, bodyStr)
 
 	if resp.StatusCode != http.StatusOK {
