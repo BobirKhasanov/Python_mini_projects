@@ -452,6 +452,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	os.MkdirAll(cacheDir, 0755)
 	
 	var audioFile string
+	var artist, title string // Declare metadata variables here
 	
 	// Check cache first
 	if videoID != "" {
@@ -472,13 +473,15 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		
 		logger.L.Infof("Downloading audio from: %s", songURL)
 		
-		// Use yt-dlp to download audio with faster settings
+		// Use yt-dlp to download audio AND get metadata in one call
+		// --print outputs metadata before download
 		cmd := exec.Command("yt-dlp",
 			"-x",                    // Extract audio
 			"--audio-format", "m4a", // Convert to M4A (faster than MP3)
 			"--audio-quality", "128K", // 128K quality (faster download/processing)
 			"--no-playlist",         // Skip playlists
 			"--no-warnings",         // Reduce output
+			"--print", "%(artist)s|%(title)s", // Get metadata during download
 			"-o", audioPath,         // Output path
 			songURL,
 		)
@@ -495,6 +498,44 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 				bot.SendMessage(chatID, "❌ Qo'shiqni yuklab bo'lmadi.", nil)
 			}
 			return ext.EndGroups
+		}
+		
+		// Parse metadata from output (yt-dlp prints metadata first, then download info)
+		outputStr := string(output)
+		lines := strings.Split(outputStr, "\n")
+		var artist, title string
+		
+		// Find metadata line (format: "artist|title")
+		for _, line := range lines {
+			line = strings.TrimSpace(line)
+			if strings.Contains(line, "|") && !strings.Contains(line, "Downloading") && !strings.Contains(line, "Extracting") && !strings.Contains(line, "[download]") {
+				parts := strings.Split(line, "|")
+				if len(parts) >= 2 {
+					artist = strings.TrimSpace(parts[0])
+					title = strings.TrimSpace(parts[1])
+					// If artist is "NA" or empty, try to extract from title
+					if artist == "NA" || artist == "" {
+						if strings.Contains(title, " - ") {
+							titleParts := strings.SplitN(title, " - ", 2)
+							if len(titleParts) == 2 {
+								artist = strings.TrimSpace(titleParts[0])
+								title = strings.TrimSpace(titleParts[1])
+							}
+						}
+					}
+					break
+				} else if len(parts) == 1 && title == "" {
+					title = strings.TrimSpace(parts[0])
+					// Try to extract artist from title
+					if strings.Contains(title, " - ") {
+						titleParts := strings.SplitN(title, " - ", 2)
+						if len(titleParts) == 2 {
+							artist = strings.TrimSpace(titleParts[0])
+							title = strings.TrimSpace(titleParts[1])
+						}
+					}
+				}
+			}
 		}
 
 		// Find the downloaded file (yt-dlp may add extension)
@@ -521,9 +562,11 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			return ext.EndGroups
 		}
 
-		// Cache the downloaded file
+		// Cache the downloaded file and metadata
 		if videoID != "" {
 			cachedFile := filepath.Join(cacheDir, fmt.Sprintf("%s.m4a", videoID))
+			metadataFile := filepath.Join(cacheDir, fmt.Sprintf("%s.meta", videoID))
+			
 			// Convert to m4a if needed and copy to cache
 			if strings.HasSuffix(audioFile, ".m4a") {
 				if err := copyFile(audioFile, cachedFile); err == nil {
@@ -546,46 +589,31 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 					logger.L.Warnf("Failed to convert and cache audio file: %v", err)
 				}
 			}
+			
+			// Cache metadata
+			if artist != "" || title != "" {
+				metadata := fmt.Sprintf("%s|%s", artist, title)
+				if err := os.WriteFile(metadataFile, []byte(metadata), 0644); err == nil {
+					logger.L.Infof("Cached metadata: %s", metadata)
+				} else {
+					logger.L.Warnf("Failed to cache metadata: %v", err)
+				}
+			}
 		}
 
-		logger.L.Infof("Audio downloaded successfully: %s", audioFile)
-	}
-
-	// Get artist and title from YouTube video metadata
-	var artist, title string
-	if videoID != "" {
-		// Use yt-dlp to get video metadata
-		cmd := exec.Command("yt-dlp",
-			"--print", "%(artist)s|%(title)s",
-			"--no-playlist",
-			"--no-warnings",
-			songURL,
-		)
-		output, err := cmd.CombinedOutput()
-		if err == nil {
-			parts := strings.Split(strings.TrimSpace(string(output)), "|")
-			if len(parts) >= 2 {
-				artist = strings.TrimSpace(parts[0])
-				title = strings.TrimSpace(parts[1])
-				// If artist is "NA" or empty, try to extract from title
-				if artist == "NA" || artist == "" {
-					if strings.Contains(title, " - ") {
-						titleParts := strings.SplitN(title, " - ", 2)
-						if len(titleParts) == 2 {
-							artist = strings.TrimSpace(titleParts[0])
-							title = strings.TrimSpace(titleParts[1])
-						}
-					}
-				}
-			} else if len(parts) == 1 {
-				title = strings.TrimSpace(parts[0])
-				// Try to extract artist from title
-				if strings.Contains(title, " - ") {
-					titleParts := strings.SplitN(title, " - ", 2)
-					if len(titleParts) == 2 {
-						artist = strings.TrimSpace(titleParts[0])
-						title = strings.TrimSpace(titleParts[1])
-					}
+		logger.L.Infof("Audio downloaded successfully: %s (Title: %s, Artist: %s)", audioFile, title, artist)
+	} else {
+		// Load metadata from cache if file is cached
+		if videoID != "" {
+			metadataFile := filepath.Join(cacheDir, fmt.Sprintf("%s.meta", videoID))
+			if metadataBytes, err := os.ReadFile(metadataFile); err == nil {
+				parts := strings.Split(strings.TrimSpace(string(metadataBytes)), "|")
+				if len(parts) >= 2 {
+					artist = strings.TrimSpace(parts[0])
+					title = strings.TrimSpace(parts[1])
+					logger.L.Infof("Loaded metadata from cache: %s - %s", artist, title)
+				} else if len(parts) == 1 {
+					title = strings.TrimSpace(parts[0])
 				}
 			}
 		}
