@@ -31,11 +31,11 @@ WORKDIR /app
 RUN apk add --no-cache \
         --repository="https://dl-cdn.alpinelinux.org/alpine/edge/main" \
         --repository="https://dl-cdn.alpinelinux.org/alpine/edge/community" \
-        "ffmpeg=8.0.1-r0" \
-        "libheif=1.20.2-r1" \
-        "python3=3.13.1-r0" \
-        "py3-pip" \
-        "py3-setuptools"
+        ffmpeg=8.0.1-r0 \
+        libheif=1.20.2-r1 \
+        python3 \
+        py3-pip \
+        py3-setuptools
 
 # Install yt-dlp
 RUN pip3 install --no-cache-dir yt-dlp
