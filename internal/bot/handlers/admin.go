@@ -22,16 +22,35 @@ func AdminPanelHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	text := `🔧 <b>Admin Panel</b>
+	// Get stats for header display
+	stats, err := database.Q().GetStats(
+		context.Background(),
+		pgtype.Timestamptz{
+			Time:  time.Now().Add(-365 * 24 * time.Hour),
+			Valid: true,
+		},
+	)
+	if err != nil {
+		// If stats fail, show panel without stats
+		stats = &database.GetStatsRow{
+			TotalPrivateChats: 0,
+			TotalGroupChats:   0,
+			TotalDownloads:    0,
+		}
+	}
 
-Welcome to the admin control panel.
+	totalUsers := stats.TotalPrivateChats + stats.TotalGroupChats
 
-<b>Available Features:</b>
-• 📢 Broadcast - Send messages to all users
-• 📊 Statistics - View detailed statistics  
-• 🔍 User Search - Search users by ID and view stats
+	text := fmt.Sprintf(`🔒 <b>Admin Panel</b>
 
-<i>Updated admin panel v2.0</i>`
+📊 <b>Statistika:</b>
+👥 Jami foydalanuvchilar: %d
+📥 Jami yuklab olishlar: %d
+
+Kerakli bo'limni tanlang:`,
+		totalUsers,
+		stats.TotalDownloads,
+	)
 
 	keyboard := getAdminMainKeyboard()
 
@@ -272,9 +291,9 @@ func AdminUsersHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		},
 	)
 	if err != nil {
-		text := fmt.Sprintf("❌ <b>Error</b>\n\nFailed to get user statistics: %v", err)
+		text := fmt.Sprintf("❌ <b>Xatolik</b>\n\nFoydalanuvchi statistikasini olishda xatolik: %v", err)
 		ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
-			Text:      "Failed to get user stats",
+			Text:      "Statistikani olishda xatolik",
 			ShowAlert: true,
 		})
 		ctx.EffectiveMessage.EditText(
@@ -286,14 +305,14 @@ func AdminUsersHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return nil
 	}
 
-	text := fmt.Sprintf(`👥 <b>User Statistics</b>
+	text := fmt.Sprintf(`👥 <b>Foydalanuvchilar</b>
 
-<b>Private Chats:</b> %d
-<b>Group Chats:</b> %d
-<b>Total Users:</b> %d
+<b>Shaxsiy Chatlar:</b> %d
+<b>Guruh Chatlari:</b> %d
+<b>Jami Foydalanuvchilar:</b> %d
 
-<b>Admin Users:</b> %d
-<b>Whitelist Users:</b> %d`,
+<b>Admin Foydalanuvchilar:</b> %d
+<b>Oq Ro'yxat Foydalanuvchilari:</b> %d`,
 		stats.TotalPrivateChats,
 		stats.TotalGroupChats,
 		stats.TotalPrivateChats+stats.TotalGroupChats,
@@ -312,6 +331,89 @@ func AdminUsersHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		},
 	)
 	return nil
+}
+
+// AdminAnalyticsHandler shows analytics (similar to stats but with different view)
+func AdminAnalyticsHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	ok := util.IsBotAdmin(ctx)
+	if !ok {
+		return ext.EndGroups
+	}
+
+	if ctx.CallbackQuery == nil {
+		return ext.EndGroups
+	}
+
+	stats, err := database.Q().GetStats(
+		context.Background(),
+		pgtype.Timestamptz{
+			Time:  time.Now().Add(-365 * 24 * time.Hour),
+			Valid: true,
+		},
+	)
+	if err != nil {
+		text := fmt.Sprintf("❌ <b>Xatolik</b>\n\nAnalitikani olishda xatolik: %v", err)
+		ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
+			Text:      "Analitikani olishda xatolik",
+			ShowAlert: true,
+		})
+		ctx.EffectiveMessage.EditText(
+			bot, text,
+			&gotgbot.EditMessageTextOpts{
+				ParseMode: gotgbot.ParseModeHTML,
+			},
+		)
+		return nil
+	}
+
+	sizeGB := float64(stats.TotalDownloadsSize) / (1024 * 1024 * 1024)
+	totalUsers := stats.TotalPrivateChats + stats.TotalGroupChats
+
+	text := fmt.Sprintf(`📈 <b>Analitika</b>
+
+<b>👥 Jami Foydalanuvchilar:</b> %d
+  • Shaxsiy: %d
+  • Guruhlar: %d
+
+<b>📥 Yuklab Olishlar:</b> %d
+<b>💾 Jami Hajm:</b> %.2f GB`,
+		totalUsers,
+		stats.TotalPrivateChats,
+		stats.TotalGroupChats,
+		stats.TotalDownloads,
+		sizeGB,
+	)
+
+	keyboard := getAdminBackKeyboard()
+
+	ctx.CallbackQuery.Answer(bot, nil)
+	ctx.EffectiveMessage.EditText(
+		bot, text,
+		&gotgbot.EditMessageTextOpts{
+			ReplyMarkup: keyboard,
+			ParseMode:   gotgbot.ParseModeHTML,
+		},
+	)
+	return nil
+}
+
+// AdminRefreshHandler refreshes the admin panel
+func AdminRefreshHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	ok := util.IsBotAdmin(ctx)
+	if !ok {
+		return ext.EndGroups
+	}
+
+	if ctx.CallbackQuery == nil {
+		return ext.EndGroups
+	}
+
+	ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
+		Text: "Yangilandi",
+	})
+
+	// Call AdminPanelHandler to refresh
+	return AdminPanelHandler(bot, ctx)
 }
 
 // AdminErrorsHandler shows recent errors
@@ -479,23 +581,35 @@ func getAdminMainKeyboard() gotgbot.InlineKeyboardMarkup {
 		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
 			{
 				{
-					Text:         "📢 Broadcast",
+					Text:         "📊 Statistika",
+					CallbackData: "admin:stats",
+				},
+				{
+					Text:         "📈 Analitika",
+					CallbackData: "admin:analytics",
+				},
+			},
+			{
+				{
+					Text:         "👥 Foydalanuvchilar",
+					CallbackData: "admin:users",
+				},
+			},
+			{
+				{
+					Text:         "📢 Reklama Yuborish",
 					CallbackData: "admin:broadcast",
 				},
 			},
 			{
 				{
-					Text:         "📊 Statistics",
-					CallbackData: "admin:stats",
-				},
-				{
-					Text:         "🔍 User Search",
-					CallbackData: "admin:usersearch",
+					Text:         "🔄 Yangilash",
+					CallbackData: "admin:refresh",
 				},
 			},
 			{
 				{
-					Text:         "❌ Close",
+					Text:         "🚪 Chiqish",
 					CallbackData: "close",
 				},
 			},
@@ -508,13 +622,13 @@ func getAdminBackKeyboard() gotgbot.InlineKeyboardMarkup {
 		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
 			{
 				{
-					Text:         "⬅️ Back to Admin Panel",
+					Text:         "⬅️ Admin Panelga Qaytish",
 					CallbackData: "admin:panel",
 				},
 			},
 			{
 				{
-					Text:         "❌ Close",
+					Text:         "🚪 Chiqish",
 					CallbackData: "close",
 				},
 			},

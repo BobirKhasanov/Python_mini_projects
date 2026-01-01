@@ -217,6 +217,24 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		botHandlers.AdminStatsPeriodHandler,
 	), -20) // Higher priority than whitelist
 	
+	// Analytics
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
+		callbackquery.Equal("admin:analytics"),
+		botHandlers.AdminAnalyticsHandler,
+	), -20) // Higher priority than whitelist
+	
+	// Users
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
+		callbackquery.Equal("admin:users"),
+		botHandlers.AdminUsersHandler,
+	), -20) // Higher priority than whitelist
+	
+	// Refresh
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
+		callbackquery.Equal("admin:refresh"),
+		botHandlers.AdminRefreshHandler,
+	), -20) // Higher priority than whitelist
+	
 	// User Search
 	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:usersearch"),
