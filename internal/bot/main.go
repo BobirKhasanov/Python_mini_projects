@@ -251,11 +251,9 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 	// Removed admin:broadcast:remove_media and admin:broadcast:clear_buttons handlers
 	// Broadcast now accepts any message directly
 	// Use very high priority (50) to ensure it runs before other message handlers
-	// Use message.Text || message.Photo || message.Video || message.Document to catch all message types
+	// Use message.All to catch ALL message types (text, media, etc.)
 	dispatcher.AddHandlerToGroup(handlers.NewMessage(
-		func(msg *gotgbot.Message) bool {
-			return message.Text(msg) || message.Photo(msg) || message.Video(msg) || message.Document(msg)
-		},
+		message.All,
 		botHandlers.HandleBroadcastInput,
 	), 50) // Very high priority to catch broadcast input before other handlers
 
