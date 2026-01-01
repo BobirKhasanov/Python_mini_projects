@@ -670,6 +670,15 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 			return ext.EndGroups
 		}
 
+		// Check for cancel command
+		if strings.HasPrefix(text, "/cancel") {
+			broadcastMutex.Lock()
+			delete(broadcastStates, adminID)
+			broadcastMutex.Unlock()
+			ctx.EffectiveMessage.Reply(bot, "❌ Broadcast cancelled. State cleared.", nil)
+			return ext.EndGroups
+		}
+
 		broadcastMutex.Lock()
 		if stateToUpdate, exists := broadcastStates[adminID]; exists {
 			stateToUpdate.Text = text
@@ -682,6 +691,15 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	// Handle media input
 	if mediaWaiting {
+		// Check for cancel command (if text message)
+		if ctx.EffectiveMessage.Text != "" && strings.HasPrefix(ctx.EffectiveMessage.Text, "/cancel") {
+			broadcastMutex.Lock()
+			delete(broadcastStates, adminID)
+			broadcastMutex.Unlock()
+			ctx.EffectiveMessage.Reply(bot, "❌ Broadcast cancelled. State cleared.", nil)
+			return ext.EndGroups
+		}
+
 		var mediaType string
 		var fileID string
 
@@ -706,7 +724,7 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 			ctx.EffectiveMessage.Reply(bot, fmt.Sprintf("✅ %s saved! Return to broadcast panel to continue.", mediaType), nil)
 		} else {
-			ctx.EffectiveMessage.Reply(bot, "Please send a photo, video, or document.", nil)
+			ctx.EffectiveMessage.Reply(bot, "Please send a photo, video, or document. Send /cancel to cancel.", nil)
 		}
 		return ext.EndGroups
 	}
@@ -714,6 +732,18 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	// Handle button input
 	if buttonWaiting {
 		text := ctx.EffectiveMessage.Text
+		
+		// Check for cancel command
+		if strings.HasPrefix(text, "/cancel") {
+			broadcastMutex.Lock()
+			if state, exists := broadcastStates[adminID]; exists {
+				state.WaitingForButton = false
+			}
+			broadcastMutex.Unlock()
+			ctx.EffectiveMessage.Reply(bot, "❌ Button input cancelled.", nil)
+			return ext.EndGroups
+		}
+
 		parts := splitButtonInput(text)
 		if len(parts) == 2 {
 			broadcastMutex.Lock()
@@ -734,7 +764,7 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 			ctx.EffectiveMessage.Reply(bot, "✅ Button added! Return to broadcast panel to continue.", nil)
 		} else {
-			ctx.EffectiveMessage.Reply(bot, "❌ Invalid format. Use: Button Text | URL", nil)
+			ctx.EffectiveMessage.Reply(bot, "❌ Invalid format. Use: Button Text | URL\nSend /cancel to cancel.", nil)
 		}
 		return ext.EndGroups
 	}
