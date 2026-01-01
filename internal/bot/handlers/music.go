@@ -125,37 +125,37 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	// Try ACRCloud first if configured, otherwise fallback to FastSaverAPI
 	var results []*music.SongResult
 	var recognizedSong *music.SongResult
-	var err error
 
 	// Check if ACRCloud is configured
 	hasACRCloud := config.Env.ACRCloudHost != "" && config.Env.ACRCloudAccessKey != "" && config.Env.ACRCloudSecret != ""
 	
+	var recognitionErr error
 	if hasACRCloud {
 		logger.L.Infof("Starting music recognition with ACRCloud for video: %s", publicFileURL)
-		results, recognizedSong, err = music.RecognizeAndSearchWithACRCloud(publicFileURL)
-		if err != nil {
-			logger.L.Warnf("ACRCloud recognition failed: %v, falling back to FastSaverAPI", err)
+		results, recognizedSong, recognitionErr = music.RecognizeAndSearchWithACRCloud(publicFileURL)
+		if recognitionErr != nil {
+			logger.L.Warnf("ACRCloud recognition failed: %v, falling back to FastSaverAPI", recognitionErr)
 		}
 	}
 
 	// Fallback to FastSaverAPI if ACRCloud not configured or failed
-	if !hasACRCloud || err != nil || len(results) == 0 {
+	if !hasACRCloud || recognitionErr != nil || len(results) == 0 {
 		hasFastSaverAPI := config.Env.FastSaverAPIToken != ""
 		if hasFastSaverAPI {
 			logger.L.Infof("Starting music recognition with FastSaverAPI for video: %s", publicFileURL)
-			results, recognizedSong, err = music.RecognizeAndSearchMusic(publicFileURL)
+			results, recognizedSong, recognitionErr = music.RecognizeAndSearchMusic(publicFileURL)
 		} else {
-			err = fmt.Errorf("no music recognition API configured (ACRCloud or FastSaverAPI)")
+			recognitionErr = fmt.Errorf("no music recognition API configured (ACRCloud or FastSaverAPI)")
 		}
 	}
 
-	if err != nil || len(results) == 0 {
-		logger.L.Warnf("Music recognition failed: %v", err)
+	if recognitionErr != nil || len(results) == 0 {
+		logger.L.Warnf("Music recognition failed: %v", recognitionErr)
 		errorMsg := "❌ **Qo'shiq topilmadi**\n\n"
-		if err != nil {
-			if strings.Contains(err.Error(), "timeout") {
+		if recognitionErr != nil {
+			if strings.Contains(recognitionErr.Error(), "timeout") {
 				errorMsg += "Qo'shiqni aniqlash vaqti tugadi.\n\nVideo juda katta yoki xizmat sekin ishlamoqda.\n\nIltimos, qayta urinib ko'ring."
-			} else if strings.Contains(err.Error(), "502") || strings.Contains(err.Error(), "temporarily unavailable") {
+			} else if strings.Contains(recognitionErr.Error(), "502") || strings.Contains(recognitionErr.Error(), "temporarily unavailable") {
 				errorMsg += "Musiqa aniqlash xizmati vaqtincha ishlamayapti.\n\nIltimos, bir necha daqiqa o'tgach qayta urinib ko'ring."
 			} else {
 				errorMsg += "Qo'shiq varianti topilmadi yoki xatolik yuz berdi.\n\nBoshqa video bilan urinib ko'ring."
