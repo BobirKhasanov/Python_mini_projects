@@ -278,8 +278,15 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	bodyBytes, _ := io.ReadAll(resp.Body)
 	bodyStr := string(bodyBytes)
 	
+	// Log full response for debugging (even on error)
+	logger.L.Infof("ACRCloud raw response: status=%d, body=%s", resp.StatusCode, bodyStr)
+	
 	if resp.StatusCode != http.StatusOK {
 		logger.L.Errorf("ACRCloud API error: status=%d, body=%s", resp.StatusCode, bodyStr)
+		// Check if it's an authentication error
+		if resp.StatusCode == 401 || resp.StatusCode == 403 {
+			return nil, fmt.Errorf("ACRCloud authentication failed: status=%d, body=%s. Please verify Access Key and Secret Key match the ACRCloud console exactly", resp.StatusCode, bodyStr)
+		}
 		return nil, fmt.Errorf("ACRCloud API error: %d, body: %s", resp.StatusCode, bodyStr)
 	}
 
@@ -293,6 +300,10 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 		acrResp.Status.Code, acrResp.Status.Msg, len(acrResp.Metadata.Music))
 
 	if acrResp.Status.Code != 0 || len(acrResp.Metadata.Music) == 0 {
+		// Code 3001 specifically means "Missing/Invalid Access Key"
+		if acrResp.Status.Code == 3001 {
+			return nil, fmt.Errorf("ACRCloud authentication failed (code 3001): %s. Please verify: 1) Access Key and Secret Key are correct, 2) Project is active in ACRCloud console, 3) Project region matches the host", acrResp.Status.Msg)
+		}
 		return nil, fmt.Errorf("no music found: %s", acrResp.Status.Msg)
 	}
 
