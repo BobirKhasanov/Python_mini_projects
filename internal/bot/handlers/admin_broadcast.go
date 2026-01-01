@@ -732,10 +732,16 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		// For media with caption, caption takes priority
 		if ctx.Message.Caption != "" {
 			state.Text = ctx.Message.Caption
+			logger.L.Infof("Broadcast: Saved caption: %q", ctx.Message.Caption)
 		} else if ctx.Message.Text != "" {
 			// For text-only messages, use ctx.Message.Text
 			state.Text = ctx.Message.Text
+			logger.L.Infof("Broadcast: Saved text: %q", ctx.Message.Text)
+		} else {
+			logger.L.Infof("Broadcast: No text found - Caption=%q, Text=%q", ctx.Message.Caption, ctx.Message.Text)
 		}
+	} else {
+		logger.L.Warn("Broadcast: ctx.Message is nil!")
 	}
 
 	// Store buttons if present
