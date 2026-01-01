@@ -699,10 +699,15 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Store text/caption (caption takes priority if media is present)
+	// Try multiple ways to get text to ensure we capture it
 	if ctx.EffectiveMessage.Caption != "" {
 		state.Text = ctx.EffectiveMessage.Caption
 	} else if ctx.EffectiveMessage.Text != "" {
 		state.Text = ctx.EffectiveMessage.Text
+	} else if ctx.Message.Text != "" {
+		state.Text = ctx.Message.Text
+	} else if ctx.Message.Caption != "" {
+		state.Text = ctx.Message.Caption
 	}
 
 	// Store buttons if present
