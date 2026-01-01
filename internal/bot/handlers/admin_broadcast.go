@@ -119,22 +119,8 @@ Send /cancel to cancel.`
 		},
 	)
 
-	// Set a flag to wait for text input
-	adminID := ctx.EffectiveUser.Id
-	broadcastMutex.Lock()
-	state, exists := broadcastStates[adminID]
-	if !exists {
-		// Initialize state if it doesn't exist
-		broadcastStates[adminID] = &BroadcastState{
-			Text:             "WAITING_FOR_INPUT",
-			MediaType:        "",
-			Buttons:          []BroadcastButton{},
-			WaitingForButton: false,
-		}
-	} else {
-		state.Text = "WAITING_FOR_INPUT"
-	}
-	broadcastMutex.Unlock()
+	// This handler is no longer needed - HandleBroadcastInput handles all messages
+	// Keep for backwards compatibility but do nothing
 
 	return nil
 }
@@ -167,12 +153,8 @@ Send /cancel to cancel.`
 		},
 	)
 
-	adminID := ctx.EffectiveUser.Id
-	broadcastMutex.Lock()
-	if state, exists := broadcastStates[adminID]; exists {
-		state.MediaType = "WAITING_FOR_INPUT"
-	}
-	broadcastMutex.Unlock()
+	// This handler is no longer needed - HandleBroadcastInput handles all messages
+	// Keep for backwards compatibility but do nothing
 
 	return nil
 }
