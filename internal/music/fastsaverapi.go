@@ -68,9 +68,14 @@ func RecognizeAndSearchMusic(fileURL string) ([]*SongResult, *SongResult, error)
 
 	logger.L.Infof("Calling FastSaverAPI recognize-music: fileURL=%s, apiURL=%s", fileURL, apiURL)
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	// FastSaverAPI may take longer to process video recognition, use longer timeout
+	client := &http.Client{Timeout: 120 * time.Second} // 2 minutes timeout
 	resp, err := client.Get(apiURL)
 	if err != nil {
+		if err, ok := err.(interface{ Timeout() bool }); ok && err.Timeout() {
+			logger.L.Warnf("FastSaverAPI recognition timeout after 120s - API may be slow or file too large")
+			return nil, nil, fmt.Errorf("recognition timeout: API took too long to respond")
+		}
 		return nil, nil, fmt.Errorf("failed to recognize music: %w", err)
 	}
 	defer resp.Body.Close()
