@@ -204,7 +204,7 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		results = results[:5]
 	}
 
-	// Format results like in the screenshot: "Artist — Title"
+	// Format results like in the screenshot: "Artist — Title Duration"
 	var resultLines []string
 	for i, result := range results {
 		line := ""
@@ -214,7 +214,8 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			line = escapeMarkdown(result.Title)
 		}
 		if result.Duration != "" {
-			line += fmt.Sprintf(" (%s)", result.Duration)
+			// Format duration as space-separated (e.g., "2:07" not "(2:07)")
+			line += fmt.Sprintf(" %s", result.Duration)
 		}
 		resultLines = append(resultLines, fmt.Sprintf("%d. %s", i+1, line))
 	}

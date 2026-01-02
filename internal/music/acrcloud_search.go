@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -90,6 +91,28 @@ func RecognizeAndSearchWithACRCloud(fileURL string) ([]*SongResult, *SongResult,
 		Source:   "acrcloud",
 	}
 
+	// Filter out hour loops before limiting
+	filteredResults := make([]*SongResult, 0, len(results))
+	for _, result := range results {
+		titleLower := strings.ToLower(result.Title)
+		artistLower := strings.ToLower(result.Artist)
+		combinedLower := strings.ToLower(result.Artist + " " + result.Title)
+		
+		// Skip hour loops in title or artist
+		if strings.Contains(titleLower, "hour loop") || 
+		   strings.Contains(artistLower, "hour loop") ||
+		   strings.Contains(combinedLower, "1 hour loop") ||
+		   strings.Contains(combinedLower, "2 hour loop") ||
+		   strings.Contains(combinedLower, "3 hour loop") ||
+		   strings.Contains(combinedLower, "1h loop") ||
+		   strings.Contains(combinedLower, "2h loop") ||
+		   strings.Contains(combinedLower, "3h loop") {
+			continue
+		}
+		filteredResults = append(filteredResults, result)
+	}
+	results = filteredResults
+
 	// Limit results to 5
 	if len(results) > 5 {
 		results = results[:5]
@@ -128,8 +151,22 @@ func searchYouTubeWithYtDlp(query string) ([]*SongResult, error) {
 		videoID := parts[0]
 		title := parts[1]
 		duration := ""
-		if len(parts) >= 3 && parts[2] != "NA" {
-			duration = parts[2]
+		if len(parts) >= 3 && parts[2] != "NA" && parts[2] != "" {
+			// yt-dlp returns duration in seconds, convert to MM:SS or HH:MM:SS format
+			if seconds, err := strconv.Atoi(parts[2]); err == nil {
+				duration = FormatDuration(seconds)
+			} else {
+				duration = parts[2] // Fallback to original if parsing fails
+			}
+		}
+
+		// Skip hour loops (e.g., "1 Hour Loop", "2 Hour Loop", etc.)
+		titleLower := strings.ToLower(title)
+		if strings.Contains(titleLower, "hour loop") || 
+		   strings.Contains(titleLower, "1h loop") || 
+		   strings.Contains(titleLower, "2h loop") ||
+		   strings.Contains(titleLower, "3h loop") {
+			continue
 		}
 
 		// Parse title to extract artist and song name
