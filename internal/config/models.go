@@ -53,6 +53,10 @@ type EnvConfig struct {
 	ACRCloudSecret    string
 	AuddToken         string
 	FastSaverAPIToken string
+
+	// Upstash Redis
+	UpstashRedisURL   string
+	UpstashRedisToken string
 }
 
 type ExtractorConfig struct {

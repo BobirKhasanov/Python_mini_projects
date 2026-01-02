@@ -61,6 +61,10 @@ func loadFromEnv() {
 	parseEnvString("ACRCLOUD_SECRET", &Env.ACRCloudSecret, false)
 	parseEnvString("AUDD_TOKEN", &Env.AuddToken, false)
 	parseEnvString("FASTSAVERAPI_TOKEN", &Env.FastSaverAPIToken, false)
+	
+	// Upstash Redis
+	parseEnvString("UPSTASH_REDIS_REST_URL", &Env.UpstashRedisURL, false)
+	parseEnvString("UPSTASH_REDIS_REST_TOKEN", &Env.UpstashRedisToken, false)
 }
 
 func GetDefaultConfig() *EnvConfig {

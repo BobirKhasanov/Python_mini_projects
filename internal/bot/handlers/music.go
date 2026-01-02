@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"crypto/md5"
 	"encoding/base64"
 	"fmt"
@@ -10,25 +11,57 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
+	"github.com/govdbot/govd/internal/cache"
 	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/music"
 )
 
-// Simple in-memory cache for URL mapping (use Redis in production)
+// Fallback in-memory cache for URL mapping (used when Redis is not available)
 var urlCache = make(map[string]string)
 var urlCacheMutex sync.RWMutex
 
+const urlCacheTTL = 24 * time.Hour // Cache URLs for 24 hours
+
 func storeURLCache(key, url string) {
+	ctx := context.Background()
+	
+	// Try Redis first
+	if cache.IsRedisAvailable() {
+		if err := cache.Set(ctx, key, url, urlCacheTTL); err != nil {
+			logger.L.Warnf("Failed to store URL in Redis, using in-memory cache: %v", err)
+			// Fallback to in-memory cache
+			urlCacheMutex.Lock()
+			defer urlCacheMutex.Unlock()
+			urlCache[key] = url
+		}
+		return
+	}
+	
+	// Fallback to in-memory cache
 	urlCacheMutex.Lock()
 	defer urlCacheMutex.Unlock()
 	urlCache[key] = url
 }
 
 func getURLCache(key string) (string, bool) {
+	ctx := context.Background()
+	
+	// Try Redis first
+	if cache.IsRedisAvailable() {
+		url, err := cache.Get(ctx, key)
+		if err == nil {
+			return url, true
+		}
+		// If Redis lookup failed, try in-memory cache as fallback
+		logger.L.Debugf("Redis lookup failed for key %s, trying in-memory cache: %v", key, err)
+	}
+	
+	// Fallback to in-memory cache
 	urlCacheMutex.RLock()
 	defer urlCacheMutex.RUnlock()
 	url, ok := urlCache[key]

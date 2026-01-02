@@ -6,6 +6,7 @@ import (
 	_ "net/http/pprof" // profiler
 
 	"github.com/govdbot/govd/internal/bot"
+	"github.com/govdbot/govd/internal/cache"
 	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/database"
 	"github.com/govdbot/govd/internal/localization"
@@ -58,6 +59,7 @@ func main() {
 
 	localization.Init()
 	database.Init()
+	cache.InitRedis()
 	download.EnsureDownloadDir()
 	util.CleanupDownloadsJob()
 
