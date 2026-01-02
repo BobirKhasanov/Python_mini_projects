@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/govdbot/govd/internal/database"
@@ -46,7 +45,6 @@ type YtDlpInfo struct {
 
 // GetVideoFromYtDlp uses yt-dlp to get YouTube video information and formats
 func GetVideoFromYtDlp(ctx *models.ExtractorContext) (*models.Media, error) {
-	videoID := ctx.ContentID
 	videoURL := ctx.ContentURL
 
 	logger.L.Infof("[youtube] Using yt-dlp to get video info for: %s", videoURL)
@@ -77,8 +75,6 @@ func GetVideoFromYtDlp(ctx *models.ExtractorContext) (*models.Media, error) {
 	if strings.Contains(strings.ToLower(info.Title), "inappropriate") {
 		return nil, util.ErrAgeRestricted
 	}
-
-	duration := int32(info.Duration)
 
 	// Parse formats and create MediaFormat objects
 	formats := parseYtDlpFormats(&info, videoURL)
