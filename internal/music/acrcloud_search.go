@@ -152,11 +152,19 @@ func searchYouTubeWithYtDlp(query string) ([]*SongResult, error) {
 		title := parts[1]
 		duration := ""
 		if len(parts) >= 3 && parts[2] != "NA" && parts[2] != "" {
-			// yt-dlp returns duration in seconds, convert to MM:SS or HH:MM:SS format
-			if seconds, err := strconv.Atoi(parts[2]); err == nil {
+			// yt-dlp returns duration in seconds (may be float like "237.0" or int like "237")
+			// Parse as float first, then convert to int seconds
+			if secondsFloat, err := strconv.ParseFloat(parts[2], 64); err == nil {
+				seconds := int(secondsFloat)
 				duration = FormatDuration(seconds)
 			} else {
-				duration = parts[2] // Fallback to original if parsing fails
+				// If parsing fails, try as integer
+				if seconds, err := strconv.Atoi(parts[2]); err == nil {
+					duration = FormatDuration(seconds)
+				} else {
+					// If already in MM:SS format, use as-is
+					duration = parts[2]
+				}
 			}
 		}
 
