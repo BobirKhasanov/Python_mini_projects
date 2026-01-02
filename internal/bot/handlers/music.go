@@ -204,14 +204,14 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		results = results[:5]
 	}
 
-	// Format results like in the screenshot: "Artist — Title Duration"
+	// Format results like in the screenshot: "Artist — Title Duration" (no markdown escaping)
 	var resultLines []string
 	for i, result := range results {
 		line := ""
 		if result.Artist != "" {
-			line = fmt.Sprintf("%s — %s", escapeMarkdown(result.Artist), escapeMarkdown(result.Title))
+			line = fmt.Sprintf("%s - %s", result.Artist, result.Title)
 		} else {
-			line = escapeMarkdown(result.Title)
+			line = result.Title
 		}
 		if result.Duration != "" {
 			// Format duration as space-separated (e.g., "2:07" not "(2:07)")
@@ -221,13 +221,14 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Build result text with recognized song as header (like in screenshot)
+	// Use bold for header only, no escaping for list items
 	resultText := ""
 	if recognizedSong != nil && recognizedSong.Artist != "" && recognizedSong.Title != "" {
-		resultText = fmt.Sprintf("🎵 **%s — %s**\n\n", escapeMarkdown(recognizedSong.Artist), escapeMarkdown(recognizedSong.Title))
+		resultText = fmt.Sprintf("♫**%s — %s**\n\n", recognizedSong.Artist, recognizedSong.Title)
 	} else if recognizedSong != nil && recognizedSong.Title != "" {
-		resultText = fmt.Sprintf("🎵 **%s**\n\n", escapeMarkdown(recognizedSong.Title))
+		resultText = fmt.Sprintf("♫**%s**\n\n", recognizedSong.Title)
 	} else {
-		resultText = "🎵 **Topilgan qo'shiqlar:**\n\n"
+		resultText = "♫**Topilgan qo'shiqlar:**\n\n"
 	}
 	resultText += strings.Join(resultLines, "\n")
 
