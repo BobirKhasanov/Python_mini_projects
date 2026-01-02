@@ -650,94 +650,52 @@ func AdminBroadcastClearButtonsHandler(bot *gotgbot.Bot, ctx *ext.Context) error
 
 // HandleBroadcastInput processes any message (text/media/buttons) for broadcast
 func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
-	// First check if user is admin - if not, let other handlers process
-	ok := util.IsBotAdmin(ctx)
-	if !ok {
-		return ext.EndGroups
-	}
-
-	if ctx.Message == nil {
+	if !util.IsBotAdmin(ctx) || ctx.Message == nil {
 		return ext.EndGroups
 	}
 
 	adminID := ctx.EffectiveUser.Id
-	
-	// Check if broadcast state exists - if not, let other handlers process
-	broadcastMutex.RLock()
+
+	broadcastMutex.Lock()
+	defer broadcastMutex.Unlock()
+
 	state, exists := broadcastStates[adminID]
-	broadcastMutex.RUnlock()
-
-	// DEBUG: Log to see if handler is being called
-	logger.L.Infof("HandleBroadcastInput called for admin %d, state exists: %v, message text: %q", 
-		adminID, exists, func() string {
-			if ctx.EffectiveMessage != nil && ctx.EffectiveMessage.Text != "" {
-				return ctx.EffectiveMessage.Text
-			}
-			if ctx.Message != nil && ctx.Message.Text != "" {
-				return ctx.Message.Text
-			}
-			return "(empty)"
-		}())
-
 	if !exists {
-		// No broadcast state - let other handlers process this message
 		return ext.EndGroups
 	}
 
 	// Skip commands - they should be handled by command handlers
-	// Only skip if it's actually a command (starts with /)
 	if ctx.Message.Text != "" && strings.HasPrefix(ctx.Message.Text, "/") {
 		return ext.EndGroups
 	}
 
-	// We have a broadcast state - process this message
-	broadcastMutex.Lock()
-	// Re-check state exists (might have been cleared)
-	state, exists = broadcastStates[adminID]
-	if !exists {
-		broadcastMutex.Unlock()
-		return ext.EndGroups
-	}
+	// Clear previous draft
+	state.DraftText = ""
+	state.DraftMediaType = ""
+	state.DraftMediaFileID = ""
+	state.DraftButtons = nil
 
-	// Update DRAFT fields only (never modify Final fields here)
-	
-	// Store draft media first (if present)
-	hasMedia := false
-	if ctx.EffectiveMessage != nil {
-		if ctx.EffectiveMessage.Photo != nil && len(ctx.EffectiveMessage.Photo) > 0 {
-			state.DraftMediaType = "photo"
-			state.DraftMediaFileID = ctx.EffectiveMessage.Photo[len(ctx.EffectiveMessage.Photo)-1].FileId
-			hasMedia = true
-		} else if ctx.EffectiveMessage.Video != nil {
-			state.DraftMediaType = "video"
-			state.DraftMediaFileID = ctx.EffectiveMessage.Video.FileId
-			hasMedia = true
-		} else if ctx.EffectiveMessage.Document != nil {
-			state.DraftMediaType = "document"
-			state.DraftMediaFileID = ctx.EffectiveMessage.Document.FileId
-			hasMedia = true
-		}
-	}
-	
-	if !hasMedia {
-		// Clear draft media if sending text-only message
-		state.DraftMediaType = ""
-		state.DraftMediaFileID = ""
-	}
-
-	// Store draft text/caption (caption takes priority if media is present)
-	if ctx.Message != nil {
-		if ctx.Message.Caption != "" {
-			state.DraftText = ctx.Message.Caption
-		} else if ctx.Message.Text != "" {
-			state.DraftText = ctx.Message.Text
-		}
+	// Store draft media and caption
+	if ctx.Message.Photo != nil && len(ctx.Message.Photo) > 0 {
+		state.DraftMediaType = "photo"
+		state.DraftMediaFileID = ctx.Message.Photo[len(ctx.Message.Photo)-1].FileId
+		state.DraftText = ctx.Message.Caption
+	} else if ctx.Message.Video != nil {
+		state.DraftMediaType = "video"
+		state.DraftMediaFileID = ctx.Message.Video.FileId
+		state.DraftText = ctx.Message.Caption
+	} else if ctx.Message.Document != nil {
+		state.DraftMediaType = "document"
+		state.DraftMediaFileID = ctx.Message.Document.FileId
+		state.DraftText = ctx.Message.Caption
+	} else if ctx.Message.Text != "" {
+		state.DraftText = ctx.Message.Text
 	}
 
 	// Store draft buttons if present
-	if ctx.EffectiveMessage.ReplyMarkup != nil && ctx.EffectiveMessage.ReplyMarkup.InlineKeyboard != nil {
+	if ctx.Message.ReplyMarkup != nil && ctx.Message.ReplyMarkup.InlineKeyboard != nil {
 		state.DraftButtons = []BroadcastButton{}
-		for _, row := range ctx.EffectiveMessage.ReplyMarkup.InlineKeyboard {
+		for _, row := range ctx.Message.ReplyMarkup.InlineKeyboard {
 			for _, btn := range row {
 				if btn.Url != "" {
 					state.DraftButtons = append(state.DraftButtons, BroadcastButton{
@@ -749,10 +707,7 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 	}
 
-	broadcastMutex.Unlock()
-
-	// Send confirmation that draft was saved
-	ctx.EffectiveMessage.Reply(bot, "✅ Xabar saqlandi. 'Ko'rib Chiqish' tugmasini bosing.", nil)
+	ctx.EffectiveMessage.Reply(bot, "📝 Draft saqlandi. Ko'rib chiqish tugmasini bosing.", nil)
 	return ext.EndGroups
 }
 
