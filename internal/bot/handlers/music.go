@@ -499,13 +499,16 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Infof("Downloading audio from: %s", songURL)
 		
 		// Use yt-dlp to download audio with faster settings
+		// Use bestaudio format and let yt-dlp choose the best format
+		// Fallback to m4a if available, otherwise use the best format
 		cmd := exec.Command("yt-dlp",
-			"-x",                    // Extract audio
-			"--audio-format", "m4a", // Convert to M4A (faster than MP3)
-			"--audio-quality", "128K", // 128K quality (faster download/processing)
-			"--no-playlist",         // Skip playlists
-			"--no-warnings",         // Reduce output
-			"-o", audioPath,         // Output path
+			"-f", "bestaudio/best",   // Prefer best audio, fallback to best
+			"-x",                     // Extract audio (convert if needed)
+			"--audio-format", "m4a",  // Convert to M4A if possible
+			"--audio-quality", "128K", // 128K quality
+			"--no-playlist",          // Skip playlists
+			"--embed-metadata",       // Embed metadata
+			"-o", audioPath,          // Output path
 			songURL,
 		)
 		
@@ -524,13 +527,19 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 
 		// Find the downloaded file (yt-dlp may add extension)
+		// Check for common audio formats, including webm as fallback
 		files, _ := os.ReadDir(tempDir)
 		for _, file := range files {
-			if !file.IsDir() && (strings.HasSuffix(file.Name(), ".m4a") || 
-				strings.HasSuffix(file.Name(), ".mp3") || 
-				strings.HasSuffix(file.Name(), ".ogg")) {
-				audioFile = filepath.Join(tempDir, file.Name())
-				break
+			if !file.IsDir() {
+				name := strings.ToLower(file.Name())
+				if strings.HasSuffix(name, ".m4a") || 
+				   strings.HasSuffix(name, ".mp3") || 
+				   strings.HasSuffix(name, ".ogg") ||
+				   strings.HasSuffix(name, ".webm") ||
+				   strings.HasSuffix(name, ".opus") {
+					audioFile = filepath.Join(tempDir, file.Name())
+					break
+				}
 			}
 		}
 
