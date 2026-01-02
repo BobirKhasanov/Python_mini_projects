@@ -221,14 +221,14 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Build result text with recognized song as header (like in screenshot)
-	// Use bold for header only, no escaping for list items
+	// Use HTML bold for header, plain text for list items
 	resultText := ""
 	if recognizedSong != nil && recognizedSong.Artist != "" && recognizedSong.Title != "" {
-		resultText = fmt.Sprintf("♫**%s — %s**\n\n", recognizedSong.Artist, recognizedSong.Title)
+		resultText = fmt.Sprintf("♫<b>%s — %s</b>\n\n", recognizedSong.Artist, recognizedSong.Title)
 	} else if recognizedSong != nil && recognizedSong.Title != "" {
-		resultText = fmt.Sprintf("♫**%s**\n\n", recognizedSong.Title)
+		resultText = fmt.Sprintf("♫<b>%s</b>\n\n", recognizedSong.Title)
 	} else {
-		resultText = "♫**Topilgan qo'shiqlar:**\n\n"
+		resultText = "♫<b>Topilgan qo'shiqlar:</b>\n\n"
 	}
 	resultText += strings.Join(resultLines, "\n")
 
@@ -257,14 +257,15 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	keyboard := [][]gotgbot.InlineKeyboardButton{keyboardButtons}
 
 	// Update status message with song variants
+	// Use ParseModeHTML for cleaner formatting (no escaping needed for list items)
 	_, _, err = statusMsg.EditText(bot, resultText, &gotgbot.EditMessageTextOpts{
-		ParseMode:   gotgbot.ParseModeMarkdown,
+		ParseMode:   gotgbot.ParseModeHTML,
 		ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
 	})
 	if err != nil {
 		logger.L.Errorf("Failed to edit message with song variants: %v", err)
 		bot.SendMessage(chatID, resultText, &gotgbot.SendMessageOpts{
-			ParseMode:   gotgbot.ParseModeMarkdown,
+			ParseMode:   gotgbot.ParseModeHTML,
 			ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
 		})
 	}
