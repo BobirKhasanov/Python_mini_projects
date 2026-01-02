@@ -199,6 +199,17 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
+	// Filter out songs with duration >= 1 hour (long hour songs)
+	filteredResults := make([]*music.SongResult, 0, len(results))
+	for _, result := range results {
+		// Parse duration to check if it's >= 1 hour
+		if isLongHourSong(result.Duration) {
+			continue
+		}
+		filteredResults = append(filteredResults, result)
+	}
+	results = filteredResults
+
 	// Limit to 5 results
 	if len(results) > 5 {
 		results = results[:5]
@@ -232,33 +243,25 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	// Create keyboard with numbered buttons (1–5) in ONE horizontal row
 	// Telegram callback_data has 64 byte limit, so we use MD5 hash for URLs
-	// Only show download buttons for YouTube Shorts
+	// Show download buttons for ALL songs
 	var keyboardButtons []gotgbot.InlineKeyboardButton
-
 	for i, result := range results {
-		// Only enable download for YouTube Shorts
-		if !isYouTubeShort(result.URL, result.Duration) {
-			continue
-		}
-
 		// MD5 hash keeps callback_data under 64 bytes
 		hash := fmt.Sprintf("%x", md5.Sum([]byte(result.URL)))
 		callbackData := fmt.Sprintf("music:download:%s", hash)
 
 		// Store URL mapping
 		storeURLCache(hash, result.URL)
-
-		logger.L.Debugf(
-			"Stored URL in cache: hash=%s, url=%s, callbackData length=%d",
-			hash, result.URL, len(callbackData),
-		)
-
+		
+		logger.L.Debugf("Stored URL in cache: hash=%s, url=%s, callbackData length=%d", 
+			hash, result.URL, len(callbackData))
+		
 		keyboardButtons = append(keyboardButtons, gotgbot.InlineKeyboardButton{
 			Text:         fmt.Sprintf("%d", i+1),
 			CallbackData: callbackData,
 		})
 	}
-
+	
 	// ONE ROW = ONE LINE
 	var keyboard [][]gotgbot.InlineKeyboardButton
 	if len(keyboardButtons) > 0 {
