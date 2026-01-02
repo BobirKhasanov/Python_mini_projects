@@ -35,22 +35,41 @@ var Extractor = &models.Extractor{
 }
 
 func GetVideoFromInv(ctx *models.ExtractorContext) (*models.Media, error) {
-	if ctx.Config == nil {
-		return nil, fmt.Errorf("youtube not configured")
-	}
-	var err error
-	for i := range ctx.Config.Instance {
-		instance, err := GetInvInstance(ctx, i)
-		if err != nil {
-			continue
+	// Try Invidious instances first if configured
+	if ctx.Config != nil && len(ctx.Config.Instance) > 0 {
+		var err error
+		for i := range ctx.Config.Instance {
+			instance, err := GetInvInstance(ctx, i)
+			if err != nil {
+				continue
+			}
+			media, err := GetFromInstance(ctx, instance)
+			if err == nil {
+				return media, nil
+			}
+			ctx.Debugf("invidious instance %s failed: %v", instance, err)
 		}
+	}
+	
+	// Fallback to public Invidious instances if no instances configured or all failed
+	// Using public instances that are commonly available
+	publicInstances := []string{
+		"https://invidious.flokinet.to",
+		"https://invidious.osi.kr",
+		"https://invidious.io.lol",
+	}
+	
+	ctx.Infof("No Invidious instances configured or all failed, trying public instances")
+	for _, instance := range publicInstances {
 		media, err := GetFromInstance(ctx, instance)
 		if err == nil {
+			ctx.Infof("Successfully used public Invidious instance: %s", instance)
 			return media, nil
 		}
-		ctx.Debugf("invidious instance %s failed: %v", instance, err)
+		ctx.Debugf("public instance %s failed: %v", instance, err)
 	}
-	return nil, err
+	
+	return nil, fmt.Errorf("all Invidious instances failed")
 }
 
 func GetFromInstance(ctx *models.ExtractorContext, instance string) (*models.Media, error) {
