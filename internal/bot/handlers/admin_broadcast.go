@@ -226,8 +226,8 @@ func AdminBroadcastPreviewHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return AdminBroadcastHandler(bot, ctx)
 	}
 
-	// Check if draft has content
-	if state.DraftText == "" && state.DraftMediaType == "" && len(state.DraftButtons) == 0 {
+	// Check if draft has content (text or media)
+	if state.DraftText == "" && state.DraftMediaFileID == "" {
 		broadcastMutex.Unlock()
 		ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
 			Text:      "Xabar yo'q",
@@ -240,8 +240,7 @@ func AdminBroadcastPreviewHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	state.Text = state.DraftText
 	state.MediaType = state.DraftMediaType
 	state.MediaFileID = state.DraftMediaFileID
-	state.Buttons = make([]BroadcastButton, len(state.DraftButtons))
-	copy(state.Buttons, state.DraftButtons)
+	state.Buttons = state.DraftButtons
 	broadcastMutex.Unlock()
 
 	// Build preview message using Final fields
