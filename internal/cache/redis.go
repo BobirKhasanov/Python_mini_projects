@@ -63,14 +63,8 @@ func redisRequest(ctx context.Context, command string, args ...interface{}) (int
 		return nil, fmt.Errorf("failed to marshal request: %w", err)
 	}
 
-	// Upstash REST API endpoint format: {base_url}/command
-	endpoint := redisURL
-	if !strings.HasSuffix(endpoint, "/") {
-		endpoint += "/"
-	}
-	endpoint += "command"
-
-	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewBuffer(jsonData))
+	// Upstash REST API: POST directly to base URL with command array as body
+	req, err := http.NewRequestWithContext(ctx, "POST", redisURL, bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
