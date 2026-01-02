@@ -124,12 +124,41 @@ func (r *Recognizer) RecognizeMusic(videoPath string) (*RecognizedSong, error) {
 // extractAudio extracts audio from video file using ffmpeg for ACRCloud recognition
 // ACRCloud requirements: WAV format (PCM, 16-bit), mono channel, 44.1kHz sample rate, 10-15 seconds duration
 // WAV format is more reliable than MP3 for ACRCloud recognition
+// Extracts from middle of video (better chance of getting actual song, not intro/outro)
 func (r *Recognizer) extractAudio(videoPath string) (string, error) {
 	audioPath := videoPath + ".wav"
 	
+	// Try to get video duration first to extract from middle
+	// Use ffprobe to get duration, then extract from middle point
+	probeCmd := exec.Command("ffprobe",
+		"-v", "error",
+		"-show_entries", "format=duration",
+		"-of", "default=noprint_wrappers=1:nokey=1",
+		videoPath,
+	)
+	
+	var probeOutput bytes.Buffer
+	probeCmd.Stdout = &probeOutput
+	probeCmd.Stderr = &probeOutput
+	
+	var startTime float64 = 0
+	if err := probeCmd.Run(); err == nil {
+		// Parse duration
+		if durationStr := strings.TrimSpace(probeOutput.String()); durationStr != "" {
+			if duration, err := strconv.ParseFloat(durationStr, 64); err == nil && duration > 15 {
+				// Extract from middle of video (better chance of actual song, not intro/outro)
+				startTime = (duration - 12) / 2
+				if startTime < 0 {
+					startTime = 0
+				}
+				logger.L.Debugf("Video duration: %.2fs, extracting from %.2fs", duration, startTime)
+			}
+		}
+	}
+	
 	// Extract 12 seconds of mono WAV audio for ACRCloud (optimal format for recognition)
 	// ACRCloud recommended format: PCM WAV, 16-bit, mono, 44.1kHz
-	cmd := exec.Command("ffmpeg",
+	args := []string{
 		"-i", videoPath,
 		"-vn",                    // No video
 		"-acodec", "pcm_s16le",   // PCM 16-bit little-endian (WAV format)
@@ -137,8 +166,15 @@ func (r *Recognizer) extractAudio(videoPath string) (string, error) {
 		"-ac", "1",               // Mono channel (ACRCloud requirement)
 		"-t", "12",               // Duration: 12 seconds (10-15 seconds optimal)
 		"-y",                     // Overwrite output file
-		audioPath,
-	)
+	}
+	
+	// Add start time offset if we calculated one
+	if startTime > 0 {
+		args = append([]string{"-ss", fmt.Sprintf("%.2f", startTime)}, args...)
+	}
+	
+	args = append(args, audioPath)
+	cmd := exec.Command("ffmpeg", args...)
 
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -235,7 +271,7 @@ func (r *Recognizer) recognizeWithACRCloud(audioPath string) (*RecognizedSong, e
 	
 	logger.L.Infof("ACRCloud credentials preview: host=%s, accessKey=%s (len=%d), secret=%s (len=%d)", 
 		r.acrCloudHost, accessKeyPreview, len(accessKey), secretPreview, len(secretKey))
-
+	
 	// CRITICAL: Read audio file FIRST to get actual file size for sample_bytes
 	audioData, err := os.ReadFile(audioPath)
 	if err != nil {
