@@ -45,7 +45,7 @@ func Start() {
 		GetUpdatesOpts: &gotgbot.GetUpdatesOpts{
 			Timeout: 9,
 			RequestOpts: &gotgbot.RequestOpts{
-				Timeout: time.Second * 30, // Increased from 10s to 30s for better resilience
+				Timeout: 0, // No timeout for long polling (recommended)
 			},
 			AllowedUpdates: allowedUpdates,
 		},
