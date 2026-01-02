@@ -68,7 +68,16 @@ func RecognizeAndSearchWithACRCloud(fileURL string) ([]*SongResult, *SongResult,
 	logger.L.Infof("ACRCloud recognized: %s - %s", recognizedSong.Artist, recognizedSong.Title)
 
 	// Search YouTube for variants using the recognized song
-	searchQuery := fmt.Sprintf("%s %s", recognizedSong.Artist, recognizedSong.Title)
+	// Use format "Artist - Title" which is more specific for YouTube search
+	// This helps match the actual song format on YouTube
+	var searchQuery string
+	if recognizedSong.Artist != "" && recognizedSong.Title != "" {
+		searchQuery = fmt.Sprintf("%s - %s", recognizedSong.Artist, recognizedSong.Title)
+	} else if recognizedSong.Title != "" {
+		searchQuery = recognizedSong.Title
+	} else {
+		searchQuery = recognizedSong.Artist
+	}
 	logger.L.Infof("Searching YouTube for: %s", searchQuery)
 
 	// Use yt-dlp to search YouTube (more reliable than HTML parsing)
@@ -91,8 +100,11 @@ func RecognizeAndSearchWithACRCloud(fileURL string) ([]*SongResult, *SongResult,
 		Source:   "acrcloud",
 	}
 
-	// Filter out hour loops before limiting
+	// Filter out hour loops and unrelated results
 	filteredResults := make([]*SongResult, 0, len(results))
+	recognizedTitleLower := strings.ToLower(recognizedSong.Title)
+	recognizedArtistLower := strings.ToLower(recognizedSong.Artist)
+	
 	for _, result := range results {
 		titleLower := strings.ToLower(result.Title)
 		artistLower := strings.ToLower(result.Artist)
@@ -109,6 +121,43 @@ func RecognizeAndSearchWithACRCloud(fileURL string) ([]*SongResult, *SongResult,
 		   strings.Contains(combinedLower, "3h loop") {
 			continue
 		}
+		
+		// Filter out results that don't contain key words from recognized song
+		// Check if title or artist contains significant words from recognized song
+		if recognizedTitleLower != "" && recognizedArtistLower != "" {
+			// Extract key words from recognized title (ignore common words)
+			titleWords := extractKeywords(recognizedTitleLower)
+			artistWords := extractKeywords(recognizedArtistLower)
+			
+			// Check if result matches at least one key word from title or artist
+			matchesTitle := false
+			matchesArtist := false
+			
+			if len(titleWords) > 0 {
+				for _, word := range titleWords {
+					if strings.Contains(titleLower, word) || strings.Contains(artistLower, word) {
+						matchesTitle = true
+						break
+					}
+				}
+			}
+			
+			if len(artistWords) > 0 {
+				for _, word := range artistWords {
+					if strings.Contains(titleLower, word) || strings.Contains(artistLower, word) {
+						matchesArtist = true
+						break
+					}
+				}
+			}
+			
+			// Include if matches title or artist keywords (be lenient to allow covers/remixes)
+			if len(titleWords) > 0 && !matchesTitle && len(artistWords) > 0 && !matchesArtist {
+				// Skip if doesn't match any keywords at all
+				continue
+			}
+		}
+		
 		filteredResults = append(filteredResults, result)
 	}
 	results = filteredResults
@@ -198,5 +247,39 @@ func searchYouTubeWithYtDlp(query string) ([]*SongResult, error) {
 	}
 
 	return results, nil
+}
+
+// extractKeywords extracts significant words from a string (removes common words)
+func extractKeywords(text string) []string {
+	// Common words to ignore
+	commonWords := map[string]bool{
+		"the": true, "a": true, "an": true, "and": true, "or": true, "but": true,
+		"in": true, "on": true, "at": true, "to": true, "for": true, "of": true,
+		"with": true, "by": true, "from": true, "as": true, "is": true, "are": true,
+	}
+	
+	// Split by spaces and non-alphanumeric characters
+	words := make([]string, 0)
+	currentWord := ""
+	for _, char := range text {
+		if (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') || (char >= '0' && char <= '9') {
+			currentWord += string(char)
+		} else {
+			if len(currentWord) > 2 && !commonWords[currentWord] {
+				words = append(words, currentWord)
+			}
+			currentWord = ""
+		}
+	}
+	if len(currentWord) > 2 && !commonWords[currentWord] {
+		words = append(words, currentWord)
+	}
+	
+	// Limit to first 3-4 most significant words
+	if len(words) > 4 {
+		words = words[:4]
+	}
+	
+	return words
 }
 
