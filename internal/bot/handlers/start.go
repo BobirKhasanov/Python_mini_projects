@@ -27,7 +27,7 @@ func StartHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	uzbekLocalizer := localization.New("uz")
 	keyboard := getStartKeyboard(bot, uzbekLocalizer, "uz")
 
-	text := `🔥 Assalomu alaykum. @SavedInstaBot ga Xush kelibsiz. Bot orqali quyidagilarni yuklab olishingiz mumkin:
+	text := `🔥 Assalomu alaykum. @savefasterbot ga Xush kelibsiz. Bot orqali quyidagilarni yuklab olishingiz mumkin:
 
 • 9GAG
 • Instagram - post va IGTV
@@ -198,7 +198,7 @@ func LanguageSetHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	// Always use Uzbek language and custom welcome message
 	uzbekLocalizer := localization.New("uz")
 	
-	text := `🔥 Assalomu alaykum. @SavedInstaBot ga Xush kelibsiz. Bot orqali quyidagilarni yuklab olishingiz mumkin:
+	text := `🔥 Assalomu alaykum. @savefasterbot ga Xush kelibsiz. Bot orqali quyidagilarni yuklab olishingiz mumkin:
 
 • 9GAG
 • Instagram - post va IGTV
