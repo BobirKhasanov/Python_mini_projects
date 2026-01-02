@@ -498,13 +498,11 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		
 		logger.L.Infof("Downloading audio from: %s", songURL)
 		
-		// Use yt-dlp to download audio with faster settings
-		// Use bestaudio format and let yt-dlp choose the best format
-		// Fallback to m4a if available, otherwise use the best format
+		// Try to download as m4a first (with conversion)
 		cmd := exec.Command("yt-dlp",
-			"-f", "bestaudio/best",   // Prefer best audio, fallback to best
+			"-f", "bestaudio/best",
 			"-x",                     // Extract audio (convert if needed)
-			"--audio-format", "m4a",  // Convert to M4A if possible
+			"--audio-format", "m4a",  // Convert to M4A
 			"--audio-quality", "128K", // 128K quality
 			"--no-playlist",          // Skip playlists
 			"--embed-metadata",       // Embed metadata
@@ -513,17 +511,33 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		)
 		
 		output, err := cmd.CombinedOutput()
+		
+		// If conversion failed, try downloading without conversion (webm/opus is fine)
 		if err != nil {
-			logger.L.Errorf("yt-dlp failed: %v, output: %s", err, string(output))
-			_, _, editErr := statusMsg.EditText(bot, 
-				"❌ **Xatolik**\n\nQo'shiqni yuklab bo'lmadi. Iltimos, qayta urinib ko'ring.",
-				&gotgbot.EditMessageTextOpts{
-					ParseMode: gotgbot.ParseModeMarkdown,
-				})
-			if editErr != nil {
-				bot.SendMessage(chatID, "❌ Qo'shiqni yuklab bo'lmadi.", nil)
+			logger.L.Warnf("yt-dlp conversion failed, trying without conversion: %v, output: %s", err, string(output))
+			
+			// Try again without conversion - download best audio format directly
+			cmd = exec.Command("yt-dlp",
+				"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
+				"--no-playlist",
+				"--embed-metadata",
+				"-o", audioPath,
+				songURL,
+			)
+			
+			output, err = cmd.CombinedOutput()
+			if err != nil {
+				logger.L.Errorf("yt-dlp failed: %v, output: %s", err, string(output))
+				_, _, editErr := statusMsg.EditText(bot, 
+					"❌ **Xatolik**\n\nQo'shiqni yuklab bo'lmadi. Iltimos, qayta urinib ko'ring.",
+					&gotgbot.EditMessageTextOpts{
+						ParseMode: gotgbot.ParseModeMarkdown,
+					})
+				if editErr != nil {
+					bot.SendMessage(chatID, "❌ Qo'shiqni yuklab bo'lmadi.", nil)
+				}
+				return ext.EndGroups
 			}
-			return ext.EndGroups
 		}
 
 		// Find the downloaded file (yt-dlp may add extension)
