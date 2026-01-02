@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -234,27 +235,37 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	// Create keyboard with numbered buttons (1, 2, 3, 4, 5) in a horizontal row
 	// Telegram callback_data has 64 byte limit, so we use MD5 hash for URLs
+	// Only show download buttons for YouTube Shorts (duration <= 60s or /shorts/ in URL)
 	var keyboardButtons []gotgbot.InlineKeyboardButton
 	for i, result := range results {
-		// Always use MD5 hash to ensure we stay within 64 byte limit
-		// "music:download:" = 16 bytes, MD5 hex = 32 bytes, total = 48 bytes (safe)
-		hash := fmt.Sprintf("%x", md5.Sum([]byte(result.URL)))
-		callbackData := fmt.Sprintf("music:download:%s", hash)
+		// Check if this is a YouTube short (only enable download for shorts)
+		isShort := isYouTubeShort(result.URL, result.Duration)
 		
-		// Store URL mapping in cache
-		storeURLCache(hash, result.URL)
-		
-		logger.L.Debugf("Stored URL in cache: hash=%s, url=%s, callbackData length=%d", 
-			hash, result.URL, len(callbackData))
-		
-		keyboardButtons = append(keyboardButtons, gotgbot.InlineKeyboardButton{
-			Text:         fmt.Sprintf("%d", i+1),
-			CallbackData: callbackData,
-		})
+		if isShort {
+			// Always use MD5 hash to ensure we stay within 64 byte limit
+			// "music:download:" = 16 bytes, MD5 hex = 32 bytes, total = 48 bytes (safe)
+			hash := fmt.Sprintf("%x", md5.Sum([]byte(result.URL)))
+			callbackData := fmt.Sprintf("music:download:%s", hash)
+			
+			// Store URL mapping in cache
+			storeURLCache(hash, result.URL)
+			
+			logger.L.Debugf("Stored URL in cache: hash=%s, url=%s, callbackData length=%d", 
+				hash, result.URL, len(callbackData))
+			
+			keyboardButtons = append(keyboardButtons, gotgbot.InlineKeyboardButton{
+				Text:         fmt.Sprintf("%d", i+1),
+				CallbackData: callbackData,
+			})
+		}
+		// For long videos, skip adding button (don't enable download)
 	}
 	
-	// Put all buttons in one horizontal row
-	keyboard := [][]gotgbot.InlineKeyboardButton{keyboardButtons}
+	// Put all buttons in one horizontal row (only shorts will have buttons)
+	keyboard := [][]gotgbot.InlineKeyboardButton{}
+	if len(keyboardButtons) > 0 {
+		keyboard = [][]gotgbot.InlineKeyboardButton{keyboardButtons}
+	}
 
 	// Update status message with song variants
 	// Use ParseModeHTML for cleaner formatting (no escaping needed for list items)
@@ -707,6 +718,48 @@ func escapeMarkdown(text string) string {
 		"!", "\\!",
 	)
 	return replacer.Replace(text)
+}
+
+// isYouTubeShort checks if a YouTube URL is a short video
+// Returns true if URL contains /shorts/ or duration is <= 60 seconds
+func isYouTubeShort(youtubeURL, duration string) bool {
+	// Check if URL contains /shorts/ (YouTube Shorts format)
+	if strings.Contains(youtubeURL, "/shorts/") {
+		return true
+	}
+	
+	// Check if it's a YouTube URL (if not, return false - not applicable)
+	if !strings.Contains(youtubeURL, "youtube.com") && !strings.Contains(youtubeURL, "youtu.be") {
+		return false
+	}
+	
+	// Parse duration and check if <= 60 seconds
+	if duration == "" {
+		return false // No duration info, assume it's not a short
+	}
+	
+	// Parse duration string (format: MM:SS or HH:MM:SS)
+	parts := strings.Split(duration, ":")
+	if len(parts) == 2 {
+		// MM:SS format
+		minutes, err1 := strconv.Atoi(parts[0])
+		seconds, err2 := strconv.Atoi(parts[1])
+		if err1 == nil && err2 == nil {
+			totalSeconds := minutes*60 + seconds
+			return totalSeconds <= 60
+		}
+	} else if len(parts) == 3 {
+		// HH:MM:SS format
+		hours, err1 := strconv.Atoi(parts[0])
+		minutes, err2 := strconv.Atoi(parts[1])
+		seconds, err3 := strconv.Atoi(parts[2])
+		if err1 == nil && err2 == nil && err3 == nil {
+			totalSeconds := hours*3600 + minutes*60 + seconds
+			return totalSeconds <= 60
+		}
+	}
+	
+	return false // Couldn't parse duration, assume it's not a short
 }
 
 // extractYouTubeVideoID extracts video ID from YouTube URL
