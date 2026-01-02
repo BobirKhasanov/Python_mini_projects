@@ -685,6 +685,44 @@ func escapeMarkdown(text string) string {
 	return replacer.Replace(text)
 }
 
+// isLongHourSong checks if a song duration is >= 1 hour (3600 seconds)
+func isLongHourSong(durationStr string) bool {
+	if durationStr == "" {
+		return false
+	}
+	
+	// Parse duration string like "2:09" (MM:SS) or "1:00:05" (HH:MM:SS)
+	parts := strings.Split(durationStr, ":")
+	if len(parts) < 2 {
+		return false
+	}
+	
+	var totalSeconds int
+	if len(parts) == 2 {
+		// MM:SS format
+		minutes, err1 := strconv.Atoi(parts[0])
+		seconds, err2 := strconv.Atoi(parts[1])
+		if err1 != nil || err2 != nil {
+			return false
+		}
+		totalSeconds = minutes*60 + seconds
+	} else if len(parts) == 3 {
+		// HH:MM:SS format
+		hours, err1 := strconv.Atoi(parts[0])
+		minutes, err2 := strconv.Atoi(parts[1])
+		seconds, err3 := strconv.Atoi(parts[2])
+		if err1 != nil || err2 != nil || err3 != nil {
+			return false
+		}
+		totalSeconds = hours*3600 + minutes*60 + seconds
+	} else {
+		return false
+	}
+	
+	// Check if duration >= 1 hour (3600 seconds)
+	return totalSeconds >= 3600
+}
+
 func isYouTubeShort(youtubeURL, duration string) bool {
 	if strings.Contains(youtubeURL, "/shorts/") {
 		return true
