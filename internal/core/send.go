@@ -195,29 +195,6 @@ func SendFormats(
 				return nil, fmt.Errorf("failed to send media group: %w", err)
 			}
 
-			// Note: Media groups don't support reply markup
-			// For media groups with videos, we'll send a follow-up message with the button for the first video
-			if len(msgs) > 0 && len(chunk) > 0 && chunk[0].Format.Type == database.MediaTypeVideo {
-				firstMsg := msgs[0]
-				if firstMsg.Video != nil {
-					// Send a follow-up message with the music download button
-					keyboard := [][]gotgbot.InlineKeyboardButton{
-						{
-							{
-								Text:         "🎵 Qo'shiqni yuklab olish",
-								CallbackData: "music:recognize",
-							},
-						},
-					}
-					bot.SendMessage(chatID, "🎵 Video ichidagi qo'shiqni yuklab olish uchun tugmani bosing:", &gotgbot.SendMessageOpts{
-						ReplyParameters: &gotgbot.ReplyParameters{
-							MessageId: firstMsg.MessageId,
-						},
-						ReplyMarkup: &gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
-					})
-				}
-			}
-
 			// delete original messages if needed
 			if options.Delete {
 				go func(messages []gotgbot.Message) {
