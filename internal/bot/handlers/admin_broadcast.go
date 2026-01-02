@@ -49,7 +49,7 @@ func AdminBroadcastHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	// Initialize broadcast state only if it doesn't exist
 	adminID := ctx.EffectiveUser.Id
-	broadcastMutex.Lock()
+		broadcastMutex.Lock()
 	_, exists := broadcastStates[adminID]
 	if !exists {
 		broadcastStates[adminID] = &BroadcastState{
@@ -62,8 +62,8 @@ func AdminBroadcastHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			MediaFileID:      "",
 			Buttons:          []BroadcastButton{},
 		}
-	}
-	broadcastMutex.Unlock()
+		}
+		broadcastMutex.Unlock()
 
 	text := `📢 <b>Reklama Yuborish</b>
 
@@ -664,8 +664,8 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	// Skip commands - they should be handled by command handlers
 	if ctx.Message.Text != "" && strings.HasPrefix(ctx.Message.Text, "/") {
-		return ext.EndGroups
-	}
+			return ext.EndGroups
+		}
 
 	// Clear previous draft
 	state.DraftText = ""

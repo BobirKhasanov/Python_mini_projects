@@ -2,9 +2,11 @@ package core
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/govdbot/govd/internal/database"
+	"github.com/govdbot/govd/internal/extractors/youtube"
 	"github.com/govdbot/govd/internal/models"
 	"github.com/govdbot/govd/internal/util"
 	"github.com/govdbot/govd/internal/util/download"
@@ -168,7 +170,24 @@ func downloadFormat(
 
 	// for video and audio, download to file
 	var err error
-	if len(format.Segments) > 0 {
+	
+	// Check if this is a yt-dlp URL (YouTube)
+	if len(format.URL) > 0 && strings.HasPrefix(format.URL[0], "ytdlp://") {
+		// Use yt-dlp to download YouTube video
+		videoURL, formatID, parseErr := youtube.ParseYtDlpURL(format.URL[0])
+		if parseErr != nil {
+			return nil, fmt.Errorf("failed to parse yt-dlp URL: %w", parseErr)
+		}
+		
+		download.EnsureDownloadDir()
+		filePath = download.ToPath(fileName)
+		ctx.FilesTracker.Add(filePath)
+		
+		err = youtube.DownloadYtDlpFormat(videoURL, formatID, filePath)
+		if err != nil {
+			return nil, fmt.Errorf("yt-dlp download failed: %w", err)
+		}
+	} else if len(format.Segments) > 0 {
 		if format.DownloadSettings != nil {
 			// add decryption key to download settings if present
 			format.DownloadSettings.DecryptionKey = format.DecryptionKey
