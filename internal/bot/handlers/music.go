@@ -156,35 +156,22 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	publicFileURL := fmt.Sprintf("https://api.telegram.org/file/bot%s/%s", config.Env.BotToken, videoFile.FilePath)
 	logger.L.Infof("Using public file URL for recognition: %s", publicFileURL)
 
-	// Use FastSaverAPI first (if available), then fallback to ACRCloud
+	// Use ACRCloud for music recognition
 	var results []*music.SongResult
 	var recognizedSong *music.SongResult
-	var recognitionErr error
 
-	// Try FastSaverAPI first (often more accurate for popular songs)
-	hasFastSaverAPI := config.Env.FastSaverAPIToken != ""
-	if hasFastSaverAPI {
-		logger.L.Infof("Starting music recognition with FastSaverAPI for video: %s", publicFileURL)
-		results, recognizedSong, recognitionErr = music.RecognizeAndSearchMusic(publicFileURL)
-		if recognitionErr == nil && len(results) > 0 {
-			logger.L.Infof("FastSaverAPI recognition successful")
-		} else {
-			logger.L.Warnf("FastSaverAPI recognition failed: %v", recognitionErr)
-		}
-	}
-
-	// Fallback to ACRCloud if FastSaverAPI failed or not configured
+	// Check if ACRCloud is configured
 	hasACRCloud := config.Env.ACRCloudHost != "" && config.Env.ACRCloudAccessKey != "" && config.Env.ACRCloudSecret != ""
-	if (recognitionErr != nil || len(results) == 0) && hasACRCloud {
-		logger.L.Infof("Trying ACRCloud recognition for video: %s", publicFileURL)
+	
+	var recognitionErr error
+	if !hasACRCloud {
+		recognitionErr = fmt.Errorf("ACRCloud credentials not configured")
+	} else {
+		logger.L.Infof("Starting music recognition with ACRCloud for video: %s", publicFileURL)
 		results, recognizedSong, recognitionErr = music.RecognizeAndSearchWithACRCloud(publicFileURL)
 		if recognitionErr != nil {
 			logger.L.Warnf("ACRCloud recognition failed: %v", recognitionErr)
 		}
-	}
-
-	if !hasFastSaverAPI && !hasACRCloud {
-		recognitionErr = fmt.Errorf("no recognition APIs configured")
 	}
 
 	if recognitionErr != nil || len(results) == 0 {
