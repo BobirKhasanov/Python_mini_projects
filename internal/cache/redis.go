@@ -54,9 +54,8 @@ func redisRequest(ctx context.Context, command string, args ...interface{}) (int
 		return nil, fmt.Errorf("redis not available")
 	}
 
-	reqBody := map[string]interface{}{
-		"command": append([]interface{}{command}, args...),
-	}
+	// Upstash REST API expects command array directly as request body
+	reqBody := append([]interface{}{command}, args...)
 
 	jsonData, err := json.Marshal(reqBody)
 	if err != nil {
