@@ -37,7 +37,6 @@ var Extractor = &models.Extractor{
 func GetVideoFromInv(ctx *models.ExtractorContext) (*models.Media, error) {
 	// Try Invidious instances first if configured
 	if ctx.Config != nil && len(ctx.Config.Instance) > 0 {
-		var err error
 		for i := range ctx.Config.Instance {
 			instance, err := GetInvInstance(ctx, i)
 			if err != nil {
