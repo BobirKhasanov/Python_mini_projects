@@ -153,7 +153,6 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Construct publicly accessible Telegram file URL
-	// Telegram file URLs are publicly accessible: https://api.telegram.org/file/bot{token}/{file_path}
 	publicFileURL := fmt.Sprintf("https://api.telegram.org/file/bot%s/%s", config.Env.BotToken, videoFile.FilePath)
 	logger.L.Infof("Using public file URL for recognition: %s", publicFileURL)
 
@@ -205,7 +204,7 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		results = results[:5]
 	}
 
-	// Format results like in the screenshot: "Artist - Title <b>Duration</b>"
+	// Format results like: "Artist - Title <b>Duration</b>"
 	var resultLines []string
 	for i, result := range results {
 		line := ""
@@ -215,14 +214,12 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			line = result.Title
 		}
 		if result.Duration != "" {
-			// Format duration as bold (e.g., " <b>2:07</b>")
 			line += fmt.Sprintf(" <b>%s</b>", result.Duration)
 		}
 		resultLines = append(resultLines, fmt.Sprintf("%d. %s", i+1, line))
 	}
 
-	// Build result text with recognized song as header (like in screenshot)
-	// Use HTML bold for header, plain text for list items
+	// Build result text with recognized song as header
 	resultText := ""
 	if recognizedSong != nil && recognizedSong.Artist != "" && recognizedSong.Title != "" {
 		resultText = fmt.Sprintf("🎵<b>%s — %s</b>\n\n", recognizedSong.Artist, recognizedSong.Title)
@@ -233,42 +230,44 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 	resultText += strings.Join(resultLines, "\n")
 
-	// Create keyboard with numbered buttons (1, 2, 3, 4, 5) in a horizontal row
+	// Create keyboard with numbered buttons (1–5) in ONE horizontal row
 	// Telegram callback_data has 64 byte limit, so we use MD5 hash for URLs
-	// Only show download buttons for YouTube Shorts (duration <= 60s or /shorts/ in URL)
+	// Only show download buttons for YouTube Shorts
 	var keyboardButtons []gotgbot.InlineKeyboardButton
+
 	for i, result := range results {
-		// Check if this is a YouTube short (only enable download for shorts)
-		isShort := isYouTubeShort(result.URL, result.Duration)
-		
-		if isShort {
-			// Always use MD5 hash to ensure we stay within 64 byte limit
-			// "music:download:" = 16 bytes, MD5 hex = 32 bytes, total = 48 bytes (safe)
-			hash := fmt.Sprintf("%x", md5.Sum([]byte(result.URL)))
-			callbackData := fmt.Sprintf("music:download:%s", hash)
-			
-			// Store URL mapping in cache
-			storeURLCache(hash, result.URL)
-			
-			logger.L.Debugf("Stored URL in cache: hash=%s, url=%s, callbackData length=%d", 
-				hash, result.URL, len(callbackData))
-			
-			keyboardButtons = append(keyboardButtons, gotgbot.InlineKeyboardButton{
-				Text:         fmt.Sprintf("%d", i+1),
-				CallbackData: callbackData,
-			})
+		// Only enable download for YouTube Shorts
+		if !isYouTubeShort(result.URL, result.Duration) {
+			continue
 		}
-		// For long videos, skip adding button (don't enable download)
+
+		// MD5 hash keeps callback_data under 64 bytes
+		hash := fmt.Sprintf("%x", md5.Sum([]byte(result.URL)))
+		callbackData := fmt.Sprintf("music:download:%s", hash)
+
+		// Store URL mapping
+		storeURLCache(hash, result.URL)
+
+		logger.L.Debugf(
+			"Stored URL in cache: hash=%s, url=%s, callbackData length=%d",
+			hash, result.URL, len(callbackData),
+		)
+
+		keyboardButtons = append(keyboardButtons, gotgbot.InlineKeyboardButton{
+			Text:         fmt.Sprintf("%d", i+1),
+			CallbackData: callbackData,
+		})
 	}
-	
-	// Put all buttons in one horizontal row (only shorts will have buttons)
-	keyboard := [][]gotgbot.InlineKeyboardButton{}
+
+	// ONE ROW = ONE LINE
+	var keyboard [][]gotgbot.InlineKeyboardButton
 	if len(keyboardButtons) > 0 {
-		keyboard = [][]gotgbot.InlineKeyboardButton{keyboardButtons}
+		keyboard = [][]gotgbot.InlineKeyboardButton{
+			keyboardButtons,
+		}
 	}
 
 	// Update status message with song variants
-	// Use ParseModeHTML for cleaner formatting (no escaping needed for list items)
 	_, _, err = statusMsg.EditText(bot, resultText, &gotgbot.EditMessageTextOpts{
 		ParseMode:   gotgbot.ParseModeHTML,
 		ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
@@ -291,7 +290,6 @@ func MusicSearchHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Extract query from callback data
 	data := callback.Data
 	if !strings.HasPrefix(data, "music:search:") {
 		return ext.EndGroups
@@ -299,9 +297,7 @@ func MusicSearchHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	query := strings.TrimPrefix(data, "music:search:")
 	
-	// Handle direct search (user wants to search without recognition)
 	if query == "direct" {
-		// Ask user for search query
 		msg := ctx.EffectiveMessage
 		if msg == nil {
 			return ext.EndGroups
@@ -323,7 +319,6 @@ func MusicSearchHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 	
-	// Answer callback
 	_, err := callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
 		Text: "🔍 Qidirilmoqda...",
 	})
@@ -337,7 +332,6 @@ func MusicSearchHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 	chatID := msg.GetChat().Id
 
-	// Send searching message
 	statusMsg, err := bot.SendMessage(chatID, "🔍 **Qo'shiq qidirilmoqda...**", &gotgbot.SendMessageOpts{
 		ParseMode: gotgbot.ParseModeMarkdown,
 	})
@@ -345,7 +339,6 @@ func MusicSearchHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Search for songs
 	results, err := music.SearchSong(query)
 	if err != nil || len(results) == 0 {
 		statusMsg.EditText(bot, 
@@ -356,12 +349,11 @@ func MusicSearchHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Format results
 	var resultLines []string
 	resultLines = append(resultLines, fmt.Sprintf("🎵 **Topilgan qo'shiqlar:**\n"))
 
 	for i, result := range results {
-		if i >= 5 { // Limit to 5 results
+		if i >= 5 {
 			break
 		}
 		line := fmt.Sprintf("%d. %s", i+1, escapeMarkdown(result.Title))
@@ -377,7 +369,6 @@ func MusicSearchHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	resultText := strings.Join(resultLines, "\n")
 	resultText += "\n\n📥 Qo'shiqni yuklab olish uchun raqamni tanlang:"
 
-	// Create keyboard with song options
 	var keyboard [][]gotgbot.InlineKeyboardButton
 	for i, result := range results {
 		if i >= 5 {
@@ -406,7 +397,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Extract URL from callback data
 	data := callback.Data
 	if !strings.HasPrefix(data, "music:download:") {
 		return ext.EndGroups
@@ -417,14 +407,11 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	logger.L.Infof("MusicDownloadHandler: callback data length=%d, encodedData length=%d, encodedData=%s", 
 		len(data), len(encodedData), encodedData)
 	
-	// Decode URL (try base64 first, fallback to hash lookup)
 	var songURL string
 	var decodeErr error
 	
-	// Try base64 decoding first
 	if decoded, err := base64.StdEncoding.DecodeString(encodedData); err == nil {
 		decodedStr := string(decoded)
-		// Validate that it looks like a URL
 		if strings.HasPrefix(decodedStr, "http://") || strings.HasPrefix(decodedStr, "https://") {
 			songURL = decodedStr
 			logger.L.Infof("Successfully decoded URL from base64: %s", songURL)
@@ -437,7 +424,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		decodeErr = err
 	}
 	
-	// If base64 failed or produced invalid URL, try hash lookup
 	if songURL == "" {
 		if url, ok := getURLCache(encodedData); ok {
 			songURL = url
@@ -460,7 +446,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	
 	logger.L.Infof("Final song URL: %s", songURL)
 
-	// Answer callback
 	_, err := callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
 		Text: "📥 Yuklanmoqda...",
 	})
@@ -474,7 +459,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 	chatID := msg.GetChat().Id
 
-	// Send downloading message
 	statusMsg, err := bot.SendMessage(chatID, "📥 **Qo'shiq yuklanmoqda...**", &gotgbot.SendMessageOpts{
 		ParseMode: gotgbot.ParseModeMarkdown,
 	})
@@ -482,17 +466,13 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Extract YouTube video ID for caching
 	videoID := extractYouTubeVideoID(songURL)
-	
-	// Cache directory for downloaded audio files
 	cacheDir := filepath.Join(os.TempDir(), "music_cache")
 	os.MkdirAll(cacheDir, 0755)
 	
 	var audioFile string
-	var artist, title string // Declare metadata variables here
+	var artist, title string 
 	
-	// Check cache first
 	if videoID != "" {
 		cachedFile := filepath.Join(cacheDir, fmt.Sprintf("%s.m4a", videoID))
 		if _, err := os.Stat(cachedFile); err == nil {
@@ -501,7 +481,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 	}
 	
-	// Download if not cached
 	if audioFile == "" {
 		tempDir := filepath.Join(os.TempDir(), fmt.Sprintf("music_download_%d", chatID))
 		os.MkdirAll(tempDir, 0755)
@@ -511,25 +490,22 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		
 		logger.L.Infof("Downloading audio from: %s", songURL)
 		
-		// Try to download as m4a first (with conversion)
 		cmd := exec.Command("yt-dlp",
 			"-f", "bestaudio/best",
-			"-x",                     // Extract audio (convert if needed)
-			"--audio-format", "m4a",  // Convert to M4A
-			"--audio-quality", "128K", // 128K quality
-			"--no-playlist",          // Skip playlists
-			"--embed-metadata",       // Embed metadata
-			"-o", audioPath,          // Output path
+			"-x",
+			"--audio-format", "m4a",
+			"--audio-quality", "128K",
+			"--no-playlist",
+			"--embed-metadata",
+			"-o", audioPath,
 			songURL,
 		)
 		
 		output, err := cmd.CombinedOutput()
 		
-		// If conversion failed, try downloading without conversion (webm/opus is fine)
 		if err != nil {
 			logger.L.Warnf("yt-dlp conversion failed, trying without conversion: %v, output: %s", err, string(output))
 			
-			// Try again without conversion - download best audio format directly
 			cmd = exec.Command("yt-dlp",
 				"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
 				"--no-playlist",
@@ -553,8 +529,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			}
 		}
 
-		// Find the downloaded file (yt-dlp may add extension)
-		// Check for common audio formats, including webm as fallback
 		files, _ := os.ReadDir(tempDir)
 		for _, file := range files {
 			if !file.IsDir() {
@@ -583,10 +557,8 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			return ext.EndGroups
 		}
 
-		// Cache the downloaded file
 		if videoID != "" {
 			cachedFile := filepath.Join(cacheDir, fmt.Sprintf("%s.m4a", videoID))
-			// Convert to m4a if needed and copy to cache
 			if strings.HasSuffix(audioFile, ".m4a") {
 				if err := copyFile(audioFile, cachedFile); err == nil {
 					logger.L.Infof("Cached audio file: %s", cachedFile)
@@ -594,7 +566,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 					logger.L.Warnf("Failed to cache audio file: %v", err)
 				}
 			} else {
-				// If not m4a, convert it
 				convertCmd := exec.Command("ffmpeg",
 					"-i", audioFile,
 					"-acodec", "aac",
@@ -613,9 +584,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Infof("Audio downloaded successfully: %s", audioFile)
 	}
 	
-	// Get artist and title from YouTube video metadata
 	if videoID != "" {
-		// Use yt-dlp to get video metadata
 		cmd := exec.Command("yt-dlp",
 			"--print", "%(artist)s|%(title)s",
 			"--no-playlist",
@@ -628,7 +597,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			if len(parts) >= 2 {
 				artist = strings.TrimSpace(parts[0])
 				title = strings.TrimSpace(parts[1])
-				// If artist is "NA" or empty, try to extract from title
 				if artist == "NA" || artist == "" {
 					if strings.Contains(title, " - ") {
 						titleParts := strings.SplitN(title, " - ", 2)
@@ -640,7 +608,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 				}
 			} else if len(parts) == 1 {
 				title = strings.TrimSpace(parts[0])
-				// Try to extract artist from title
 				if strings.Contains(title, " - ") {
 					titleParts := strings.SplitN(title, " - ", 2)
 					if len(titleParts) == 2 {
@@ -652,15 +619,12 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 	}
 	
-	// Fallback: use title only if artist extraction failed
 	if title == "" {
 		title = "Qo'shiq"
 	}
 	
-	// Description text
 	caption := "📥 @savefasterbot orqali yuklab olindi."
 
-	// Send audio file
 	file, err := os.Open(audioFile)
 	if err != nil {
 		logger.L.Errorf("Failed to open audio file: %v", err)
@@ -668,7 +632,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 	defer file.Close()
 
-	// Delete status message and send audio
 	statusMsg.Delete(bot, nil)
 	
 	audioInput := gotgbot.InputFileByReader(filepath.Base(audioFile), file)
@@ -696,7 +659,6 @@ func sendError(bot *gotgbot.Bot, chatID int64, text string) error {
 }
 
 func escapeMarkdown(text string) string {
-	// Escape Markdown special characters
 	replacer := strings.NewReplacer(
 		"_", "\\_",
 		"*", "\\*",
@@ -720,28 +682,21 @@ func escapeMarkdown(text string) string {
 	return replacer.Replace(text)
 }
 
-// isYouTubeShort checks if a YouTube URL is a short video
-// Returns true if URL contains /shorts/ or duration is <= 60 seconds
 func isYouTubeShort(youtubeURL, duration string) bool {
-	// Check if URL contains /shorts/ (YouTube Shorts format)
 	if strings.Contains(youtubeURL, "/shorts/") {
 		return true
 	}
 	
-	// Check if it's a YouTube URL (if not, return false - not applicable)
 	if !strings.Contains(youtubeURL, "youtube.com") && !strings.Contains(youtubeURL, "youtu.be") {
 		return false
 	}
 	
-	// Parse duration and check if <= 60 seconds
 	if duration == "" {
-		return false // No duration info, assume it's not a short
+		return false 
 	}
 	
-	// Parse duration string (format: MM:SS or HH:MM:SS)
 	parts := strings.Split(duration, ":")
 	if len(parts) == 2 {
-		// MM:SS format
 		minutes, err1 := strconv.Atoi(parts[0])
 		seconds, err2 := strconv.Atoi(parts[1])
 		if err1 == nil && err2 == nil {
@@ -749,7 +704,6 @@ func isYouTubeShort(youtubeURL, duration string) bool {
 			return totalSeconds <= 60
 		}
 	} else if len(parts) == 3 {
-		// HH:MM:SS format
 		hours, err1 := strconv.Atoi(parts[0])
 		minutes, err2 := strconv.Atoi(parts[1])
 		seconds, err3 := strconv.Atoi(parts[2])
@@ -759,16 +713,10 @@ func isYouTubeShort(youtubeURL, duration string) bool {
 		}
 	}
 	
-	return false // Couldn't parse duration, assume it's not a short
+	return false 
 }
 
-// extractYouTubeVideoID extracts video ID from YouTube URL
 func extractYouTubeVideoID(url string) string {
-	// Handle different YouTube URL formats
-	// https://www.youtube.com/watch?v=VIDEO_ID
-	// https://youtu.be/VIDEO_ID
-	// https://www.youtube.com/embed/VIDEO_ID
-	
 	if strings.Contains(url, "youtube.com/watch?v=") {
 		parts := strings.Split(url, "v=")
 		if len(parts) > 1 {
@@ -791,7 +739,6 @@ func extractYouTubeVideoID(url string) string {
 	return ""
 }
 
-// copyFile copies a file from src to dst
 func copyFile(src, dst string) error {
 	sourceFile, err := os.Open(src)
 	if err != nil {
@@ -808,4 +755,3 @@ func copyFile(src, dst string) error {
 	_, err = io.Copy(destFile, sourceFile)
 	return err
 }
-
