@@ -100,6 +100,82 @@ func CheckFFmpeg() bool {
 	return err == nil
 }
 
+// CheckYtDlp checks if yt-dlp is available and returns its version
+func CheckYtDlp() (bool, string) {
+	path, err := exec.LookPath("yt-dlp")
+	if err != nil {
+		return false, ""
+	}
+	
+	// Get version
+	cmd := exec.Command(path, "--version")
+	output, err := cmd.Output()
+	if err != nil {
+		return true, "unknown"
+	}
+	
+	version := strings.TrimSpace(string(output))
+	return true, version
+}
+
+// UpdateYtDlp updates yt-dlp to the latest version (non-blocking, best-effort)
+func UpdateYtDlp() error {
+	logger.L.Info("Attempting to update yt-dlp to latest version...")
+	
+	// Check if curl is available
+	if _, err := exec.LookPath("curl"); err != nil {
+		logger.L.Debug("curl not found, skipping yt-dlp update (rebuild Docker image to get latest)")
+		return fmt.Errorf("curl not available")
+	}
+	
+	// Check if we can write to /usr/local/bin (might be read-only in some containers)
+	testFile := "/usr/local/bin/.yt-dlp-update-test"
+	testCmd := exec.Command("touch", testFile)
+	if err := testCmd.Run(); err != nil {
+		// Clean up test file if it was created
+		os.Remove(testFile)
+		logger.L.Debug("Cannot write to /usr/local/bin, skipping yt-dlp update (rebuild Docker image to get latest)")
+		return fmt.Errorf("cannot write to /usr/local/bin")
+	}
+	os.Remove(testFile)
+	
+	// Download latest yt-dlp to temp location first
+	tempFile := "/tmp/yt-dlp-latest"
+	cmd := exec.Command("curl", "-L", "-f", "-s",
+		"https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp",
+		"-o", tempFile)
+	
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		logger.L.Debugf("Failed to download yt-dlp: %v, output: %s", err, string(output))
+		return fmt.Errorf("failed to download yt-dlp: %w", err)
+	}
+	
+	// Move to final location
+	mvCmd := exec.Command("mv", tempFile, "/usr/local/bin/yt-dlp")
+	if err := mvCmd.Run(); err != nil {
+		os.Remove(tempFile)
+		logger.L.Debugf("Failed to move yt-dlp: %v", err)
+		return fmt.Errorf("failed to move yt-dlp: %w", err)
+	}
+	
+	// Make it executable
+	chmodCmd := exec.Command("chmod", "a+rx", "/usr/local/bin/yt-dlp")
+	if err := chmodCmd.Run(); err != nil {
+		logger.L.Debugf("Failed to make yt-dlp executable: %v", err)
+		return fmt.Errorf("failed to make yt-dlp executable: %w", err)
+	}
+	
+	// Verify update
+	exists, version := CheckYtDlp()
+	if exists {
+		logger.L.Infof("yt-dlp updated successfully to version: %s", version)
+		return nil
+	}
+	
+	return fmt.Errorf("yt-dlp update verification failed")
+}
+
 func RandomBase64(length int) string {
 	const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 	const mask = 63 // 6 bits, since len(letters) == 64
