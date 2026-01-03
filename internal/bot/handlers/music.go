@@ -494,14 +494,16 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Infof("Downloading audio from: %s", songURL)
 		
 		cmd := exec.Command("yt-dlp",
-			"-f", "bestaudio/best",
-			"-x",
-			"--audio-format", "m4a",
-			"--audio-quality", "128K",
-			"--no-playlist",
-			"--embed-metadata",
-			"-o", audioPath,
-			songURL,
+			buildYtDlpArgs(
+				"-f", "bestaudio/best",
+				"-x",
+				"--audio-format", "m4a",
+				"--audio-quality", "128K",
+				"--no-playlist",
+				"--embed-metadata",
+				"-o", audioPath,
+				songURL,
+			)...,
 		)
 		
 		output, err := cmd.CombinedOutput()
@@ -510,11 +512,13 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			logger.L.Warnf("yt-dlp conversion failed, trying without conversion: %v, output: %s", err, string(output))
 			
 			cmd = exec.Command("yt-dlp",
-				"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
-				"--no-playlist",
-				"--embed-metadata",
-				"-o", audioPath,
-				songURL,
+				buildYtDlpArgs(
+					"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
+					"--no-playlist",
+					"--embed-metadata",
+					"-o", audioPath,
+					songURL,
+				)...,
 			)
 			
 			output, err = cmd.CombinedOutput()
@@ -589,10 +593,12 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	
 	if videoID != "" {
 		cmd := exec.Command("yt-dlp",
-			"--print", "%(artist)s|%(title)s",
-			"--no-playlist",
-			"--no-warnings",
-			songURL,
+			buildYtDlpArgs(
+				"--print", "%(artist)s|%(title)s",
+				"--no-playlist",
+				"--no-warnings",
+				songURL,
+			)...,
 		)
 		output, err := cmd.CombinedOutput()
 		if err == nil {
@@ -795,4 +801,33 @@ func copyFile(src, dst string) error {
 
 	_, err = io.Copy(destFile, sourceFile)
 	return err
+}
+
+// buildYtDlpArgs builds yt-dlp command arguments with options to bypass bot detection
+func buildYtDlpArgs(baseArgs ...string) []string {
+	args := make([]string, 0, len(baseArgs)+10)
+	
+	// Use mobile client to bypass bot detection (more reliable than web)
+	args = append(args, "--extractor-args", "youtube:player_client=android")
+	
+	// Add JavaScript runtime support (try node first, then deno)
+	// Check if node is available
+	if _, err := exec.LookPath("node"); err == nil {
+		args = append(args, "--js-runtimes", "node")
+		logger.L.Debugf("Using node as JavaScript runtime")
+	} else if _, err := exec.LookPath("deno"); err == nil {
+		args = append(args, "--js-runtimes", "deno")
+		logger.L.Debugf("Using deno as JavaScript runtime")
+	}
+	
+	// Use a modern browser user agent to appear more legitimate
+	args = append(args, "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+	
+	// Add referer to make requests look more legitimate
+	args = append(args, "--add-header", "Referer:https://www.youtube.com/")
+	
+	// Add base arguments
+	args = append(args, baseArgs...)
+	
+	return args
 }

@@ -172,15 +172,43 @@ func RecognizeAndSearchWithACRCloud(fileURL string) ([]*SongResult, *SongResult,
 	return results, recognizedResult, nil
 }
 
+// buildYtDlpArgs builds yt-dlp command arguments with options to bypass bot detection
+func buildYtDlpArgs(baseArgs ...string) []string {
+	args := make([]string, 0, len(baseArgs)+10)
+	
+	// Use mobile client to bypass bot detection (more reliable than web)
+	args = append(args, "--extractor-args", "youtube:player_client=android")
+	
+	// Add JavaScript runtime support (try node first, then deno)
+	if _, err := exec.LookPath("node"); err == nil {
+		args = append(args, "--js-runtimes", "node")
+	} else if _, err := exec.LookPath("deno"); err == nil {
+		args = append(args, "--js-runtimes", "deno")
+	}
+	
+	// Use a modern browser user agent to appear more legitimate
+	args = append(args, "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+	
+	// Add referer to make requests look more legitimate
+	args = append(args, "--add-header", "Referer:https://www.youtube.com/")
+	
+	// Add base arguments
+	args = append(args, baseArgs...)
+	
+	return args
+}
+
 // searchYouTubeWithYtDlp searches YouTube using yt-dlp
 func searchYouTubeWithYtDlp(query string) ([]*SongResult, error) {
 	// Use yt-dlp to search and get video info
 	// yt-dlp --flat-playlist --print "%(id)s|%(title)s|%(duration)s" "ytsearch5:query"
 	searchQuery := fmt.Sprintf("ytsearch5:%s", query)
 	cmd := exec.Command("yt-dlp",
-		"--flat-playlist",
-		"--print", "%(id)s|%(title)s|%(duration)s",
-		searchQuery,
+		buildYtDlpArgs(
+			"--flat-playlist",
+			"--print", "%(id)s|%(title)s|%(duration)s",
+			searchQuery,
+		)...,
 	)
 
 	output, err := cmd.CombinedOutput()
