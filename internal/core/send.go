@@ -166,10 +166,12 @@ func SendFormats(
 		sentMessages = append(sentMessages, *msg)
 	} else {
 		// Multiple media items - send as media group
-		// Split into batches based on size (Telegram limit is 50MB per media group)
+		// Split into batches of 2-3 videos per group for carousels
+		const batchSize = 3 // Send 3 videos per group (or 2 if needed for size constraints)
 		const maxBatchSizeBytes = 48 * 1024 * 1024 // 48 MB (safety margin below 50MB limit)
-		const maxBatchCount = 10 // Telegram's max items per media group
-
+		
+		carouselCaption := "📥 @savefasterbot orqali yuklab olindi."
+		
 		var batches [][]*models.DownloadedFormat
 		var currentBatch []*models.DownloadedFormat
 		var currentBatchSize int64
@@ -188,9 +190,14 @@ func SendFormats(
 				fileSize = f.Format.FileSize
 			}
 
-			// Check if adding this file would exceed size limit, or if batch is at max count
-			if len(currentBatch) >= maxBatchCount || (currentBatchSize+fileSize > maxBatchSizeBytes && len(currentBatch) > 0) {
-				// Start a new batch
+			// Check if adding this file would exceed size limit
+			if currentBatchSize+fileSize > maxBatchSizeBytes && len(currentBatch) > 0 {
+				// Start a new batch due to size
+				batches = append(batches, currentBatch)
+				currentBatch = []*models.DownloadedFormat{f}
+				currentBatchSize = fileSize
+			} else if len(currentBatch) >= batchSize {
+				// Start a new batch due to count (2-3 items per batch)
 				batches = append(batches, currentBatch)
 				currentBatch = []*models.DownloadedFormat{f}
 				currentBatchSize = fileSize
@@ -208,16 +215,16 @@ func SendFormats(
 
 		// If no batches created (shouldn't happen), fall back to count-based chunking
 		if len(batches) == 0 {
-			batches = slices.Collect(slices.Chunk(formats, maxBatchCount))
+			batches = slices.Collect(slices.Chunk(formats, batchSize))
 		}
 
 		for batchIdx, chunk := range batches {
 			var inputMediaList []gotgbot.InputMedia
 			for i, f := range chunk {
 				var caption string
-				if i == 0 && batchIdx == 0 {
-					// Only add caption to first item of first batch
-					caption = options.Caption
+				// Add carousel caption to first item of each batch
+				if i == 0 {
+					caption = carouselCaption
 				}
 				inputMedia, err := f.Format.GetInputMedia(
 					f.FilePath, f.ThumbnailFilePath,
@@ -246,15 +253,15 @@ func SendFormats(
 						firstHalf := chunk[:half]
 						secondHalf := chunk[half:]
 
-						// Send first half
-						sentMsgs1, err1 := sendMediaGroupBatch(bot, chatID, firstHalf, options.Caption, options.IsSpoiler, messageOptions, batchIdx == 0)
+						// Send first half with caption
+						sentMsgs1, err1 := sendMediaGroupBatch(bot, chatID, firstHalf, carouselCaption, options.IsSpoiler, messageOptions, true)
 						if err1 != nil {
 							return nil, fmt.Errorf("failed to send split batch: %w", err1)
 						}
 						sentMessages = append(sentMessages, sentMsgs1...)
 
-						// Send second half
-						sentMsgs2, err2 := sendMediaGroupBatch(bot, chatID, secondHalf, "", options.IsSpoiler, messageOptions, false)
+						// Send second half with caption
+						sentMsgs2, err2 := sendMediaGroupBatch(bot, chatID, secondHalf, carouselCaption, options.IsSpoiler, messageOptions, true)
 						if err2 != nil {
 							return nil, fmt.Errorf("failed to send split batch: %w", err2)
 						}
