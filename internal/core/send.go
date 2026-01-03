@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
@@ -165,13 +166,57 @@ func SendFormats(
 		sentMessages = append(sentMessages, *msg)
 	} else {
 		// Multiple media items - send as media group
-		mediaGroupChunks := slices.Collect(slices.Chunk(formats, 10))
+		// Split into batches based on size (Telegram limit is 50MB per media group)
+		const maxBatchSizeBytes = 48 * 1024 * 1024 // 48 MB (safety margin below 50MB limit)
+		const maxBatchCount = 10 // Telegram's max items per media group
 
-		for _, chunk := range mediaGroupChunks {
+		var batches [][]*models.DownloadedFormat
+		var currentBatch []*models.DownloadedFormat
+		var currentBatchSize int64
+
+		for _, f := range formats {
+			// Get file size
+			var fileSize int64
+			if f.FilePath != "" {
+				if info, err := os.Stat(f.FilePath); err == nil {
+					fileSize = info.Size()
+				} else if f.Format != nil {
+					// Fallback to format file size if available
+					fileSize = f.Format.FileSize
+				}
+			} else if f.Format != nil {
+				fileSize = f.Format.FileSize
+			}
+
+			// Check if adding this file would exceed size limit, or if batch is at max count
+			if len(currentBatch) >= maxBatchCount || (currentBatchSize+fileSize > maxBatchSizeBytes && len(currentBatch) > 0) {
+				// Start a new batch
+				batches = append(batches, currentBatch)
+				currentBatch = []*models.DownloadedFormat{f}
+				currentBatchSize = fileSize
+			} else {
+				// Add to current batch
+				currentBatch = append(currentBatch, f)
+				currentBatchSize += fileSize
+			}
+		}
+
+		// Add the last batch if it has items
+		if len(currentBatch) > 0 {
+			batches = append(batches, currentBatch)
+		}
+
+		// If no batches created (shouldn't happen), fall back to count-based chunking
+		if len(batches) == 0 {
+			batches = slices.Collect(slices.Chunk(formats, maxBatchCount))
+		}
+
+		for batchIdx, chunk := range batches {
 			var inputMediaList []gotgbot.InputMedia
 			for i, f := range chunk {
 				var caption string
-				if i == 0 {
+				if i == 0 && batchIdx == 0 {
+					// Only add caption to first item of first batch
 					caption = options.Caption
 				}
 				inputMedia, err := f.Format.GetInputMedia(
@@ -192,6 +237,31 @@ func SendFormats(
 				messageOptions,
 			)
 			if err != nil {
+				// If error is "Request Entity Too Large", try splitting this batch further
+				errStr := strings.ToLower(err.Error())
+				if strings.Contains(errStr, "entity too large") || strings.Contains(errStr, "413") || strings.Contains(errStr, "request entity too large") {
+					// Split this batch in half and retry recursively
+					if len(chunk) > 1 {
+						half := len(chunk) / 2
+						firstHalf := chunk[:half]
+						secondHalf := chunk[half:]
+
+						// Send first half
+						sentMsgs1, err1 := sendMediaGroupBatch(bot, chatID, firstHalf, options.Caption, options.IsSpoiler, messageOptions, batchIdx == 0)
+						if err1 != nil {
+							return nil, fmt.Errorf("failed to send split batch: %w", err1)
+						}
+						sentMessages = append(sentMessages, sentMsgs1...)
+
+						// Send second half
+						sentMsgs2, err2 := sendMediaGroupBatch(bot, chatID, secondHalf, "", options.IsSpoiler, messageOptions, false)
+						if err2 != nil {
+							return nil, fmt.Errorf("failed to send split batch: %w", err2)
+						}
+						sentMessages = append(sentMessages, sentMsgs2...)
+						continue
+					}
+				}
 				return nil, fmt.Errorf("failed to send media group: %w", err)
 			}
 
@@ -229,6 +299,44 @@ func SendFormats(
 		}
 	}
 	return sentMessages, nil
+}
+
+// sendMediaGroupBatch sends a single batch of media items as a media group
+func sendMediaGroupBatch(
+	bot *gotgbot.Bot,
+	chatID int64,
+	chunk []*models.DownloadedFormat,
+	caption string,
+	isSpoiler bool,
+	messageOptions *gotgbot.SendMediaGroupOpts,
+	includeCaption bool,
+) ([]gotgbot.Message, error) {
+	var inputMediaList []gotgbot.InputMedia
+	for i, f := range chunk {
+		var cap string
+		if i == 0 && includeCaption {
+			cap = caption
+		}
+		inputMedia, err := f.Format.GetInputMedia(
+			f.FilePath, f.ThumbnailFilePath,
+			cap, isSpoiler,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to get input media: %w", err)
+		}
+		inputMediaList = append(inputMediaList, inputMedia)
+	}
+
+	msgs, err := bot.SendMediaGroup(
+		chatID,
+		inputMediaList,
+		messageOptions,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return msgs, nil
 }
 
 func SendInlineFormats(
