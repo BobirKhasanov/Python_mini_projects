@@ -218,7 +218,7 @@ func SendFormats(
 			batches = slices.Collect(slices.Chunk(formats, batchSize))
 		}
 
-		for batchIdx, chunk := range batches {
+		for _, chunk := range batches {
 			var inputMediaList []gotgbot.InputMedia
 			for i, f := range chunk {
 				var caption string
