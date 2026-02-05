@@ -316,14 +316,14 @@ func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 	// Get API key from config, fallback to default if not set
 	saverAPIKey := config.Env.SaverAPIKey
 	if saverAPIKey == "" {
-		saverAPIKey = "912AE068A3FAA31DD966B86C076DD9BA" // Default fallback
+		saverAPIKey = "sk_mla2ili5_69a95e19d22c61c688c1d1c9f68d208ca2e25a8aca7649ca7f51d164b16d723b" // Default fallback
 	}
 	
-	// Try multiple saver API endpoints
+	// Try saverapi.net endpoints
 	apiEndpoints := []string{
-		fmt.Sprintf("https://api.savefrom.net/v1/download?url=%s&key=%s", ctx.ContentURL, saverAPIKey),
-		fmt.Sprintf("https://fastsaverapi.com/download-instagram?url=%s&token=%s", ctx.ContentURL, saverAPIKey),
-		fmt.Sprintf("https://api.savefrom.net/api/convert?url=%s&key=%s", ctx.ContentURL, saverAPIKey),
+		fmt.Sprintf("https://saverapi.net/api/v1/download?url=%s&token=%s", ctx.ContentURL, saverAPIKey),
+		fmt.Sprintf("https://saverapi.net/api/download?url=%s&token=%s", ctx.ContentURL, saverAPIKey),
+		fmt.Sprintf("https://saverapi.net/api/instagram?url=%s&token=%s", ctx.ContentURL, saverAPIKey),
 	}
 	
 	var lastErr error
