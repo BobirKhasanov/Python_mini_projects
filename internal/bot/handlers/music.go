@@ -131,13 +131,14 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Send processing message
-	statusMsg, err := bot.SendMessage(chatID, "🎵 **Qo'shiq aniqlanmoqda...**\n\n⏳ Iltimos, kuting...", &gotgbot.SendMessageOpts{
+	statusMsg, err := bot.SendMessage(chatID, "⏳", &gotgbot.SendMessageOpts{
 		ParseMode: gotgbot.ParseModeMarkdown,
 	})
 	if err != nil {
 		logger.L.Errorf("failed to send status message: %v", err)
 		return ext.EndGroups
 	}
+	defer statusMsg.Delete(bot, nil) // Auto-delete after sending song variants
 
 	// Get file info to construct public URL (Telegram file URLs are publicly accessible)
 	videoFile, err := bot.GetFile(video.FileId, nil)
@@ -270,17 +271,14 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 	}
 
-	// Update status message with song variants
-	_, _, err = statusMsg.EditText(bot, resultText, &gotgbot.EditMessageTextOpts{
+	// Delete the status message and send song variants
+	statusMsg.Delete(bot, nil)
+	_, err = bot.SendMessage(chatID, resultText, &gotgbot.SendMessageOpts{
 		ParseMode:   gotgbot.ParseModeHTML,
 		ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
 	})
 	if err != nil {
-		logger.L.Errorf("Failed to edit message with song variants: %v", err)
-		bot.SendMessage(chatID, resultText, &gotgbot.SendMessageOpts{
-			ParseMode:   gotgbot.ParseModeHTML,
-			ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
-		})
+		logger.L.Errorf("Failed to send song variants: %v", err)
 	}
 
 	return ext.EndGroups
@@ -462,7 +460,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 	chatID := msg.GetChat().Id
 
-	statusMsg, err := bot.SendMessage(chatID, "📥 **Qo'shiq yuklanmoqda...**", &gotgbot.SendMessageOpts{
+	statusMsg, err := bot.SendMessage(chatID, "⏳", &gotgbot.SendMessageOpts{
 		ParseMode: gotgbot.ParseModeMarkdown,
 	})
 	if err != nil {
