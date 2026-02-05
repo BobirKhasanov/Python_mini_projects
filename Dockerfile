@@ -5,8 +5,8 @@ ENV GOCACHE=/root/.cache/go-build
 RUN apk add --no-cache \
         --repository="https://dl-cdn.alpinelinux.org/alpine/edge/main" \
         --repository="https://dl-cdn.alpinelinux.org/alpine/edge/community" \
-        "build-base=0.5-r3" \
-        "libheif-dev=1.20.2-r1"
+        build-base \
+        libheif-dev
 
 WORKDIR /app
 
@@ -31,8 +31,8 @@ WORKDIR /app
 RUN apk add --no-cache \
         --repository="https://dl-cdn.alpinelinux.org/alpine/edge/main" \
         --repository="https://dl-cdn.alpinelinux.org/alpine/edge/community" \
-        ffmpeg=8.0.1-r0 \
-        libheif=1.20.2-r1 \
+        ffmpeg \
+        libheif \
         python3 \
         py3-pip \
         py3-setuptools \
