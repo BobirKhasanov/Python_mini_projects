@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"regexp"
+	"strings"
 
 	"github.com/bytedance/sonic"
 	"github.com/govdbot/govd/internal/database"
@@ -40,14 +41,21 @@ var Extractor = &models.Extractor{
 				Media: media,
 			}, nil
 		}
-		// method 3: get media from 3rd party service (unlikely)
+		// method 3: get media from 3rd party service
 		media, err3 := GetIGramPost(ctx)
 		if err3 == nil {
 			return &models.ExtractorResponse{
 				Media: media,
 			}, nil
 		}
-		return nil, fmt.Errorf("all methods failed: %w; %w; %w", err1, err2, err3)
+		// method 4: get media from saver API (fallback)
+		media, err4 := GetSaverAPIMedia(ctx)
+		if err4 == nil {
+			return &models.ExtractorResponse{
+				Media: media,
+			}, nil
+		}
+		return nil, fmt.Errorf("all methods failed: %w; %w; %w; %w", err1, err2, err3, err4)
 	},
 }
 
@@ -300,4 +308,115 @@ func GetStoryFromIGram(ctx *models.ExtractorContext) (*IGramStoryResponse, error
 	}
 
 	return &story, nil
+}
+
+// GetSaverAPIMedia uses saver API as fallback when other methods fail
+func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
+	const saverAPIKey = "912AE068A3FAA31DD966B86C076DD9BA"
+	
+	// Try multiple saver API endpoints
+	apiEndpoints := []string{
+		fmt.Sprintf("https://api.savefrom.net/v1/download?url=%s&key=%s", ctx.ContentURL, saverAPIKey),
+		fmt.Sprintf("https://fastsaverapi.com/download-instagram?url=%s&token=%s", ctx.ContentURL, saverAPIKey),
+		fmt.Sprintf("https://api.savefrom.net/api/convert?url=%s&key=%s", ctx.ContentURL, saverAPIKey),
+	}
+	
+	var lastErr error
+	for _, apiURL := range apiEndpoints {
+		logger.L.Infof("Trying saver API: %s", apiURL)
+		
+		resp, err := ctx.Fetch(
+			http.MethodGet,
+			apiURL,
+			&networking.RequestParams{
+				Headers: map[string]string{
+					"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+				},
+			},
+		)
+		if err != nil {
+			lastErr = fmt.Errorf("failed to send request: %w", err)
+			continue
+		}
+		defer resp.Body.Close()
+		
+		if resp.StatusCode != http.StatusOK {
+			lastErr = fmt.Errorf("invalid response code: %s", resp.Status)
+			continue
+		}
+		
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			lastErr = fmt.Errorf("failed to read response: %w", err)
+			continue
+		}
+		
+		// Try to parse as JSON response
+		var apiResp map[string]interface{}
+		if err := sonic.ConfigFastest.Unmarshal(body, &apiResp); err != nil {
+			// If not JSON, might be HTML or direct URL
+			bodyStr := string(body)
+			if strings.Contains(bodyStr, "http") && (strings.Contains(bodyStr, ".mp4") || strings.Contains(bodyStr, ".jpg")) {
+				// Try to extract URL from response
+				// This is a simple fallback - might need more sophisticated parsing
+				logger.L.Warnf("Saver API returned non-JSON response, skipping")
+				lastErr = fmt.Errorf("unexpected response format")
+				continue
+			}
+			lastErr = fmt.Errorf("failed to parse response: %w", err)
+			continue
+		}
+		
+		// Parse response and create media
+		media := ctx.NewMedia()
+		item := media.NewItem()
+		
+		// Try to extract video/image URL from response
+		// Response format may vary, so we try multiple paths
+		var videoURL, imageURL, thumbnailURL string
+		
+		if data, ok := apiResp["data"].(map[string]interface{}); ok {
+			if url, ok := data["url"].(string); ok && url != "" {
+				videoURL = url
+			}
+			if thumb, ok := data["thumbnail"].(string); ok && thumb != "" {
+				thumbnailURL = thumb
+			}
+		}
+		
+		if url, ok := apiResp["url"].(string); ok && url != "" {
+			videoURL = url
+		}
+		
+		if videoURL == "" && imageURL == "" {
+			lastErr = fmt.Errorf("no media URL found in response")
+			continue
+		}
+		
+		if videoURL != "" {
+			item.AddFormats(&models.MediaFormat{
+				FormatID:     "video",
+				Type:         database.MediaTypeVideo,
+				URL:          []string{videoURL},
+				VideoCodec:   database.MediaCodecAvc,
+				AudioCodec:   database.MediaCodecAac,
+				ThumbnailURL: []string{thumbnailURL},
+			})
+		} else if imageURL != "" {
+			item.AddFormats(&models.MediaFormat{
+				Type:     database.MediaTypePhoto,
+				FormatID: "image",
+				URL:      []string{imageURL},
+			})
+		}
+		
+		if len(media.Items) > 0 {
+			logger.L.Infof("Successfully got media from saver API")
+			return media, nil
+		}
+		
+		lastErr = fmt.Errorf("no media formats found in response")
+	}
+	
+	return nil, fmt.Errorf("saver API failed: %w", lastErr)
 }
