@@ -491,44 +491,45 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		
 		logger.L.Infof("Downloading audio from: %s", songURL)
 		
+		// Use simple yt-dlp command
 		cmd := exec.Command("yt-dlp",
-			buildYtDlpArgs(
+			"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
+			"--no-playlist",
+			"--embed-metadata",
+			"--no-warnings",
+			"-o", audioPath,
+			songURL,
+		)
+		
+		output, err := cmd.CombinedOutput()
+		
+		// If direct download fails, try with conversion
+		if err != nil {
+			logger.L.Warnf("yt-dlp direct download failed, trying with conversion: %v, output: %s", err, string(output))
+			
+			cmd = exec.Command("yt-dlp",
 				"-f", "bestaudio/best",
 				"-x",
 				"--audio-format", "m4a",
 				"--audio-quality", "128K",
 				"--no-playlist",
 				"--embed-metadata",
+				"--no-warnings",
 				"-o", audioPath,
 				songURL,
-			)...,
-		)
-		
-		output, err := cmd.CombinedOutput()
-		
-		if err != nil {
-			logger.L.Warnf("yt-dlp conversion failed, trying without conversion: %v, output: %s", err, string(output))
-			
-			cmd = exec.Command("yt-dlp",
-				buildYtDlpArgs(
-					"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
-					"--no-playlist",
-					"--embed-metadata",
-					"-o", audioPath,
-					songURL,
-				)...,
 			)
 			
 			output, err = cmd.CombinedOutput()
 			if err != nil {
 				logger.L.Errorf("yt-dlp failed: %v, output: %s", err, string(output))
-				_, _, editErr := statusMsg.EditText(bot, 
+				statusMsg.Delete(bot, nil)
+				_, err = bot.SendMessage(chatID, 
 					"❌ **Xatolik**\n\nQo'shiqni yuklab bo'lmadi. Iltimos, qayta urinib ko'ring.",
-					&gotgbot.EditMessageTextOpts{
+					&gotgbot.SendMessageOpts{
 						ParseMode: gotgbot.ParseModeMarkdown,
 					})
-				if editErr != nil {
-					bot.SendMessage(chatID, "❌ Qo'shiqni yuklab bo'lmadi.", nil)
+				if err != nil {
+					logger.L.Errorf("Failed to send error message: %v", err)
 				}
 				return ext.EndGroups
 			}
@@ -538,12 +539,15 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		for _, file := range files {
 			if !file.IsDir() {
 				name := strings.ToLower(file.Name())
+				// Check for audio file extensions, including .mp4 which yt-dlp may download
 				if strings.HasSuffix(name, ".m4a") || 
 				   strings.HasSuffix(name, ".mp3") || 
+				   strings.HasSuffix(name, ".mp4") ||
 				   strings.HasSuffix(name, ".ogg") ||
 				   strings.HasSuffix(name, ".webm") ||
 				   strings.HasSuffix(name, ".opus") {
 					audioFile = filepath.Join(tempDir, file.Name())
+					logger.L.Debugf("Found audio file: %s", audioFile)
 					break
 				}
 			}
@@ -589,23 +593,40 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Infof("Audio downloaded successfully: %s", audioFile)
 	}
 	
+	// Extract metadata from YouTube using simple yt-dlp command
 	if videoID != "" {
 		cmd := exec.Command("yt-dlp",
-			buildYtDlpArgs(
-				"--print", "%(artist)s|%(title)s",
-				"--no-playlist",
-				"--no-warnings",
-				songURL,
-			)...,
+			"--print", "%(artist)s|%(title)s",
+			"--no-playlist",
+			"--no-warnings",
+			songURL,
 		)
 		output, err := cmd.CombinedOutput()
 		if err == nil {
-			parts := strings.Split(strings.TrimSpace(string(output)), "|")
-			if len(parts) >= 2 {
-				artist = strings.TrimSpace(parts[0])
-				title = strings.TrimSpace(parts[1])
-				if artist == "NA" || artist == "" {
-					if strings.Contains(title, " - ") {
+			outputStr := strings.TrimSpace(string(output))
+			if outputStr != "" && outputStr != "NA|NA" {
+				parts := strings.Split(outputStr, "|")
+				if len(parts) >= 2 {
+					artist = strings.TrimSpace(parts[0])
+					title = strings.TrimSpace(parts[1])
+					// Clean up "NA" values
+					if artist == "NA" {
+						artist = ""
+					}
+					if title == "NA" {
+						title = ""
+					}
+					// If artist is empty but title contains " - ", try to extract artist from title
+					if artist == "" && strings.Contains(title, " - ") {
+						titleParts := strings.SplitN(title, " - ", 2)
+						if len(titleParts) == 2 {
+							artist = strings.TrimSpace(titleParts[0])
+							title = strings.TrimSpace(titleParts[1])
+						}
+					}
+				} else if len(parts) == 1 {
+					title = strings.TrimSpace(parts[0])
+					if title != "NA" && strings.Contains(title, " - ") {
 						titleParts := strings.SplitN(title, " - ", 2)
 						if len(titleParts) == 2 {
 							artist = strings.TrimSpace(titleParts[0])
@@ -613,16 +634,10 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 						}
 					}
 				}
-			} else if len(parts) == 1 {
-				title = strings.TrimSpace(parts[0])
-				if strings.Contains(title, " - ") {
-					titleParts := strings.SplitN(title, " - ", 2)
-					if len(titleParts) == 2 {
-						artist = strings.TrimSpace(titleParts[0])
-						title = strings.TrimSpace(titleParts[1])
-					}
-				}
+				logger.L.Infof("Extracted metadata: artist='%s', title='%s'", artist, title)
 			}
+		} else {
+			logger.L.Warnf("Failed to extract metadata: %v, output: %s", err, string(output))
 		}
 	}
 	
