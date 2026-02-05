@@ -62,6 +62,9 @@ func loadFromEnv() {
 	parseEnvString("AUDD_TOKEN", &Env.AuddToken, false)
 	parseEnvString("FASTSAVERAPI_TOKEN", &Env.FastSaverAPIToken, false)
 	
+	// Instagram download APIs
+	parseEnvString("SAVER_API_KEY", &Env.SaverAPIKey, false)
+	
 	// Upstash Redis
 	parseEnvString("UPSTASH_REDIS_REST_URL", &Env.UpstashRedisURL, false)
 	parseEnvString("UPSTASH_REDIS_REST_TOKEN", &Env.UpstashRedisToken, false)

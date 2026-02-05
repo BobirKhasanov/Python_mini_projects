@@ -54,6 +54,9 @@ type EnvConfig struct {
 	AuddToken         string
 	FastSaverAPIToken string
 
+	// Instagram download APIs
+	SaverAPIKey string
+
 	// Upstash Redis
 	UpstashRedisURL   string
 	UpstashRedisToken string

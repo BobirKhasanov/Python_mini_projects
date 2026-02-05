@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/bytedance/sonic"
+	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/database"
 	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/models"
@@ -312,7 +313,11 @@ func GetStoryFromIGram(ctx *models.ExtractorContext) (*IGramStoryResponse, error
 
 // GetSaverAPIMedia uses saver API as fallback when other methods fail
 func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
-	const saverAPIKey = "912AE068A3FAA31DD966B86C076DD9BA"
+	// Get API key from config, fallback to default if not set
+	saverAPIKey := config.Env.SaverAPIKey
+	if saverAPIKey == "" {
+		saverAPIKey = "912AE068A3FAA31DD966B86C076DD9BA" // Default fallback
+	}
 	
 	// Try multiple saver API endpoints
 	apiEndpoints := []string{
