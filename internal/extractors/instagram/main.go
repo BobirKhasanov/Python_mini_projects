@@ -319,11 +319,11 @@ func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 		saverAPIKey = "sk_mla2ili5_69a95e19d22c61c688c1d1c9f68d208ca2e25a8aca7649ca7f51d164b16d723b" // Default fallback
 	}
 	
-	// Try saverapi.net endpoints
+	// Try saverapi.net endpoints with Bearer token authentication
 	apiEndpoints := []string{
-		fmt.Sprintf("https://saverapi.net/api/v1/download?url=%s&token=%s", ctx.ContentURL, saverAPIKey),
-		fmt.Sprintf("https://saverapi.net/api/download?url=%s&token=%s", ctx.ContentURL, saverAPIKey),
-		fmt.Sprintf("https://saverapi.net/api/instagram?url=%s&token=%s", ctx.ContentURL, saverAPIKey),
+		fmt.Sprintf("https://saverapi.net/api/v1/download?url=%s", ctx.ContentURL),
+		fmt.Sprintf("https://saverapi.net/api/download?url=%s", ctx.ContentURL),
+		fmt.Sprintf("https://saverapi.net/api/instagram?url=%s", ctx.ContentURL),
 	}
 	
 	var lastErr error
@@ -335,7 +335,8 @@ func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 			apiURL,
 			&networking.RequestParams{
 				Headers: map[string]string{
-					"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+					"Authorization": fmt.Sprintf("Bearer %s", saverAPIKey),
+					"User-Agent":     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
 				},
 			},
 		)
