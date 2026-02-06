@@ -316,13 +316,6 @@ func DownloadYtDlpFormat(videoURL, formatID, outputPath string) error {
 	}
 	
 	return fmt.Errorf("all player clients failed for download, last error: %w", lastErr)
-
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("yt-dlp download failed: %w, output: %s", err, string(output))
-	}
-
-	return nil
 }
 
 // ParseYtDlpURL parses a ytdlp:// URL and returns video URL and format ID
