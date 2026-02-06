@@ -19,7 +19,10 @@ import (
 	"github.com/govdbot/govd/internal/cache"
 	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/logger"
+	"github.com/govdbot/govd/internal/localization"
 	"github.com/govdbot/govd/internal/music"
+	"github.com/govdbot/govd/internal/util"
+	"github.com/nicksnyder/go-i18n/v2/i18n"
 )
 
 // Fallback in-memory cache for URL mapping (used when Redis is not available)
