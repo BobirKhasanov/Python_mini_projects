@@ -46,9 +46,7 @@ SilentModeButton = "jimjit rejim"
 SilentModeSettingsMessage = "yoqilganda, bot xato xabarlarini yubormaydi"
 StartMessage = "{{.Name}} @savefasterbot ga xush kelibsiz, turli ijtimoiy platformalardan kontent yuklab olish uchun ochiq manbali telegram bot"
 SupportedExtractorsMessage = "bot tomonidan qo'llab-quvvatlanadigan ekstraktorlar ro'yxati"
-LanguageSelectionMessage = "Assalomu alaykum, iltimos tilni tanlang.
-Здравствуйте, пожалуйста, выберите язык.
-Hello, please select a language."
+LanguageSelectionMessage = "Assalomu alaykum, iltimos tilni tanlang.\nЗдравствуйте, пожалуйста, выберите язык.\nHello, please select a language."
 WelcomeMessage = "🔥 Assalomu alaykum. @savefasterbot ga Xush kelibsiz. Bot orqali quyidagilarni yuklab olishingiz mumkin:\n\n• 9GAG\n• Instagram - post va IGTV\n• Pinterest - suv belgisiz video va rasmlar\n• Reddit\n• SoundCloud\n• Threads\n• TikTok - suv belgisiz video\n• Twitter (X)\n\n🚀 Yuklab olmoqchi bo'lgan videoga havolani yuboring!"
 DownloadedViaBotCaption = "📥 @savefasterbot orqali yuklab olindi."
 DownloadMusicButton = "🎵 Qo'shiqni yuklab olish"
