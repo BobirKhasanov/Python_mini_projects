@@ -651,9 +651,13 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Infof("Audio downloaded successfully: %s", audioFile)
 	}
 	
-	// Extract metadata from YouTube using simple yt-dlp command
+	// Extract metadata from YouTube using yt-dlp command with bypass options
 	// Always try to extract metadata, not just when videoID is found
+	// Use same bypass options as download to avoid bot detection
 	cmd := exec.Command("yt-dlp",
+		"--extractor-args", "youtube:player_client=android",
+		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+		"--add-header", "Referer:https://www.youtube.com/",
 		"--print", "%(artist)s|%(title)s",
 		"--no-playlist",
 		"--no-warnings",

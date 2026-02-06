@@ -184,7 +184,9 @@ other = "список экстракторов, поддерживаемых б�
 
 [LanguageSelectionMessage]
 hash = "sha1-1234567890abcdef1234567890abcdef12345678"
-other = "Assalomu alaykum, iltimos tilni tanlang.\nЗдравствуйте, пожалуйста выберите язык.\nHello, please select a language."
+other = "Assalomu alaykum, iltimos tilni tanlang.
+Здравствуйте, пожалуйста, выберите язык.
+Hello, please select a language."
 
 [WelcomeMessage]
 hash = "sha1-1234567890abcdef1234567890abcdef12345679"
