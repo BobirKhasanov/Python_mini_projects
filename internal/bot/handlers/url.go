@@ -37,11 +37,6 @@ func URLHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	defer extractorCtx.CancelFunc()
 
-	// Skip YouTube videos and shorts (disable YouTube downloads)
-	if extractorCtx.Extractor.ID == "youtube" {
-		return ext.EndGroups
-	}
-
 	chat, err := util.ChatFromContext(ctx)
 	if err != nil {
 		logger.L.Errorf("failed to get settings from context: %v", err)
