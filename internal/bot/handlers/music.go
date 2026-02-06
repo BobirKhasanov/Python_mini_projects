@@ -594,51 +594,50 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 	
 	// Extract metadata from YouTube using simple yt-dlp command
-	if videoID != "" {
-		cmd := exec.Command("yt-dlp",
-			"--print", "%(artist)s|%(title)s",
-			"--no-playlist",
-			"--no-warnings",
-			songURL,
-		)
-		output, err := cmd.CombinedOutput()
-		if err == nil {
-			outputStr := strings.TrimSpace(string(output))
-			if outputStr != "" && outputStr != "NA|NA" {
-				parts := strings.Split(outputStr, "|")
-				if len(parts) >= 2 {
-					artist = strings.TrimSpace(parts[0])
-					title = strings.TrimSpace(parts[1])
-					// Clean up "NA" values
-					if artist == "NA" {
-						artist = ""
-					}
-					if title == "NA" {
-						title = ""
-					}
-					// If artist is empty but title contains " - ", try to extract artist from title
-					if artist == "" && strings.Contains(title, " - ") {
-						titleParts := strings.SplitN(title, " - ", 2)
-						if len(titleParts) == 2 {
-							artist = strings.TrimSpace(titleParts[0])
-							title = strings.TrimSpace(titleParts[1])
-						}
-					}
-				} else if len(parts) == 1 {
-					title = strings.TrimSpace(parts[0])
-					if title != "NA" && strings.Contains(title, " - ") {
-						titleParts := strings.SplitN(title, " - ", 2)
-						if len(titleParts) == 2 {
-							artist = strings.TrimSpace(titleParts[0])
-							title = strings.TrimSpace(titleParts[1])
-						}
+	// Always try to extract metadata, not just when videoID is found
+	cmd := exec.Command("yt-dlp",
+		"--print", "%(artist)s|%(title)s",
+		"--no-playlist",
+		"--no-warnings",
+		songURL,
+	)
+	output, err := cmd.CombinedOutput()
+	if err == nil {
+		outputStr := strings.TrimSpace(string(output))
+		if outputStr != "" && outputStr != "NA|NA" {
+			parts := strings.Split(outputStr, "|")
+			if len(parts) >= 2 {
+				artist = strings.TrimSpace(parts[0])
+				title = strings.TrimSpace(parts[1])
+				// Clean up "NA" values
+				if artist == "NA" {
+					artist = ""
+				}
+				if title == "NA" {
+					title = ""
+				}
+				// If artist is empty but title contains " - ", try to extract artist from title
+				if artist == "" && strings.Contains(title, " - ") {
+					titleParts := strings.SplitN(title, " - ", 2)
+					if len(titleParts) == 2 {
+						artist = strings.TrimSpace(titleParts[0])
+						title = strings.TrimSpace(titleParts[1])
 					}
 				}
-				logger.L.Infof("Extracted metadata: artist='%s', title='%s'", artist, title)
+			} else if len(parts) == 1 {
+				title = strings.TrimSpace(parts[0])
+				if title != "NA" && strings.Contains(title, " - ") {
+					titleParts := strings.SplitN(title, " - ", 2)
+					if len(titleParts) == 2 {
+						artist = strings.TrimSpace(titleParts[0])
+						title = strings.TrimSpace(titleParts[1])
+					}
+				}
 			}
-		} else {
-			logger.L.Warnf("Failed to extract metadata: %v, output: %s", err, string(output))
+			logger.L.Infof("Extracted metadata: artist='%s', title='%s'", artist, title)
 		}
+	} else {
+		logger.L.Warnf("Failed to extract metadata: %v, output: %s", err, string(output))
 	}
 	
 	if title == "" {
