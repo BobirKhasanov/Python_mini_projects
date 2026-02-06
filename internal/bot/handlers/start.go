@@ -7,6 +7,7 @@ import (
 
 	"github.com/govdbot/govd/internal/database"
 	"github.com/govdbot/govd/internal/localization"
+	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/util"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
 
@@ -198,6 +199,9 @@ func LanguageSetHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return err
 	}
 	
+	// Answer callback query first
+	ctx.CallbackQuery.Answer(bot, nil)
+	
 	// Use selected language for welcome message
 	localizer := localization.New(languageCode)
 	keyboard := getStartKeyboard(bot, localizer, languageCode)
@@ -206,20 +210,34 @@ func LanguageSetHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		MessageID: localization.WelcomeMessage.ID,
 	})
 	
-	ctx.CallbackQuery.Answer(bot, nil)
-	_, _, err = ctx.EffectiveMessage.EditText(
-		bot, text,
-		&gotgbot.EditMessageTextOpts{
-			ReplyMarkup: keyboard,
-			ParseMode:   gotgbot.ParseModeHTML,
-		},
-	)
-	if err != nil {
-		// If edit fails, send new message
-		bot.SendMessage(ctx.EffectiveChat.Id, text, &gotgbot.SendMessageOpts{
+	// Try to edit the message
+	if ctx.EffectiveMessage != nil {
+		_, _, err = ctx.EffectiveMessage.EditText(
+			bot, text,
+			&gotgbot.EditMessageTextOpts{
+				ReplyMarkup: keyboard,
+				ParseMode:   gotgbot.ParseModeHTML,
+			},
+		)
+		if err != nil {
+			// If edit fails, send new message
+			_, err = bot.SendMessage(ctx.EffectiveChat.Id, text, &gotgbot.SendMessageOpts{
+				ReplyMarkup: keyboard,
+				ParseMode:   gotgbot.ParseModeHTML,
+			})
+			if err != nil {
+				logger.L.Errorf("Failed to send welcome message: %v", err)
+			}
+		}
+	} else {
+		// If no message to edit, send new message
+		_, err = bot.SendMessage(ctx.EffectiveChat.Id, text, &gotgbot.SendMessageOpts{
 			ReplyMarkup: keyboard,
 			ParseMode:   gotgbot.ParseModeHTML,
 		})
+		if err != nil {
+			logger.L.Errorf("Failed to send welcome message: %v", err)
+		}
 	}
 	
 	return nil
