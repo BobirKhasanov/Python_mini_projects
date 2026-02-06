@@ -57,6 +57,9 @@ type EnvConfig struct {
 	// Instagram download APIs
 	SaverAPIKey string
 
+	// YouTube download APIs
+	CobaltAPIURL string
+
 	// Upstash Redis
 	UpstashRedisURL   string
 	UpstashRedisToken string
