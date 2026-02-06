@@ -207,7 +207,7 @@ func SendFormats(
 				currentBatch = []*models.DownloadedFormat{f}
 				currentBatchSize = fileSize
 			} else if len(currentBatch) >= batchSize {
-				// Start a new batch due to count (2-3 items per batch)
+				// Start a new batch due to count (up to 10 items per batch, Telegram's limit)
 				batches = append(batches, currentBatch)
 				currentBatch = []*models.DownloadedFormat{f}
 				currentBatchSize = fileSize
