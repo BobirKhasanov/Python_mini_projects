@@ -320,16 +320,19 @@ func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 	}
 	
 	// Try saverapi.net endpoints with different authentication methods
-	// Try multiple authentication approaches
+	// Try multiple endpoint paths and authentication approaches
 	apiEndpoints := []struct {
 		url    string
 		method string
 		auth   string // "bearer", "header", "query", "body"
 	}{
-		{fmt.Sprintf("https://saverapi.net/api/v1/download?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
-		{fmt.Sprintf("https://saverapi.net/api/v1/download?url=%s&token=%s", ctx.ContentURL, saverAPIKey), http.MethodGet, "query"},
-		{fmt.Sprintf("https://saverapi.net/api/download?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
-		{fmt.Sprintf("https://saverapi.net/api/instagram?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		{fmt.Sprintf("https://saverapi.net/v1/download?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		{fmt.Sprintf("https://saverapi.net/v1/instagram?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		{fmt.Sprintf("https://saverapi.net/download?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		{fmt.Sprintf("https://saverapi.net/instagram?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		{fmt.Sprintf("https://api.saverapi.net/v1/download?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		{fmt.Sprintf("https://api.saverapi.net/download?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		{"https://saverapi.net/v1/download", http.MethodPost, "body"},
 		{"https://saverapi.net/api/v1/download", http.MethodPost, "body"},
 	}
 	
