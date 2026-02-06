@@ -319,25 +319,47 @@ func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 		saverAPIKey = "sk_mla2ili5_69a95e19d22c61c688c1d1c9f68d208ca2e25a8aca7649ca7f51d164b16d723b" // Default fallback
 	}
 	
-	// Try saverapi.net endpoints with Bearer token authentication
-	apiEndpoints := []string{
-		fmt.Sprintf("https://saverapi.net/api/v1/download?url=%s", ctx.ContentURL),
-		fmt.Sprintf("https://saverapi.net/api/download?url=%s", ctx.ContentURL),
-		fmt.Sprintf("https://saverapi.net/api/instagram?url=%s", ctx.ContentURL),
+	// Try saverapi.net endpoints with different authentication methods
+	// Try multiple authentication approaches
+	apiEndpoints := []struct {
+		url    string
+		method string
+		auth   string // "bearer", "header", "query", "body"
+	}{
+		{fmt.Sprintf("https://saverapi.net/api/v1/download?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		{fmt.Sprintf("https://saverapi.net/api/v1/download?url=%s&token=%s", ctx.ContentURL, saverAPIKey), http.MethodGet, "query"},
+		{fmt.Sprintf("https://saverapi.net/api/download?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		{fmt.Sprintf("https://saverapi.net/api/instagram?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		{"https://saverapi.net/api/v1/download", http.MethodPost, "body"},
 	}
 	
 	var lastErr error
-	for _, apiURL := range apiEndpoints {
-		logger.L.Infof("Trying saver API: %s", apiURL)
+	for _, endpoint := range apiEndpoints {
+		logger.L.Infof("Trying saver API: %s (method: %s, auth: %s)", endpoint.url, endpoint.method, endpoint.auth)
+		
+		headers := map[string]string{
+			"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+		}
+		
+		var body io.Reader
+		
+		switch endpoint.auth {
+		case "bearer":
+			headers["Authorization"] = fmt.Sprintf("Bearer %s", saverAPIKey)
+		case "header":
+			headers["X-API-Key"] = saverAPIKey
+			headers["Authorization"] = saverAPIKey
+		case "body":
+			headers["Content-Type"] = "application/json"
+			body = strings.NewReader(fmt.Sprintf(`{"url":"%s","token":"%s"}`, ctx.ContentURL, saverAPIKey))
+		}
 		
 		resp, err := ctx.Fetch(
-			http.MethodGet,
-			apiURL,
+			endpoint.method,
+			endpoint.url,
 			&networking.RequestParams{
-				Headers: map[string]string{
-					"Authorization": fmt.Sprintf("Bearer %s", saverAPIKey),
-					"User-Agent":     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-				},
+				Headers: headers,
+				Body:    body,
 			},
 		)
 		if err != nil {
@@ -351,7 +373,7 @@ func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 			continue
 		}
 		
-		body, err := io.ReadAll(resp.Body)
+		responseBody, err := io.ReadAll(resp.Body)
 		if err != nil {
 			lastErr = fmt.Errorf("failed to read response: %w", err)
 			continue
@@ -359,9 +381,9 @@ func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 		
 		// Try to parse as JSON response
 		var apiResp map[string]interface{}
-		if err := sonic.ConfigFastest.Unmarshal(body, &apiResp); err != nil {
+		if err := sonic.ConfigFastest.Unmarshal(responseBody, &apiResp); err != nil {
 			// If not JSON, might be HTML or direct URL
-			bodyStr := string(body)
+			bodyStr := string(responseBody)
 			if strings.Contains(bodyStr, "http") && (strings.Contains(bodyStr, ".mp4") || strings.Contains(bodyStr, ".jpg")) {
 				// Try to extract URL from response
 				// This is a simple fallback - might need more sophisticated parsing
