@@ -179,18 +179,48 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	if recognitionErr != nil || len(results) == 0 {
 		logger.L.Warnf("Music recognition failed: %v", recognitionErr)
-		errorMsg := "❌ **Qo'shiq topilmadi**\n\n"
+		
+		// Get chat to use correct language
+		chat, err := util.ChatFromContext(ctx)
+		if err != nil {
+			logger.L.Warnf("Failed to get chat from context: %v", err)
+			chat = nil
+		}
+		
+		// Use localized error messages based on chat language
+		language := "uz" // Default to Uzbek
+		if chat != nil && chat.Language != "" && chat.Language != "XX" {
+			language = chat.Language
+		}
+		localizer := localization.New(language)
+		
+		title := localizer.T(&i18n.LocalizeConfig{
+			MessageID: localization.MusicNotFoundTitle.ID,
+		})
+		
+		var body string
 		if recognitionErr != nil {
 			if strings.Contains(recognitionErr.Error(), "timeout") {
-				errorMsg += "Qo'shiqni aniqlash vaqti tugadi.\n\nVideo juda katta yoki xizmat sekin ishlamoqda.\n\nIltimos, qayta urinib ko'ring."
+				body = localizer.T(&i18n.LocalizeConfig{
+					MessageID: localization.MusicNotFoundTimeout.ID,
+				})
 			} else if strings.Contains(recognitionErr.Error(), "502") || strings.Contains(recognitionErr.Error(), "temporarily unavailable") {
-				errorMsg += "Musiqa aniqlash xizmati vaqtincha ishlamayapti.\n\nIltimos, bir necha daqiqa o'tgach qayta urinib ko'ring."
+				body = localizer.T(&i18n.LocalizeConfig{
+					MessageID: localization.MusicNotFoundServiceUnavailable.ID,
+				})
 			} else {
-				errorMsg += "Qo'shiq varianti topilmadi yoki xatolik yuz berdi.\n\nBoshqa video bilan urinib ko'ring."
+				body = localizer.T(&i18n.LocalizeConfig{
+					MessageID: localization.MusicNotFoundGeneric.ID,
+				})
 			}
 		} else {
-			errorMsg += "Qo'shiq varianti topilmadi.\n\nBoshqa video bilan urinib ko'ring."
+			body = localizer.T(&i18n.LocalizeConfig{
+				MessageID: localization.MusicNotFoundNoVariants.ID,
+			})
 		}
+		
+		errorMsg := title + "\n\n" + body
+		
 		// Edit status message with error (don't delete it)
 		_, _, editErr := statusMsg.EditText(bot, errorMsg, &gotgbot.EditMessageTextOpts{
 			ParseMode: gotgbot.ParseModeMarkdown,
@@ -345,11 +375,30 @@ func MusicSearchHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	results, err := music.SearchSong(query)
 	if err != nil || len(results) == 0 {
-		statusMsg.EditText(bot, 
-			fmt.Sprintf("❌ **Qo'shiq topilmadi**\n\n\"%s\" uchun natijalar topilmadi.", escapeMarkdown(query)),
-			&gotgbot.EditMessageTextOpts{
-				ParseMode: gotgbot.ParseModeMarkdown,
-			})
+		// Get chat to use correct language
+		chat, chatErr := util.ChatFromContext(ctx)
+		if chatErr != nil {
+			logger.L.Warnf("Failed to get chat from context: %v", chatErr)
+			chat = nil
+		}
+		
+		// Use localized error message based on chat language
+		language := "uz" // Default to Uzbek
+		if chat != nil && chat.Language != "" && chat.Language != "XX" {
+			language = chat.Language
+		}
+		localizer := localization.New(language)
+		
+		errorMsg := localizer.T(&i18n.LocalizeConfig{
+			MessageID: localization.MusicSearchNotFound.ID,
+			TemplateData: map[string]interface{}{
+				"Query": escapeMarkdown(query),
+			},
+		})
+		
+		statusMsg.EditText(bot, errorMsg, &gotgbot.EditMessageTextOpts{
+			ParseMode: gotgbot.ParseModeMarkdown,
+		})
 		return ext.EndGroups
 	}
 

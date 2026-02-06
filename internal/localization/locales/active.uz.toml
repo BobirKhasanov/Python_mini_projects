@@ -50,4 +50,10 @@ LanguageSelectionMessage = "Assalomu alaykum, iltimos tilni tanlang.\nЗдрав
 WelcomeMessage = "🔥 Assalomu alaykum. @savefasterbot ga Xush kelibsiz. Bot orqali quyidagilarni yuklab olishingiz mumkin:\n\n• 9GAG\n• Instagram - post va IGTV\n• Pinterest - suv belgisiz video va rasmlar\n• Reddit\n• SoundCloud\n• Threads\n• TikTok - suv belgisiz video\n• Twitter (X)\n\n🚀 Yuklab olmoqchi bo'lgan videoga havolani yuboring!"
 DownloadedViaBotCaption = "📥 @savefasterbot orqali yuklab olindi."
 DownloadMusicButton = "🎵 Qo'shiqni yuklab olish"
+MusicNotFoundTitle = "❌ **Qo'shiq topilmadi**"
+MusicNotFoundTimeout = "Qo'shiqni aniqlash vaqti tugadi.\n\nVideo juda katta yoki xizmat sekin ishlamoqda.\n\nIltimos, qayta urinib ko'ring."
+MusicNotFoundServiceUnavailable = "Musiqa aniqlash xizmati vaqtincha ishlamayapti.\n\nIltimos, bir necha daqiqa o'tgach qayta urinib ko'ring."
+MusicNotFoundGeneric = "Qo'shiq varianti topilmadi yoki xatolik yuz berdi.\n\nBoshqa video bilan urinib ko'ring."
+MusicNotFoundNoVariants = "Qo'shiq varianti topilmadi.\n\nBoshqa video bilan urinib ko'ring."
+MusicSearchNotFound = "❌ **Qo'shiq topilmadi**\n\n\"%s\" uchun natijalar topilmadi."
 

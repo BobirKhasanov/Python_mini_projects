@@ -211,4 +211,28 @@ var (
 		ID:    "DownloadMusicButton",
 		Other: "🎵 Qo'shiqni yuklab olish",
 	}
+	MusicNotFoundTitle = &i18n.Message{
+		ID:    "MusicNotFoundTitle",
+		Other: "❌ **Qo'shiq topilmadi**",
+	}
+	MusicNotFoundTimeout = &i18n.Message{
+		ID:    "MusicNotFoundTimeout",
+		Other: "Qo'shiqni aniqlash vaqti tugadi.\n\nVideo juda katta yoki xizmat sekin ishlamoqda.\n\nIltimos, qayta urinib ko'ring.",
+	}
+	MusicNotFoundServiceUnavailable = &i18n.Message{
+		ID:    "MusicNotFoundServiceUnavailable",
+		Other: "Musiqa aniqlash xizmati vaqtincha ishlamayapti.\n\nIltimos, bir necha daqiqa o'tgach qayta urinib ko'ring.",
+	}
+	MusicNotFoundGeneric = &i18n.Message{
+		ID:    "MusicNotFoundGeneric",
+		Other: "Qo'shiq varianti topilmadi yoki xatolik yuz berdi.\n\nBoshqa video bilan urinib ko'ring.",
+	}
+	MusicNotFoundNoVariants = &i18n.Message{
+		ID:    "MusicNotFoundNoVariants",
+		Other: "Qo'shiq varianti topilmadi.\n\nBoshqa video bilan urinib ko'ring.",
+	}
+	MusicSearchNotFound = &i18n.Message{
+		ID:    "MusicSearchNotFound",
+		Other: "❌ **Qo'shiq topilmadi**\n\n\"%s\" uchun natijalar topilmadi.",
+	}
 )

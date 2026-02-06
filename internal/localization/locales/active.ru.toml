@@ -197,3 +197,27 @@ other = "📥 Скачано через @savefasterbot."
 [DownloadMusicButton]
 hash = "sha1-1234567890abcdef1234567890abcdef12345681"
 other = "🎵 Скачать песню"
+
+[MusicNotFoundTitle]
+hash = "sha1-1234567890abcdef1234567890abcdef12345682"
+other = "❌ **Песня не найдена**"
+
+[MusicNotFoundTimeout]
+hash = "sha1-1234567890abcdef1234567890abcdef12345683"
+other = "Время определения песни истекло.\n\nВидео слишком большое или сервис работает медленно.\n\nПожалуйста, попробуйте еще раз."
+
+[MusicNotFoundServiceUnavailable]
+hash = "sha1-1234567890abcdef1234567890abcdef12345684"
+other = "Сервис распознавания музыки временно недоступен.\n\nПожалуйста, попробуйте через несколько минут."
+
+[MusicNotFoundGeneric]
+hash = "sha1-1234567890abcdef1234567890abcdef12345685"
+other = "Варианты песни не найдены или произошла ошибка.\n\nПопробуйте с другим видео."
+
+[MusicNotFoundNoVariants]
+hash = "sha1-1234567890abcdef1234567890abcdef12345686"
+other = "Варианты песни не найдены.\n\nПопробуйте с другим видео."
+
+[MusicSearchNotFound]
+hash = "sha1-1234567890abcdef1234567890abcdef12345687"
+other = "❌ **Песня не найдена**\n\nРезультаты для \"%s\" не найдены."
