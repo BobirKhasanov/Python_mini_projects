@@ -118,62 +118,51 @@ func CheckYtDlp() (bool, string) {
 	return true, version
 }
 
-// UpdateYtDlp updates yt-dlp to the latest version (non-blocking, best-effort)
+// UpdateYtDlp updates yt-dlp to the latest version using yt-dlp's built-in update command
 func UpdateYtDlp() error {
 	logger.L.Info("Attempting to update yt-dlp to latest version...")
 	
-	// Check if curl is available
-	if _, err := exec.LookPath("curl"); err != nil {
-		logger.L.Debug("curl not found, skipping yt-dlp update (rebuild Docker image to get latest)")
-		return fmt.Errorf("curl not available")
-	}
-	
-	// Check if we can write to /usr/local/bin (might be read-only in some containers)
-	testFile := "/usr/local/bin/.yt-dlp-update-test"
-	testCmd := exec.Command("touch", testFile)
-	if err := testCmd.Run(); err != nil {
-		// Clean up test file if it was created
-		os.Remove(testFile)
-		logger.L.Debug("Cannot write to /usr/local/bin, skipping yt-dlp update (rebuild Docker image to get latest)")
-		return fmt.Errorf("cannot write to /usr/local/bin")
-	}
-	os.Remove(testFile)
-	
-	// Download latest yt-dlp to temp location first
-	tempFile := "/tmp/yt-dlp-latest"
-	cmd := exec.Command("curl", "-L", "-f", "-s",
-		"https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp",
-		"-o", tempFile)
-	
-	output, err := cmd.CombinedOutput()
+	// Check if yt-dlp is available
+	ytdlpPath, err := exec.LookPath("yt-dlp")
 	if err != nil {
-		logger.L.Debugf("Failed to download yt-dlp: %v, output: %s", err, string(output))
-		return fmt.Errorf("failed to download yt-dlp: %w", err)
+		logger.L.Debug("yt-dlp not found in PATH, skipping update")
+		return fmt.Errorf("yt-dlp not found in PATH")
 	}
 	
-	// Move to final location
-	mvCmd := exec.Command("mv", tempFile, "/usr/local/bin/yt-dlp")
-	if err := mvCmd.Run(); err != nil {
-		os.Remove(tempFile)
-		logger.L.Debugf("Failed to move yt-dlp: %v", err)
-		return fmt.Errorf("failed to move yt-dlp: %w", err)
-	}
-	
-	// Make it executable
-	chmodCmd := exec.Command("chmod", "a+rx", "/usr/local/bin/yt-dlp")
-	if err := chmodCmd.Run(); err != nil {
-		logger.L.Debugf("Failed to make yt-dlp executable: %v", err)
-		return fmt.Errorf("failed to make yt-dlp executable: %w", err)
-	}
-	
-	// Verify update
-	exists, version := CheckYtDlp()
+	// Get current version before update
+	exists, oldVersion := CheckYtDlp()
 	if exists {
-		logger.L.Infof("yt-dlp updated successfully to version: %s", version)
-		return nil
+		logger.L.Debugf("Current yt-dlp version: %s", oldVersion)
 	}
 	
-	return fmt.Errorf("yt-dlp update verification failed")
+	// Use yt-dlp's built-in update command (-U or --update)
+	// This is the official way to update and gets the absolute latest version
+	cmd := exec.Command(ytdlpPath, "-U")
+	output, err := cmd.CombinedOutput()
+	
+	if err != nil {
+		logger.L.Debugf("yt-dlp update command failed: %v, output: %s", err, string(output))
+		// Don't fail completely - yt-dlp might already be up to date or network issue
+		// The output will tell us if it's already latest or if there was an error
+		if strings.Contains(string(output), "already up to date") || 
+		   strings.Contains(string(output), "is up to date") {
+			logger.L.Debug("yt-dlp is already up to date")
+			return nil
+		}
+		return fmt.Errorf("yt-dlp update failed: %w", err)
+	}
+	
+	// Check if update was successful by comparing versions
+	_, newVersion := CheckYtDlp()
+	if newVersion != "" && newVersion != oldVersion {
+		logger.L.Infof("yt-dlp updated successfully from %s to %s", oldVersion, newVersion)
+	} else if newVersion != "" {
+		logger.L.Infof("yt-dlp is already at latest version: %s", newVersion)
+	} else {
+		logger.L.Debugf("yt-dlp update output: %s", string(output))
+	}
+	
+	return nil
 }
 
 func RandomBase64(length int) string {
