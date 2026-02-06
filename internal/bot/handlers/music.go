@@ -543,33 +543,20 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		
 		logger.L.Infof("Downloading audio from: %s", songURL)
 		
-		// Use yt-dlp with minimal bypass options (as it was working before)
-		cmd := exec.Command("yt-dlp",
-			"--extractor-args", "youtube:player_client=android",
-			"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-			"--add-header", "Referer:https://www.youtube.com/",
-			"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
-			"--no-playlist",
-			"--embed-metadata",
-			"--no-warnings",
-			"-o", audioPath,
-			songURL,
-		)
+		// Try multiple player clients as fallback when YouTube blocks requests
+		playerClients := []string{"android", "ios", "web", "mweb", "android_embedded"}
+		var downloadErr error
+		var downloadOutput []byte
+		downloadSuccess := false
 		
-		output, err := cmd.CombinedOutput()
-		
-		// If direct download fails, try with conversion
-		if err != nil {
-			logger.L.Warnf("yt-dlp direct download failed, trying with conversion: %v, output: %s", err, string(output))
-			
-			cmd = exec.Command("yt-dlp",
-				"--extractor-args", "youtube:player_client=android",
+		// First, try direct download with different player clients
+		for _, client := range playerClients {
+			logger.L.Infof("Trying to download with player_client=%s", client)
+			cmd := exec.Command("yt-dlp",
+				"--extractor-args", fmt.Sprintf("youtube:player_client=%s", client),
 				"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
 				"--add-header", "Referer:https://www.youtube.com/",
-				"-f", "bestaudio/best",
-				"-x",
-				"--audio-format", "m4a",
-				"--audio-quality", "128K",
+				"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
 				"--no-playlist",
 				"--embed-metadata",
 				"--no-warnings",
@@ -577,20 +564,76 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 				songURL,
 			)
 			
-			output, err = cmd.CombinedOutput()
-			if err != nil {
-				logger.L.Errorf("yt-dlp failed: %v, output: %s", err, string(output))
-				statusMsg.Delete(bot, nil)
-				_, err = bot.SendMessage(chatID, 
-					"❌ **Xatolik**\n\nQo'shiqni yuklab bo'lmadi. Iltimos, qayta urinib ko'ring.",
-					&gotgbot.SendMessageOpts{
-						ParseMode: gotgbot.ParseModeMarkdown,
-					})
-				if err != nil {
-					logger.L.Errorf("Failed to send error message: %v", err)
-				}
-				return ext.EndGroups
+			output, err := cmd.CombinedOutput()
+			if err == nil {
+				downloadSuccess = true
+				break
 			}
+			downloadErr = err
+			downloadOutput = output
+			logger.L.Warnf("Player client %s failed: %v", client, err)
+		}
+		
+		// If direct download failed with all clients, try with conversion
+		if !downloadSuccess {
+			logger.L.Warnf("Direct download failed with all player clients, trying with conversion")
+			for _, client := range playerClients {
+				logger.L.Infof("Trying conversion with player_client=%s", client)
+				cmd := exec.Command("yt-dlp",
+					"--extractor-args", fmt.Sprintf("youtube:player_client=%s", client),
+					"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+					"--add-header", "Referer:https://www.youtube.com/",
+					"-f", "bestaudio/best",
+					"-x",
+					"--audio-format", "m4a",
+					"--audio-quality", "128K",
+					"--no-playlist",
+					"--embed-metadata",
+					"--no-warnings",
+					"-o", audioPath,
+					songURL,
+				)
+				
+				output, err := cmd.CombinedOutput()
+				if err == nil {
+					downloadSuccess = true
+					break
+				}
+				downloadErr = err
+				downloadOutput = output
+				logger.L.Warnf("Conversion with player client %s failed: %v", client, err)
+			}
+		}
+		
+		// If all attempts failed, send error message
+		if !downloadSuccess {
+			logger.L.Errorf("yt-dlp failed with all player clients: %v, last output: %s", downloadErr, string(downloadOutput))
+			statusMsg.Delete(bot, nil)
+			
+			// Get chat to use correct language for error message
+			chat, chatErr := util.ChatFromContext(ctx)
+			if chatErr != nil {
+				logger.L.Warnf("Failed to get chat from context: %v", chatErr)
+				chat = nil
+			}
+			
+			language := "uz" // Default to Uzbek
+			if chat != nil && chat.Language != "" && chat.Language != "XX" {
+				language = chat.Language
+			}
+			localizer := localization.New(language)
+			
+			errorMsg := localizer.T(&i18n.LocalizeConfig{
+				MessageID: localization.MusicNotFoundGeneric.ID,
+			})
+			
+			_, err = bot.SendMessage(chatID, errorMsg, &gotgbot.SendMessageOpts{
+				ParseMode: gotgbot.ParseModeMarkdown,
+			})
+			if err != nil {
+				logger.L.Errorf("Failed to send error message: %v", err)
+			}
+			return ext.EndGroups
 		}
 
 		files, _ := os.ReadDir(tempDir)
