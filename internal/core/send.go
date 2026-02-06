@@ -172,8 +172,9 @@ func SendFormats(
 		sentMessages = append(sentMessages, *msg)
 	} else {
 		// Multiple media items - send as media group
-		// Split into batches of 2-3 videos per group for carousels
-		const batchSize = 3 // Send 3 videos per group (or 2 if needed for size constraints)
+		// Telegram allows up to 10 items per media group
+		// Split into batches respecting the 10-item limit and 50MB size limit
+		const batchSize = 10 // Telegram's maximum items per media group
 		const maxBatchSizeBytes = 48 * 1024 * 1024 // 48 MB (safety margin below 50MB limit)
 		
 		localizer := localization.New(chat.Language)
