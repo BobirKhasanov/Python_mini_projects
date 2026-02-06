@@ -650,7 +650,22 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		title = "Qo'shiq"
 	}
 	
-	caption := "📥 @savefasterbot orqali yuklab olindi."
+	// Get chat to use correct language for caption
+	chat, err := util.ChatFromContext(ctx)
+	if err != nil {
+		logger.L.Warnf("Failed to get chat from context: %v", err)
+		chat = nil
+	}
+	
+	// Use localized caption based on chat language
+	language := "uz" // Default to Uzbek
+	if chat != nil && chat.Language != "" && chat.Language != "XX" {
+		language = chat.Language
+	}
+	localizer := localization.New(language)
+	caption := localizer.T(&i18n.LocalizeConfig{
+		MessageID: localization.DownloadedViaBotCaption.ID,
+	})
 
 	file, err := os.Open(audioFile)
 	if err != nil {

@@ -181,3 +181,19 @@ other = "добро пожаловать {{.Name}} в @savefasterbot, telegram-�
 [SupportedExtractorsMessage]
 hash = "sha1-c16d18ef8e24a2d2df3d011dbac5282bbd8783ca"
 other = "список экстракторов, поддерживаемых ботом"
+
+[LanguageSelectionMessage]
+hash = "sha1-1234567890abcdef1234567890abcdef12345678"
+other = "Assalomu alaykum, iltimos tilni tanlang.\nЗдравствуйте, пожалуйста выберите язык.\nHello, please select a language."
+
+[WelcomeMessage]
+hash = "sha1-1234567890abcdef1234567890abcdef12345679"
+other = "🔥 Здравствуйте. Добро пожаловать в @savefasterbot. С помощью бота вы можете скачать:\n\n• 9GAG\n• Instagram - посты и IGTV\n• Pinterest - видео и изображения без водяного знака\n• Reddit\n• SoundCloud\n• Threads\n• TikTok - видео без водяного знака\n• Twitter (X)\n\n🚀 Отправьте ссылку на видео, которое хотите скачать!"
+
+[DownloadedViaBotCaption]
+hash = "sha1-1234567890abcdef1234567890abcdef12345680"
+other = "📥 Скачано через @savefasterbot."
+
+[DownloadMusicButton]
+hash = "sha1-1234567890abcdef1234567890abcdef12345681"
+other = "🎵 Скачать песню"

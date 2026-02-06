@@ -195,4 +195,20 @@ var (
 		ID:    "ErrorPermissionDenied",
 		Other: "the bot does not have sufficient permissions to send this media. please grant the necessary permissions and try again",
 	}
+	LanguageSelectionMessage = &i18n.Message{
+		ID:    "LanguageSelectionMessage",
+		Other: "Assalomu alaykum, iltimos tilni tanlang.\nЗдравствуйте, пожалуйста выберите язык.\nHello, please select a language.",
+	}
+	WelcomeMessage = &i18n.Message{
+		ID:    "WelcomeMessage",
+		Other: "🔥 Assalomu alaykum. @savefasterbot ga Xush kelibsiz. Bot orqali quyidagilarni yuklab olishingiz mumkin:\n\n• 9GAG\n• Instagram - post va IGTV\n• Pinterest - suv belgisiz video va rasmlar\n• Reddit\n• SoundCloud\n• Threads\n• TikTok - suv belgisiz video\n• Twitter (X)\n\n🚀 Yuklab olmoqchi bo'lgan videoga havolani yuboring!",
+	}
+	DownloadedViaBotCaption = &i18n.Message{
+		ID:    "DownloadedViaBotCaption",
+		Other: "📥 @savefasterbot orqali yuklab olindi.",
+	}
+	DownloadMusicButton = &i18n.Message{
+		ID:    "DownloadMusicButton",
+		Other: "🎵 Qo'shiqni yuklab olish",
+	}
 )

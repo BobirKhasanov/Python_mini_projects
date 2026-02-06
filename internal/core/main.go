@@ -6,8 +6,10 @@ import (
 	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/database"
 	"github.com/govdbot/govd/internal/logger"
+	"github.com/govdbot/govd/internal/localization"
 	"github.com/govdbot/govd/internal/models"
 	"github.com/govdbot/govd/internal/util"
+	"github.com/nicksnyder/go-i18n/v2/i18n"
 )
 
 func HandleDownloadTask(
@@ -31,8 +33,12 @@ func HandleDownloadTask(
 		return err
 	}
 
-	// Always use fixed caption for all media (including cached)
-	caption := "📥 @savefasterbot orqali yuklab olindi."
+	// Use localized caption based on chat language
+	chat := extractorCtx.Chat
+	localizer := localization.New(chat.Language)
+	caption := localizer.T(&i18n.LocalizeConfig{
+		MessageID: localization.DownloadedViaBotCaption.ID,
+	})
 
 	_, err = SendFormats(
 		bot, ctx, extractorCtx,

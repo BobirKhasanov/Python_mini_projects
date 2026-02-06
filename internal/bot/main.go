@@ -128,6 +128,10 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 	))
 	
 	// language selection
+	dispatcher.AddHandler(handlers.NewCommand(
+		"lang",
+		botHandlers.LangHandler,
+	))
 	dispatcher.AddHandler(handlers.NewCallback(
 		callbackquery.Equal("language:select"),
 		botHandlers.LanguageSelectHandler,

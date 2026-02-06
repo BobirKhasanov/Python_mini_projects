@@ -85,8 +85,12 @@ func HandleInlineResultTask(
 		return err
 	}
 
-	// Always use fixed caption
-	caption := "📥 @savefasterbot orqali yuklab olindi."
+	// Use localized caption based on chat language
+	chat := extractorCtx.Chat
+	localizer := localization.New(chat.Language)
+	caption := localizer.T(&i18n.LocalizeConfig{
+		MessageID: localization.DownloadedViaBotCaption.ID,
+	})
 
 	err = SendInlineFormats(
 		bot, ctx, extractorCtx,

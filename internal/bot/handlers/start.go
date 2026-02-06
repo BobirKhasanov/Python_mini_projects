@@ -23,30 +23,25 @@ func StartHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return err
 	}
 	
-	// Always use Uzbek language and custom welcome message
-	uzbekLocalizer := localization.New("uz")
-	keyboard := getStartKeyboard(bot, uzbekLocalizer, "uz")
+	// If language is not set (XX or empty), show language selection
+	if chat.Language == "" || chat.Language == "XX" {
+		return showLanguageSelection(bot, ctx)
+	}
 
-	text := `🔥 Assalomu alaykum. @savefasterbot ga Xush kelibsiz. Bot orqali quyidagilarni yuklab olishingiz mumkin:
+	// Use selected language for welcome message
+	localizer := localization.New(chat.Language)
+	keyboard := getStartKeyboard(bot, localizer, chat.Language)
 
-• 9GAG
-• Instagram - post va IGTV
-• Pinterest - suv belgisiz video va rasmlar
-• Reddit
-• SoundCloud
-• Threads
-• TikTok - suv belgisiz video
-• Twitter (X)
-
-🚀 Yuklab olmoqchi bo'lgan videoga havolani yuboring!`
-	
-	_ = chat // Use chat to avoid unused variable warning
+	text := localizer.T(&i18n.LocalizeConfig{
+		MessageID: localization.WelcomeMessage.ID,
+	})
 
 	if ctx.Message != nil {
 		ctx.EffectiveMessage.Reply(
 			bot, text,
 			&gotgbot.SendMessageOpts{
 				ReplyMarkup: keyboard,
+				ParseMode:   gotgbot.ParseModeHTML,
 			},
 		)
 	} else if ctx.CallbackQuery != nil {
@@ -55,6 +50,65 @@ func StartHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			bot, text,
 			&gotgbot.EditMessageTextOpts{
 				ReplyMarkup: keyboard,
+				ParseMode:   gotgbot.ParseModeHTML,
+			},
+		)
+	}
+	return nil
+}
+
+func showLanguageSelection(bot *gotgbot.Bot, ctx *ext.Context) error {
+	// Use English as default for language selection UI
+	localizer := localization.New("en")
+	
+	// Only show English, Russian, and Uzbek
+	allowedLanguages := map[string]string{
+		"en": "English",
+		"ru": "Русский",
+		"uz": "O'zbek",
+	}
+	
+	// Build language selection keyboard
+	keyboard := [][]gotgbot.InlineKeyboardButton{}
+	row := []gotgbot.InlineKeyboardButton{}
+	
+	for code, name := range allowedLanguages {
+		valueBytes, _ := json.Marshal(code)
+		button := gotgbot.InlineKeyboardButton{
+			Text: name,
+			CallbackData: fmt.Sprintf("language:set:%s", string(valueBytes)),
+		}
+		row = append(row, button)
+		if len(row) == 3 {
+			keyboard = append(keyboard, row)
+			row = []gotgbot.InlineKeyboardButton{}
+		}
+	}
+	if len(row) > 0 {
+		keyboard = append(keyboard, row)
+	}
+	
+	text := localizer.T(&i18n.LocalizeConfig{
+		MessageID: localization.LanguageSelectionMessage.ID,
+	})
+	
+	if ctx.Message != nil {
+		ctx.EffectiveMessage.Reply(
+			bot, text,
+			&gotgbot.SendMessageOpts{
+				ReplyMarkup: gotgbot.InlineKeyboardMarkup{
+					InlineKeyboard: keyboard,
+				},
+			},
+		)
+	} else if ctx.CallbackQuery != nil {
+		ctx.CallbackQuery.Answer(bot, nil)
+		ctx.EffectiveMessage.EditText(
+			bot, text,
+			&gotgbot.EditMessageTextOpts{
+				ReplyMarkup: gotgbot.InlineKeyboardMarkup{
+					InlineKeyboard: keyboard,
+				},
 			},
 		)
 	}
@@ -92,68 +146,17 @@ func HandleGroupStart(bot *gotgbot.Bot, ctx *ext.Context) error {
 }
 
 func LanguageSelectHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
-	chat, err := util.ChatFromContext(ctx)
-	if err != nil {
-		return err
+	if ctx.EffectiveChat.Type != gotgbot.ChatTypePrivate {
+		return nil
 	}
-	
-	// Use current language for the UI
-	localizer := localization.New(chat.Language)
-	
-	// Only show English, Russian, and Uzbek
-	allowedLanguages := map[string]string{
-		"en": "English",
-		"ru": "Русский",
-		"uz": "O'zbek",
+	return showLanguageSelection(bot, ctx)
+}
+
+func LangHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	if ctx.EffectiveChat.Type != gotgbot.ChatTypePrivate {
+		return nil
 	}
-	
-	// Build language selection keyboard
-	keyboard := [][]gotgbot.InlineKeyboardButton{}
-	row := []gotgbot.InlineKeyboardButton{}
-	
-	for code, name := range allowedLanguages {
-		valueBytes, _ := json.Marshal(code)
-		button := gotgbot.InlineKeyboardButton{
-			Text: name,
-			CallbackData: fmt.Sprintf("language:set:%s", string(valueBytes)),
-		}
-		row = append(row, button)
-		if len(row) == 2 {
-			keyboard = append(keyboard, row)
-			row = []gotgbot.InlineKeyboardButton{}
-		}
-	}
-	if len(row) > 0 {
-		keyboard = append(keyboard, row)
-	}
-	
-	// Add back button
-	backButton := localizer.T(&i18n.LocalizeConfig{
-		MessageID: localization.BackButton.ID,
-	})
-	keyboard = append(keyboard, []gotgbot.InlineKeyboardButton{
-		{
-			Text:         backButton,
-			CallbackData: "start",
-		},
-	})
-	
-	text := localizer.T(&i18n.LocalizeConfig{
-		MessageID: localization.SelectLanguageMessage.ID,
-	})
-	
-	if ctx.CallbackQuery != nil {
-		ctx.CallbackQuery.Answer(bot, nil)
-		ctx.EffectiveMessage.EditText(
-			bot, text,
-			&gotgbot.EditMessageTextOpts{
-				ReplyMarkup: gotgbot.InlineKeyboardMarkup{
-					InlineKeyboard: keyboard,
-				},
-			},
-		)
-	}
-	return nil
+	return showLanguageSelection(bot, ctx)
 }
 
 func LanguageSetHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
@@ -195,31 +198,29 @@ func LanguageSetHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return err
 	}
 	
-	// Always use Uzbek language and custom welcome message
-	uzbekLocalizer := localization.New("uz")
+	// Use selected language for welcome message
+	localizer := localization.New(languageCode)
+	keyboard := getStartKeyboard(bot, localizer, languageCode)
 	
-	text := `🔥 Assalomu alaykum. @savefasterbot ga Xush kelibsiz. Bot orqali quyidagilarni yuklab olishingiz mumkin:
-
-• 9GAG
-• Instagram - post va IGTV
-• Pinterest - suv belgisiz video va rasmlar
-• Reddit
-• SoundCloud
-• Threads
-• TikTok - suv belgisiz video
-• Twitter (X)
-
-🚀 Yuklab olmoqchi bo'lgan videoga havolani yuboring!`
-	
-	keyboard := getStartKeyboard(bot, uzbekLocalizer, "uz")
+	text := localizer.T(&i18n.LocalizeConfig{
+		MessageID: localization.WelcomeMessage.ID,
+	})
 	
 	ctx.CallbackQuery.Answer(bot, nil)
-	ctx.EffectiveMessage.EditText(
+	_, _, err = ctx.EffectiveMessage.EditText(
 		bot, text,
 		&gotgbot.EditMessageTextOpts{
 			ReplyMarkup: keyboard,
+			ParseMode:   gotgbot.ParseModeHTML,
 		},
 	)
+	if err != nil {
+		// If edit fails, send new message
+		bot.SendMessage(ctx.EffectiveChat.Id, text, &gotgbot.SendMessageOpts{
+			ReplyMarkup: keyboard,
+			ParseMode:   gotgbot.ParseModeHTML,
+		})
+	}
 	
 	return nil
 }

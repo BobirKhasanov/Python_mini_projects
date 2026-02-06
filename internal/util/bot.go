@@ -56,8 +56,8 @@ func ChatFromContext(ctx *ext.Context) (*database.GetOrCreateChatRow, error) {
 		return nil, fmt.Errorf("unable to determine chat from context")
 	}
 
-	// Force Uzbek language for all chats
-	language := "uz"
+	// Initialize language as "XX" for new chats (will trigger language selection)
+	language := "XX"
 	res, err := database.Q().GetOrCreateChat(
 		context.Background(),
 		database.GetOrCreateChatParams{

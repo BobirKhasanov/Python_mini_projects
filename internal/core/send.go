@@ -11,8 +11,10 @@ import (
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
 	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/database"
+	"github.com/govdbot/govd/internal/localization"
 	"github.com/govdbot/govd/internal/models"
 	"github.com/govdbot/govd/internal/util"
+	"github.com/nicksnyder/go-i18n/v2/i18n"
 )
 
 func SendFormats(
@@ -68,10 +70,14 @@ func SendFormats(
 		util.SendMediaAction(bot, chatID, format.Format.Type)
 
 		// Create keyboard with music download button
+		localizer := localization.New(chat.Language)
+		downloadMusicButton := localizer.T(&i18n.LocalizeConfig{
+			MessageID: localization.DownloadMusicButton.ID,
+		})
 		keyboard := [][]gotgbot.InlineKeyboardButton{
 			{
 				{
-					Text:         "🎵 Qo'shiqni yuklab olish",
+					Text:         downloadMusicButton,
 					CallbackData: "music:recognize",
 				},
 			},
@@ -170,7 +176,10 @@ func SendFormats(
 		const batchSize = 3 // Send 3 videos per group (or 2 if needed for size constraints)
 		const maxBatchSizeBytes = 48 * 1024 * 1024 // 48 MB (safety margin below 50MB limit)
 		
-		carouselCaption := "📥 @savefasterbot orqali yuklab olindi."
+		localizer := localization.New(chat.Language)
+		carouselCaption := localizer.T(&i18n.LocalizeConfig{
+			MessageID: localization.DownloadedViaBotCaption.ID,
+		})
 		
 		var batches [][]*models.DownloadedFormat
 		var currentBatch []*models.DownloadedFormat

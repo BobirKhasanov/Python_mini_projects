@@ -9,6 +9,10 @@ type Localizer struct {
 }
 
 func New(language string) *Localizer {
+	// Default to English if language is not set or is "XX"
+	if language == "" || language == "XX" {
+		language = "en"
+	}
 	return &Localizer{
 		L: i18n.NewLocalizer(bundle, language),
 	}
