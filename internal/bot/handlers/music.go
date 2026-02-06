@@ -491,8 +491,11 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		
 		logger.L.Infof("Downloading audio from: %s", songURL)
 		
-		// Use simple yt-dlp command
+		// Use yt-dlp with minimal bypass options (as it was working before)
 		cmd := exec.Command("yt-dlp",
+			"--extractor-args", "youtube:player_client=android",
+			"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+			"--add-header", "Referer:https://www.youtube.com/",
 			"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
 			"--no-playlist",
 			"--embed-metadata",
@@ -508,6 +511,9 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			logger.L.Warnf("yt-dlp direct download failed, trying with conversion: %v, output: %s", err, string(output))
 			
 			cmd = exec.Command("yt-dlp",
+				"--extractor-args", "youtube:player_client=android",
+				"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+				"--add-header", "Referer:https://www.youtube.com/",
 				"-f", "bestaudio/best",
 				"-x",
 				"--audio-format", "m4a",
