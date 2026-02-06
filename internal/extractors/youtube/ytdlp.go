@@ -44,11 +44,13 @@ type YtDlpInfo struct {
 }
 
 // buildYtDlpArgs builds yt-dlp command arguments with options to bypass bot detection
-func buildYtDlpArgs(baseArgs ...string) []string {
+func buildYtDlpArgs(playerClient string, baseArgs ...string) []string {
 	args := make([]string, 0, len(baseArgs)+10)
 	
-	// Use mobile client to bypass bot detection (more reliable than web)
-	args = append(args, "--extractor-args", "youtube:player_client=android")
+	// Use specified player client to bypass bot detection
+	if playerClient != "" {
+		args = append(args, "--extractor-args", fmt.Sprintf("youtube:player_client=%s", playerClient))
+	}
 	
 	// Add JavaScript runtime support (try node first, then deno)
 	// Check if node is available
@@ -73,62 +75,93 @@ func buildYtDlpArgs(baseArgs ...string) []string {
 }
 
 // GetVideoFromYtDlp uses yt-dlp to get YouTube video information and formats
+// Tries multiple player clients as fallback if one fails
 func GetVideoFromYtDlp(ctx *models.ExtractorContext) (*models.Media, error) {
 	videoURL := ctx.ContentURL
 
 	logger.L.Infof("[youtube] Using yt-dlp to get video info for: %s", videoURL)
 
-	// Use yt-dlp to get video information as JSON
-	cmd := exec.Command("yt-dlp",
-		buildYtDlpArgs(
-			"--dump-json",
-			"--no-playlist",
-			"--no-warnings",
-			videoURL,
-		)...,
-	)
-
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf("yt-dlp failed: %w, output: %s", err, string(output))
+	// Try multiple player clients in order of reliability
+	// YouTube is actively blocking bots, so we need to try different clients
+	playerClients := []string{
+		"android",      // Mobile app client (most reliable)
+		"ios",          // iOS app client
+		"android_embedded", // Android embedded player
+		"web",          // Web client (fallback)
+		"mweb",         // Mobile web
 	}
 
-	var info YtDlpInfo
-	if err := json.Unmarshal(output, &info); err != nil {
-		return nil, fmt.Errorf("failed to parse yt-dlp JSON: %w", err)
-	}
+	var lastErr error
+	for _, client := range playerClients {
+		logger.L.Debugf("[youtube] Trying player client: %s", client)
+		
+		// Use yt-dlp to get video information as JSON
+		cmd := exec.Command("yt-dlp",
+			buildYtDlpArgs(client,
+				"--dump-json",
+				"--no-playlist",
+				"--no-warnings",
+				videoURL,
+			)...,
+		)
 
-	if info.ID == "" {
-		return nil, fmt.Errorf("invalid video info from yt-dlp")
-	}
-
-	// Check for age restriction
-	if strings.Contains(strings.ToLower(info.Title), "inappropriate") {
-		return nil, util.ErrAgeRestricted
-	}
-
-	// Parse formats and create MediaFormat objects
-	formats := parseYtDlpFormats(&info, videoURL)
-	if len(formats) == 0 {
-		return nil, fmt.Errorf("no formats found")
-	}
-
-	media := ctx.NewMedia()
-	item := media.NewItem()
-	item.AddFormats(formats...)
-
-	// Set caption if available
-	if info.Title != "" {
-		caption := info.Title
-		if info.Uploader != "" {
-			caption = fmt.Sprintf("%s\n\n👤 %s", caption, info.Uploader)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			// Check if it's a bot detection error
+			outputStr := string(output)
+			if strings.Contains(outputStr, "Sign in to confirm you're not a bot") ||
+				strings.Contains(outputStr, "bot") {
+				logger.L.Debugf("[youtube] Player client %s blocked by YouTube, trying next...", client)
+				lastErr = fmt.Errorf("yt-dlp failed with client %s: %w, output: %s", client, err, outputStr)
+				continue
+			}
+			// Other errors, return immediately
+			return nil, fmt.Errorf("yt-dlp failed: %w, output: %s", err, outputStr)
 		}
-		media.SetCaption(caption)
+
+		var info YtDlpInfo
+		if err := json.Unmarshal(output, &info); err != nil {
+			lastErr = fmt.Errorf("failed to parse yt-dlp JSON: %w", err)
+			continue
+		}
+
+		if info.ID == "" {
+			lastErr = fmt.Errorf("invalid video info from yt-dlp")
+			continue
+		}
+
+		// Check for age restriction
+		if strings.Contains(strings.ToLower(info.Title), "inappropriate") {
+			return nil, util.ErrAgeRestricted
+		}
+
+		// Parse formats and create MediaFormat objects
+		formats := parseYtDlpFormats(&info, videoURL)
+		if len(formats) == 0 {
+			lastErr = fmt.Errorf("no formats found")
+			continue
+		}
+
+		media := ctx.NewMedia()
+		item := media.NewItem()
+		item.AddFormats(formats...)
+
+		// Set caption if available
+		if info.Title != "" {
+			caption := info.Title
+			if info.Uploader != "" {
+				caption = fmt.Sprintf("%s\n\n👤 %s", caption, info.Uploader)
+			}
+			media.SetCaption(caption)
+		}
+
+		logger.L.Infof("[youtube] Successfully parsed %d formats using yt-dlp with client: %s", len(formats), client)
+
+		return media, nil
 	}
 
-	logger.L.Infof("[youtube] Successfully parsed %d formats using yt-dlp", len(formats))
-
-	return media, nil
+	// All player clients failed
+	return nil, fmt.Errorf("all player clients failed, last error: %w", lastErr)
 }
 
 // parseYtDlpFormats converts yt-dlp formats to MediaFormat objects
@@ -249,16 +282,40 @@ func DownloadYtDlpFormat(videoURL, formatID, outputPath string) error {
 	}
 
 	// Use yt-dlp to download the specific format
-	cmd := exec.Command("yt-dlp",
-		buildYtDlpArgs(
-			"-f", formatID,
-			"--no-playlist",
-			"--no-warnings",
-			"--embed-metadata",
-			"-o", outputPath,
-			videoURL,
-		)...,
-	)
+	// Try android client first (most reliable), fallback to ios if needed
+	playerClients := []string{"android", "ios", "web"}
+	var lastErr error
+	
+	for _, client := range playerClients {
+		logger.L.Debugf("[youtube] Downloading with player client: %s", client)
+		cmd := exec.Command("yt-dlp",
+			buildYtDlpArgs(client,
+				"-f", formatID,
+				"--no-playlist",
+				"--no-warnings",
+				"--embed-metadata",
+				"-o", outputPath,
+				videoURL,
+			)...,
+		)
+
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			outputStr := string(output)
+			if strings.Contains(outputStr, "Sign in to confirm you're not a bot") ||
+				strings.Contains(outputStr, "bot") {
+				logger.L.Debugf("[youtube] Player client %s blocked, trying next...", client)
+				lastErr = fmt.Errorf("yt-dlp download failed with client %s: %w, output: %s", client, err, outputStr)
+				continue
+			}
+			return fmt.Errorf("yt-dlp download failed: %w, output: %s", err, outputStr)
+		}
+		
+		// Success
+		return nil
+	}
+	
+	return fmt.Errorf("all player clients failed for download, last error: %w", lastErr)
 
 	output, err := cmd.CombinedOutput()
 	if err != nil {
