@@ -138,7 +138,6 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Errorf("failed to send status message: %v", err)
 		return ext.EndGroups
 	}
-	defer statusMsg.Delete(bot, nil) // Auto-delete after sending song variants
 
 	// Get file info to construct public URL (Telegram file URLs are publicly accessible)
 	videoFile, err := bot.GetFile(video.FileId, nil)
@@ -189,6 +188,7 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		} else {
 			errorMsg += "Qo'shiq varianti topilmadi.\n\nBoshqa video bilan urinib ko'ring."
 		}
+		// Edit status message with error (don't delete it)
 		_, _, editErr := statusMsg.EditText(bot, errorMsg, &gotgbot.EditMessageTextOpts{
 			ParseMode: gotgbot.ParseModeMarkdown,
 		})
