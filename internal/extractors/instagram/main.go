@@ -326,14 +326,27 @@ func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 		method string
 		auth   string // "bearer", "header", "query", "body"
 	}{
+		// Try with /api/ prefix
+		{fmt.Sprintf("https://saverapi.net/api/v1/download?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		{fmt.Sprintf("https://saverapi.net/api/v1/instagram?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		{fmt.Sprintf("https://saverapi.net/api/v1/instagram/download?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		{fmt.Sprintf("https://saverapi.net/api/download?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		{fmt.Sprintf("https://saverapi.net/api/instagram?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		{fmt.Sprintf("https://saverapi.net/api/instagram/download?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		// Try without /api/ prefix
 		{fmt.Sprintf("https://saverapi.net/v1/download?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
 		{fmt.Sprintf("https://saverapi.net/v1/instagram?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		{fmt.Sprintf("https://saverapi.net/v1/instagram/download?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
 		{fmt.Sprintf("https://saverapi.net/download?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
 		{fmt.Sprintf("https://saverapi.net/instagram?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		// Try api subdomain
 		{fmt.Sprintf("https://api.saverapi.net/v1/download?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
+		{fmt.Sprintf("https://api.saverapi.net/v1/instagram?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
 		{fmt.Sprintf("https://api.saverapi.net/download?url=%s", ctx.ContentURL), http.MethodGet, "bearer"},
-		{"https://saverapi.net/v1/download", http.MethodPost, "body"},
+		// POST endpoints
 		{"https://saverapi.net/api/v1/download", http.MethodPost, "body"},
+		{"https://saverapi.net/api/v1/instagram", http.MethodPost, "body"},
+		{"https://saverapi.net/v1/download", http.MethodPost, "body"},
 	}
 	
 	var lastErr error
@@ -372,6 +385,13 @@ func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 		defer resp.Body.Close()
 		
 		if resp.StatusCode != http.StatusOK {
+			// Log response body for 404 to help debug
+			if resp.StatusCode == http.StatusNotFound {
+				bodyBytes, _ := io.ReadAll(resp.Body)
+				if len(bodyBytes) > 0 && len(bodyBytes) < 500 {
+					logger.L.Debugf("404 response body: %s", string(bodyBytes))
+				}
+			}
 			lastErr = fmt.Errorf("invalid response code: %s", resp.Status)
 			continue
 		}
