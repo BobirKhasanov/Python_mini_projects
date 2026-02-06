@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"regexp"
 
+	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/models"
 	"github.com/govdbot/govd/internal/util"
@@ -35,6 +36,15 @@ var Extractor = &models.Extractor{
 }
 
 func GetVideoFromInv(ctx *models.ExtractorContext) (*models.Media, error) {
+	// Try Cobalt API first if configured, then fallback to yt-dlp
+	if config.Env.CobaltAPIURL != "" {
+		media, err := GetVideoFromCobalt(ctx)
+		if err == nil {
+			return media, nil
+		}
+		logger.L.Debugf("[youtube] Cobalt API failed, falling back to yt-dlp: %v", err)
+	}
+	
 	// Use yt-dlp for YouTube downloads (more reliable than Invidious)
 	return GetVideoFromYtDlp(ctx)
 }
