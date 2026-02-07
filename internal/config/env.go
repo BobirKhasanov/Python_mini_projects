@@ -65,6 +65,9 @@ func loadFromEnv() {
 	// Instagram download APIs
 	parseEnvString("SAVER_API_KEY", &Env.SaverAPIKey, false)
 	parseEnvString("INSTAGRAM_COOKIES", &Env.InstagramCookies, false)
+	parseEnvString("IGRAM_API_KEY", &Env.IGramAPIKey, false)
+	parseEnvString("IGRAM_TIMESTAMP", &Env.IGramTimestamp, false)
+	parseEnvString("IGRAM_HOSTNAME", &Env.IGramHostname, false)
 	
 	// YouTube download APIs
 	parseEnvString("COBALT_API_URL", &Env.CobaltAPIURL, false)

@@ -28,11 +28,24 @@ import (
 const (
 	graphQLEndpoint = "https://www.instagram.com/graphql/query/"
 	polarisAction   = "PolarisPostActionLoadPostQueryQuery"
-
-	igramHostname  = "api-wh.igram.world"
-	igramKey       = "241c28282e4ce419ce73ca61555a5a0c7faf887c5ccf9305c55484f701ba883a"
-	igramTimestamp = "1766415734394"
 )
+
+// getIGramConfig returns IGram API configuration from env or defaults
+func getIGramConfig() (hostname, key, timestamp string) {
+	hostname = config.Env.IGramHostname
+	if hostname == "" {
+		hostname = "api-wh.igram.world"
+	}
+	key = config.Env.IGramAPIKey
+	if key == "" {
+		key = "241c28282e4ce419ce73ca61555a5a0c7faf887c5ccf9305c55484f701ba883a"
+	}
+	timestamp = config.Env.IGramTimestamp
+	if timestamp == "" {
+		timestamp = "1766415734394"
+	}
+	return hostname, key, timestamp
+}
 
 var (
 	embedPattern = regexp.MustCompile(
@@ -177,6 +190,7 @@ func ParseEmbedGQL(body []byte) (*Media, error) {
 }
 
 func IGramBodyFromURL(contentURL string) (io.Reader, error) {
+	_, igramKey, igramTimestamp := getIGramConfig()
 	timestamp := strconv.FormatInt(time.Now().UnixMilli(), 10)
 
 	hash := sha256.New()
@@ -200,6 +214,7 @@ func IGramBodyFromURL(contentURL string) (io.Reader, error) {
 }
 
 func IGramBodyFromParams(params map[string]string) (io.Reader, error) {
+	_, igramKey, igramTimestamp := getIGramConfig()
 	timestamp := strconv.FormatInt(time.Now().UnixMilli(), 10)
 
 	paramsStr, err := sonic.ConfigFastest.Marshal(params)

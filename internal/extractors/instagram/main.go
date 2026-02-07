@@ -329,6 +329,7 @@ func GetPostFromIGram(ctx *models.ExtractorContext) (*IGramResponse, error) {
 }
 
 func GetStoryFromIGram(ctx *models.ExtractorContext) (*IGramStoryResponse, error) {
+	igramHostname, _, _ := getIGramConfig()
 	apiURL := fmt.Sprintf("https://%s/api/v1/instagram/story", igramHostname)
 	payload, err := IGramBodyFromParams(map[string]string{
 		"url": ctx.ContentURL,

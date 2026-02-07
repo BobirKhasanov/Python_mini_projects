@@ -57,6 +57,9 @@ type EnvConfig struct {
 	// Instagram download APIs
 	SaverAPIKey      string
 	InstagramCookies string // Instagram cookies in Netscape format for yt-dlp
+	IGramAPIKey      string // IGram API key for stories and posts
+	IGramTimestamp   string // IGram API timestamp
+	IGramHostname    string // IGram API hostname
 
 	// YouTube download APIs
 	CobaltAPIURL string
