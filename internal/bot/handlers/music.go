@@ -574,13 +574,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		
 		output, err := cmd.CombinedOutput()
 		
-		// Clean up cookies file if created
-		if cookiesFile != "" {
-			if removeErr := os.Remove(cookiesFile); removeErr != nil && !os.IsNotExist(removeErr) {
-				logger.L.Debugf("Failed to remove cookies file: %v", removeErr)
-			}
-		}
-		
 		// If direct download fails, try with conversion
 		if err != nil {
 			logger.L.Warnf("yt-dlp direct download failed, trying with conversion: %v, output: %s", err, string(output))
@@ -597,14 +590,18 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 				"-o", audioPath,
 			}
 			
-			// Add cookies again for conversion attempt
-			if config.Env.YouTubeCookies != "" && cookiesFile == "" {
-				cookiesFile = filepath.Join(tempDir, fmt.Sprintf("youtube_cookies_%d.txt", os.Getpid()))
-				if err := os.WriteFile(cookiesFile, []byte(config.Env.YouTubeCookies), 0600); err == nil {
+			// Add cookies again for conversion attempt (recreate if needed)
+			if config.Env.YouTubeCookies != "" {
+				if cookiesFile == "" {
+					// Create new cookies file for conversion attempt
+					cookiesFile = filepath.Join(tempDir, fmt.Sprintf("youtube_cookies_conv_%d.txt", os.Getpid()))
+					if err := os.WriteFile(cookiesFile, []byte(config.Env.YouTubeCookies), 0600); err == nil {
+						convertArgs = append(convertArgs, "--cookies", cookiesFile)
+					}
+				} else {
+					// Reuse existing cookies file
 					convertArgs = append(convertArgs, "--cookies", cookiesFile)
 				}
-			} else if cookiesFile != "" {
-				convertArgs = append(convertArgs, "--cookies", cookiesFile)
 			}
 			
 			convertArgs = append(convertArgs, songURL)
@@ -612,13 +609,14 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			cmd = exec.Command("yt-dlp", convertArgs...)
 			
 			output, err = cmd.CombinedOutput()
-			
-			// Clean up cookies file after conversion attempt
-			if cookiesFile != "" {
-				if removeErr := os.Remove(cookiesFile); removeErr != nil && !os.IsNotExist(removeErr) {
-					logger.L.Debugf("Failed to remove cookies file: %v", removeErr)
-				}
+		}
+		
+		// Clean up cookies file after all attempts
+		if cookiesFile != "" {
+			if removeErr := os.Remove(cookiesFile); removeErr != nil && !os.IsNotExist(removeErr) {
+				logger.L.Debugf("Failed to remove cookies file: %v", removeErr)
 			}
+		}
 			if err != nil {
 				logger.L.Errorf("yt-dlp failed: %v, output: %s", err, string(output))
 				statusMsg.Delete(bot, nil)
