@@ -72,6 +72,7 @@ func ParseGQLMedia(ctx *models.ExtractorContext, data *Media) (*models.Media, er
 	switch data.Typename {
 	case "GraphVideo", "XDTGraphVideo":
 		item := media.NewItem()
+		// Add video format
 		item.AddFormats(&models.MediaFormat{
 			FormatID:     "video",
 			Type:         database.MediaTypeVideo,
@@ -82,6 +83,15 @@ func ParseGQLMedia(ctx *models.ExtractorContext, data *Media) (*models.Media, er
 			Width:        data.Dimensions.Width,
 			Height:       data.Dimensions.Height,
 		})
+		// If there's a separate audio stream (for videos with licensed music), add it as a separate audio format
+		if data.AudioURL != "" {
+			item.AddFormats(&models.MediaFormat{
+				FormatID:   "audio",
+				Type:       database.MediaTypeAudio,
+				AudioCodec: database.MediaCodecAac,
+				URL:        []string{data.AudioURL},
+			})
+		}
 	case "GraphImage", "XDTGraphImage":
 		item := media.NewItem()
 		item.AddFormats(&models.MediaFormat{
@@ -109,6 +119,15 @@ func ParseGQLMedia(ctx *models.ExtractorContext, data *Media) (*models.Media, er
 						Width:        node.Dimensions.Width,
 						Height:       node.Dimensions.Height,
 					})
+					// If there's a separate audio stream (for videos with licensed music), add it as a separate audio format
+					if node.AudioURL != "" {
+						item.AddFormats(&models.MediaFormat{
+							FormatID:   "audio",
+							Type:       database.MediaTypeAudio,
+							AudioCodec: database.MediaCodecAac,
+							URL:        []string{node.AudioURL},
+						})
+					}
 
 				case "GraphImage", "XDTGraphImage":
 					item.AddFormats(&models.MediaFormat{

@@ -64,6 +64,8 @@ type Media struct {
 	Title                 string                 `json:"title"`
 	VideoURL              string                 `json:"video_url"`
 	VideoViewCount        int                    `json:"video_view_count"`
+	AudioURL              string                 `json:"audio_url"`              // Separate audio stream for videos with licensed music
+	HasAudio              bool                   `json:"has_audio"`              // Whether video has embedded audio
 }
 
 type Posts struct {

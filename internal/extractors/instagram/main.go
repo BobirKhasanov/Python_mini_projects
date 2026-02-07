@@ -148,36 +148,91 @@ func GetIGramPost(ctx *models.ExtractorContext) (*models.Media, error) {
 		if len(obj.URL) == 0 {
 			return nil, fmt.Errorf("no media url found")
 		}
-		urlObj := obj.URL[0]
-		contentURL, err := GetCDNURL(urlObj.URL)
-		if err != nil {
-			return nil, err
-		}
+		
 		thumbnailURL, err := GetCDNURL(obj.Thumb)
 		if err != nil {
 			return nil, err
 		}
-		fileExt := urlObj.Ext
-		formatID := urlObj.Type
-		switch fileExt {
-		case "mp4":
+		
+		// Process all URLs - Instagram may provide separate video and audio streams
+		var videoURL string
+		var audioURL string
+		
+		for _, urlObj := range obj.URL {
+			contentURL, err := GetCDNURL(urlObj.URL)
+			if err != nil {
+				continue
+			}
+			
+			fileExt := urlObj.Ext
+			formatType := strings.ToLower(urlObj.Type)
+			
+			// Check if this is an audio stream (m4a, mp3, etc.) or if type indicates audio
+			if fileExt == "m4a" || fileExt == "mp3" || fileExt == "aac" || 
+			   formatType == "audio" || strings.Contains(formatType, "audio") {
+				audioURL = contentURL
+			} else if fileExt == "mp4" || formatType == "video" || strings.Contains(formatType, "video") {
+				videoURL = contentURL
+			} else if fileExt == "jpg" || fileExt == "png" || fileExt == "webp" || fileExt == "heic" || fileExt == "jpeg" {
+				// Image format
+				item.AddFormats(&models.MediaFormat{
+					Type:     database.MediaTypePhoto,
+					FormatID: urlObj.Type,
+					URL:      []string{contentURL},
+				})
+			}
+		}
+		
+		// Add video format if found
+		if videoURL != "" {
 			item.AddFormats(&models.MediaFormat{
-				FormatID:     formatID,
+				FormatID:     "video",
 				Type:         database.MediaTypeVideo,
-				URL:          []string{contentURL},
+				URL:          []string{videoURL},
 				VideoCodec:   database.MediaCodecAvc,
 				AudioCodec:   database.MediaCodecAac,
 				ThumbnailURL: []string{thumbnailURL},
-			},
-			)
-		case "jpg", "png", "webp", "heic", "jpeg":
-			item.AddFormats(&models.MediaFormat{
-				Type:     database.MediaTypePhoto,
-				FormatID: formatID,
-				URL:      []string{contentURL},
 			})
-		default:
-			return nil, fmt.Errorf("unknown format: %s", fileExt)
+		}
+		
+		// Add separate audio format if found (for videos with licensed music)
+		if audioURL != "" {
+			item.AddFormats(&models.MediaFormat{
+				FormatID:   "audio",
+				Type:       database.MediaTypeAudio,
+				AudioCodec: database.MediaCodecAac,
+				URL:        []string{audioURL},
+			})
+		}
+		
+		// If no formats were added, fall back to first URL (backward compatibility)
+		if len(item.Formats) == 0 && len(obj.URL) > 0 {
+			urlObj := obj.URL[0]
+			contentURL, err := GetCDNURL(urlObj.URL)
+			if err != nil {
+				return nil, err
+			}
+			fileExt := urlObj.Ext
+			formatID := urlObj.Type
+			switch fileExt {
+			case "mp4":
+				item.AddFormats(&models.MediaFormat{
+					FormatID:     formatID,
+					Type:         database.MediaTypeVideo,
+					URL:          []string{contentURL},
+					VideoCodec:   database.MediaCodecAvc,
+					AudioCodec:   database.MediaCodecAac,
+					ThumbnailURL: []string{thumbnailURL},
+				})
+			case "jpg", "png", "webp", "heic", "jpeg":
+				item.AddFormats(&models.MediaFormat{
+					Type:     database.MediaTypePhoto,
+					FormatID: formatID,
+					URL:      []string{contentURL},
+				})
+			default:
+				return nil, fmt.Errorf("unknown format: %s", fileExt)
+			}
 		}
 	}
 
