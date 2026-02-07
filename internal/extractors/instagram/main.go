@@ -287,6 +287,7 @@ func GetIGramStory(ctx *models.ExtractorContext) (*models.Media, error) {
 }
 
 func GetPostFromIGram(ctx *models.ExtractorContext) (*IGramResponse, error) {
+	igramHostname, _, _ := getIGramConfig()
 	contentURL := "https://www.instagram.com/p/" + ctx.ContentID + "/"
 	apiURL := fmt.Sprintf("https://%s/api/convert", igramHostname)
 	payload, err := IGramBodyFromURL(contentURL)
