@@ -19,6 +19,34 @@ type VideoProbeData struct {
 	} `json:"format"`
 }
 
+// HasAudioTrack checks if the video file has an audio track
+func HasAudioTrack(inputPath string) bool {
+	logger.L.Debugf("checking for audio track in: %s", inputPath)
+
+	data, err := ffmpeg.Probe(inputPath)
+	if err != nil {
+		logger.L.Debugf("failed to probe video for audio: %v", err)
+		return false
+	}
+
+	probeData := &VideoProbeData{}
+	err = json.Unmarshal([]byte(data), probeData)
+	if err != nil {
+		logger.L.Debugf("failed to parse probe data: %v", err)
+		return false
+	}
+
+	for _, s := range probeData.Streams {
+		if s.CodecType == "audio" {
+			logger.L.Debugf("audio track found in video")
+			return true
+		}
+	}
+
+	logger.L.Debugf("no audio track found in video")
+	return false
+}
+
 func ExtractVideoMetadata(inputPath string) (int32, int32, int32) {
 	logger.L.Debugf("extracting video metadata: %s", inputPath)
 

@@ -110,13 +110,25 @@ func mergeFormats(item *models.MediaItem, format *models.DownloadedFormat) {
 	if format.Format.Type != database.MediaTypeVideo {
 		return
 	}
-	if format.Format.AudioCodec != "" {
-		return
-	}
+
+	// Check if there's a separate audio format available
 	audioFormat := item.GetDefaultAudioFormat()
 	if audioFormat == nil {
 		return
 	}
+
+	// If AudioCodec is set, probe the video file to check if it actually has audio
+	// Some Instagram videos have AudioCodec set but the video URL doesn't have embedded audio
+	if format.Format.AudioCodec != "" && format.FilePath != "" {
+		hasAudio := libav.HasAudioTrack(format.FilePath)
+		if hasAudio {
+			// Video already has audio, no need to merge
+			return
+		}
+		// Video doesn't have audio despite AudioCodec being set, merge the separate audio stream
+	}
+
+	// Set AudioCodec and add merge plugin
 	format.Format.AudioCodec = audioFormat.AudioCodec
 	format.Format.Plugins = append(
 		format.Format.Plugins,
