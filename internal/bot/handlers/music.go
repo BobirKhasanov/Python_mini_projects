@@ -543,23 +543,50 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		
 		logger.L.Infof("Downloading audio from: %s", songURL)
 		
-		// Use simple yt-dlp command without any bypass options
-		cmd := exec.Command("yt-dlp",
+		// Build yt-dlp command arguments
+		args := []string{
 			"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
 			"--no-playlist",
 			"--embed-metadata",
 			"--no-warnings",
 			"-o", audioPath,
-			songURL,
-		)
+		}
+		
+		// Add cookies if available
+		var cookiesFile string
+		if config.Env.YouTubeCookies != "" {
+			// Create temporary cookies file
+			cookiesFile = filepath.Join(tempDir, fmt.Sprintf("youtube_cookies_%d.txt", os.Getpid()))
+			
+			// Write cookies to file
+			if err := os.WriteFile(cookiesFile, []byte(config.Env.YouTubeCookies), 0600); err != nil {
+				logger.L.Warnf("Failed to write YouTube cookies file: %v", err)
+			} else {
+				args = append(args, "--cookies", cookiesFile)
+				logger.L.Debugf("Using YouTube cookies file: %s", cookiesFile)
+			}
+		}
+		
+		args = append(args, songURL)
+		
+		// Use simple yt-dlp command
+		cmd := exec.Command("yt-dlp", args...)
 		
 		output, err := cmd.CombinedOutput()
+		
+		// Clean up cookies file if created
+		if cookiesFile != "" {
+			if removeErr := os.Remove(cookiesFile); removeErr != nil && !os.IsNotExist(removeErr) {
+				logger.L.Debugf("Failed to remove cookies file: %v", removeErr)
+			}
+		}
 		
 		// If direct download fails, try with conversion
 		if err != nil {
 			logger.L.Warnf("yt-dlp direct download failed, trying with conversion: %v, output: %s", err, string(output))
 			
-			cmd = exec.Command("yt-dlp",
+			// Build conversion command args
+			convertArgs := []string{
 				"-f", "bestaudio/best",
 				"-x",
 				"--audio-format", "m4a",
@@ -568,10 +595,30 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 				"--embed-metadata",
 				"--no-warnings",
 				"-o", audioPath,
-				songURL,
-			)
+			}
+			
+			// Add cookies again for conversion attempt
+			if config.Env.YouTubeCookies != "" && cookiesFile == "" {
+				cookiesFile = filepath.Join(tempDir, fmt.Sprintf("youtube_cookies_%d.txt", os.Getpid()))
+				if err := os.WriteFile(cookiesFile, []byte(config.Env.YouTubeCookies), 0600); err == nil {
+					convertArgs = append(convertArgs, "--cookies", cookiesFile)
+				}
+			} else if cookiesFile != "" {
+				convertArgs = append(convertArgs, "--cookies", cookiesFile)
+			}
+			
+			convertArgs = append(convertArgs, songURL)
+			
+			cmd = exec.Command("yt-dlp", convertArgs...)
 			
 			output, err = cmd.CombinedOutput()
+			
+			// Clean up cookies file after conversion attempt
+			if cookiesFile != "" {
+				if removeErr := os.Remove(cookiesFile); removeErr != nil && !os.IsNotExist(removeErr) {
+					logger.L.Debugf("Failed to remove cookies file: %v", removeErr)
+				}
+			}
 			if err != nil {
 				logger.L.Errorf("yt-dlp failed: %v, output: %s", err, string(output))
 				statusMsg.Delete(bot, nil)

@@ -62,7 +62,8 @@ type EnvConfig struct {
 	IGramHostname    string // IGram API hostname
 
 	// YouTube download APIs
-	CobaltAPIURL string
+	YouTubeCookies string // YouTube cookies in Netscape format for yt-dlp
+	CobaltAPIURL   string
 
 	// Upstash Redis
 	UpstashRedisURL   string
