@@ -55,7 +55,8 @@ type EnvConfig struct {
 	FastSaverAPIToken string
 
 	// Instagram download APIs
-	SaverAPIKey string
+	SaverAPIKey      string
+	InstagramCookies string // Instagram cookies in Netscape format for yt-dlp
 
 	// YouTube download APIs
 	CobaltAPIURL string

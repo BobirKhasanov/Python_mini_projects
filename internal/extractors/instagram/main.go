@@ -7,7 +7,9 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -373,13 +375,35 @@ func GetStoryFromIGram(ctx *models.ExtractorContext) (*IGramStoryResponse, error
 func GetYtDlpMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 	logger.L.Infof("[instagram] Using yt-dlp to extract media from: %s", ctx.ContentURL)
 	
-	// Use yt-dlp to get video information as JSON
-	cmd := exec.Command("yt-dlp",
+	// Build yt-dlp command arguments
+	args := []string{
 		"--dump-json",
 		"--no-playlist",
 		"--no-warnings",
-		ctx.ContentURL,
-	)
+		"--user-agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+		"--add-header", "Referer:https://www.instagram.com/",
+		"--add-header", "Accept-Language:en-US,en;q=0.9",
+	}
+	
+	// Add cookies if available
+	var cookiesFile string
+	if config.Env.InstagramCookies != "" {
+		// Create temporary cookies file
+		tmpDir := os.TempDir()
+		cookiesFile = filepath.Join(tmpDir, fmt.Sprintf("instagram_cookies_%d.txt", os.Getpid()))
+		
+		// Write cookies to file
+		if err := os.WriteFile(cookiesFile, []byte(config.Env.InstagramCookies), 0600); err != nil {
+			logger.L.Warnf("Failed to write cookies file: %v", err)
+		} else {
+			args = append(args, "--cookies", cookiesFile)
+			ctx.FilesTracker.Add(cookiesFile) // Track for cleanup
+			logger.L.Debugf("[instagram] Using cookies file: %s", cookiesFile)
+		}
+	}
+	
+	// Use yt-dlp to get video information as JSON
+	cmd := exec.Command("yt-dlp", append(args, ctx.ContentURL)...)
 	
 	output, err := cmd.CombinedOutput()
 	if err != nil {
