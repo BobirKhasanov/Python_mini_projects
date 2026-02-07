@@ -2,10 +2,12 @@ package instagram
 
 // Ensure all Instagram videos are downloaded with audio by setting AudioCodec
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
 	"net/http"
+	"os/exec"
 	"regexp"
 	"strings"
 
@@ -50,8 +52,8 @@ var Extractor = &models.Extractor{
 				Media: media,
 			}, nil
 		}
-		// method 4: get media from saver API (fallback)
-		media, err4 := GetSaverAPIMedia(ctx)
+		// method 4: get media using yt-dlp (fallback)
+		media, err4 := GetYtDlpMedia(ctx)
 		if err4 == nil {
 			return &models.ExtractorResponse{
 				Media: media,
@@ -367,7 +369,129 @@ func GetStoryFromIGram(ctx *models.ExtractorContext) (*IGramStoryResponse, error
 	return &story, nil
 }
 
+// GetYtDlpMedia uses yt-dlp to extract Instagram videos as fallback when other methods fail
+func GetYtDlpMedia(ctx *models.ExtractorContext) (*models.Media, error) {
+	logger.L.Infof("[instagram] Using yt-dlp to extract media from: %s", ctx.ContentURL)
+	
+	// Use yt-dlp to get video information as JSON
+	cmd := exec.Command("yt-dlp",
+		"--dump-json",
+		"--no-playlist",
+		"--no-warnings",
+		ctx.ContentURL,
+	)
+	
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		logger.L.Warnf("yt-dlp failed for Instagram: %v, output: %s", err, string(output))
+		return nil, fmt.Errorf("yt-dlp failed: %w, output: %s", err, string(output))
+	}
+	
+	var info map[string]interface{}
+	if err := json.Unmarshal(output, &info); err != nil {
+		return nil, fmt.Errorf("failed to parse yt-dlp JSON: %w", err)
+	}
+	
+	media := ctx.NewMedia()
+	item := media.NewItem()
+	
+	// Extract video URL
+	var videoURL string
+	if url, ok := info["url"].(string); ok && url != "" {
+		videoURL = url
+	} else if formats, ok := info["formats"].([]interface{}); ok && len(formats) > 0 {
+		// Try to get best video format
+		for _, f := range formats {
+			if format, ok := f.(map[string]interface{}); ok {
+				if vcodec, ok := format["vcodec"].(string); ok && vcodec != "none" {
+					if url, ok := format["url"].(string); ok && url != "" {
+						videoURL = url
+						break
+					}
+				}
+			}
+		}
+	}
+	
+	// Extract audio URL (separate stream for videos with licensed music)
+	var audioURL string
+	if formats, ok := info["formats"].([]interface{}); ok {
+		for _, f := range formats {
+			if format, ok := f.(map[string]interface{}); ok {
+				// Look for audio-only format
+				if vcodec, ok := format["vcodec"].(string); ok && vcodec == "none" {
+					if acodec, ok := format["acodec"].(string); ok && acodec != "none" {
+						if url, ok := format["url"].(string); ok && url != "" {
+							audioURL = url
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+	
+	// Extract thumbnail
+	var thumbnailURL string
+	if thumb, ok := info["thumbnail"].(string); ok && thumb != "" {
+		thumbnailURL = thumb
+	} else if thumb, ok := info["thumbnails"].([]interface{}); ok && len(thumb) > 0 {
+		if firstThumb, ok := thumb[0].(map[string]interface{}); ok {
+			if url, ok := firstThumb["url"].(string); ok && url != "" {
+				thumbnailURL = url
+			}
+		}
+	}
+	
+	// Extract caption
+	if description, ok := info["description"].(string); ok && description != "" {
+		media.SetCaption(description)
+	}
+	
+	// Extract dimensions
+	var width, height int32
+	if w, ok := info["width"].(float64); ok {
+		width = int32(w)
+	}
+	if h, ok := info["height"].(float64); ok {
+		height = int32(h)
+	}
+	
+	// Add video format
+	if videoURL != "" {
+		item.AddFormats(&models.MediaFormat{
+			FormatID:     "video",
+			Type:         database.MediaTypeVideo,
+			URL:          []string{videoURL},
+			VideoCodec:   database.MediaCodecAvc,
+			AudioCodec:   database.MediaCodecAac,
+			ThumbnailURL: []string{thumbnailURL},
+			Width:        width,
+			Height:       height,
+		})
+	}
+	
+	// Add separate audio format if found (for videos with licensed music)
+	if audioURL != "" {
+		item.AddFormats(&models.MediaFormat{
+			FormatID:   "audio",
+			Type:       database.MediaTypeAudio,
+			AudioCodec: database.MediaCodecAac,
+			URL:        []string{audioURL},
+		})
+		logger.L.Infof("[instagram] Found separate audio stream via yt-dlp")
+	}
+	
+	if len(item.Formats) == 0 {
+		return nil, fmt.Errorf("no media formats found from yt-dlp")
+	}
+	
+	logger.L.Infof("[instagram] Successfully extracted media using yt-dlp")
+	return media, nil
+}
+
 // GetSaverAPIMedia uses saver API as fallback when other methods fail
+// DEPRECATED: Replaced by GetYtDlpMedia
 func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 	// Get API key from config, fallback to default if not set
 	saverAPIKey := config.Env.SaverAPIKey
