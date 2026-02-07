@@ -1,5 +1,6 @@
 package instagram
 
+// Ensure all Instagram videos are downloaded with audio by setting AudioCodec
 import (
 	"fmt"
 	"io"
