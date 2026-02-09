@@ -202,6 +202,15 @@ Joriy reklamani yangilash uchun yangi kontent yuboring.
 		},
 	)
 
+	// Store that admin is editing auto-send ad
+	adminID := ctx.EffectiveUser.Id
+	autoSendAdMutex.Lock()
+	autoSendAdStates[adminID] = &AutoSendAdState{
+		IsSetting: false,
+		IsEditing: true,
+	}
+	autoSendAdMutex.Unlock()
+
 	return nil
 }
 
@@ -347,9 +356,18 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	state, exists := autoSendAdStates[adminID]
 	autoSendAdMutex.Unlock()
 
-	if !exists || (!state.IsSetting && !state.IsEditing) {
+	if !exists {
+		logger.L.Debugf("Auto-send ad handler: admin %d state does not exist, skipping", adminID)
 		return ext.EndGroups
 	}
+
+	if !state.IsSetting && !state.IsEditing {
+		logger.L.Debugf("Auto-send ad handler: admin %d state exists but not in setting/editing mode (IsSetting=%v, IsEditing=%v), skipping", 
+			adminID, state.IsSetting, state.IsEditing)
+		return ext.EndGroups
+	}
+
+	logger.L.Infof("Processing auto-send ad input from admin %d (IsSetting=%v, IsEditing=%v)", adminID, state.IsSetting, state.IsEditing)
 
 	// Skip commands
 	if ctx.Message.Text != "" && strings.HasPrefix(ctx.Message.Text, "/") {
@@ -396,6 +414,7 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 			String: ctx.Message.Text,
 			Valid:  true,
 		}
+		logger.L.Infof("Extracted text content: %s", ctx.Message.Text)
 	}
 
 	// Handle media
@@ -439,6 +458,7 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	// Handle buttons
 	if ctx.Message.ReplyMarkup != nil && ctx.Message.ReplyMarkup.InlineKeyboard != nil {
+		logger.L.Infof("Found ReplyMarkup with %d rows of buttons", len(ctx.Message.ReplyMarkup.InlineKeyboard))
 		var buttonRows [][]map[string]string
 		for _, row := range ctx.Message.ReplyMarkup.InlineKeyboard {
 			var btnRow []map[string]string
@@ -448,6 +468,9 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 						"text": btn.Text,
 						"url":  btn.Url,
 					})
+					logger.L.Infof("Added button: text=%s, url=%s", btn.Text, btn.Url)
+				} else {
+					logger.L.Debugf("Skipping button without URL: text=%s", btn.Text)
 				}
 			}
 			if len(btnRow) > 0 {
@@ -458,8 +481,13 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 			buttonsBytes, err := json.Marshal(buttonRows)
 			if err == nil {
 				buttonsJSON = buttonsBytes
+				logger.L.Infof("Serialized %d button rows to JSON", len(buttonRows))
+			} else {
+				logger.L.Warnf("Failed to marshal buttons: %v", err)
 			}
 		}
+	} else {
+		logger.L.Debugf("No ReplyMarkup found in message")
 	}
 
 	// If no content, return
@@ -474,6 +502,15 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 		return nil
 	}
+
+	// Log what we're saving
+	logger.L.Infof("Saving auto-send ad: textContent.Valid=%v, mediaType=%s, hasButtons=%v", 
+		textContent.Valid, func() string {
+			if mediaType.Valid {
+				return mediaType.String
+			}
+			return "none"
+		}(), len(buttonsJSON) > 0)
 
 	// Update auto-send ad
 	err := database.Q().UpdateAutoSendAd(
@@ -499,6 +536,8 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 		return nil
 	}
+
+	logger.L.Infof("Successfully saved auto-send ad to database")
 
 	// Clear state
 	autoSendAdMutex.Lock()
@@ -526,7 +565,7 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		},
 	}
 
-	_, err = bot.SendMessage(
+	msg, err := bot.SendMessage(
 		adminID,
 		successText,
 		&gotgbot.SendMessageOpts{
@@ -535,8 +574,10 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		},
 	)
 	if err != nil {
-		logger.L.Warnf("Failed to send success message: %v", err)
+		logger.L.Errorf("Failed to send success message: %v", err)
+		return nil
 	}
 
+	logger.L.Infof("Successfully sent auto-send ad confirmation message (ID: %d) to admin %d", msg.MessageId, adminID)
 	return nil
 }
