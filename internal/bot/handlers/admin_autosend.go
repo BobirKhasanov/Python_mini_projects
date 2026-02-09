@@ -145,7 +145,14 @@ Avtomatik yuboriladigan reklamani yuboring:
 	)
 
 	// Store that admin is setting auto-send ad
-	// This will be handled by a message handler that processes the admin's reply
+	adminID := ctx.EffectiveUser.Id
+	autoSendAdMutex.Lock()
+	autoSendAdStates[adminID] = &AutoSendAdState{
+		IsSetting: true,
+		IsEditing: false,
+	}
+	autoSendAdMutex.Unlock()
+
 	return nil
 }
 
