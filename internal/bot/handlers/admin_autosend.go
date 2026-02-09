@@ -363,32 +363,56 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Extract content from message
-	var textContent *string
-	var mediaType *string
-	var mediaFileID *string
-	var caption *string
-	var buttonsJSON pgtype.JSONB
+	var textContent pgtype.Text
+	var mediaType pgtype.Text
+	var mediaFileID pgtype.Text
+	var caption pgtype.Text
+	var buttonsJSON []byte
 
 	// Handle text
 	if ctx.Message.Text != "" {
-		textContent = &ctx.Message.Text
+		textContent = pgtype.Text{
+			String: ctx.Message.Text,
+			Valid:  true,
+		}
 	}
 
 	// Handle media
 	if ctx.Message.Photo != nil && len(ctx.Message.Photo) > 0 {
-		mediaTypeStr := "photo"
-		mediaType = &mediaTypeStr
-		fileID := ctx.Message.Photo[len(ctx.Message.Photo)-1].FileId
-		mediaFileID = &fileID
+		mediaType = pgtype.Text{
+			String: "photo",
+			Valid:  true,
+		}
+		mediaFileID = pgtype.Text{
+			String: ctx.Message.Photo[len(ctx.Message.Photo)-1].FileId,
+			Valid:   true,
+		}
 		if ctx.Message.Caption != "" {
-			caption = &ctx.Message.Caption
+			caption = pgtype.Text{
+				String: ctx.Message.Caption,
+				Valid:  true,
+			}
 		}
 	} else if ctx.Message.Video != nil {
-		mediaTypeStr := "video"
-		mediaType = &mediaTypeStr
-		mediaFileID = &ctx.Message.Video.FileId
+		mediaType = pgtype.Text{
+			String: "video",
+			Valid:  true,
+		}
+		mediaFileID = pgtype.Text{
+			String: ctx.Message.Video.FileId,
+			Valid:   true,
+		}
 		if ctx.Message.Caption != "" {
-			caption = &ctx.Message.Caption
+			caption = pgtype.Text{
+				String: ctx.Message.Caption,
+				Valid:  true,
+			}
+		}
+	} else {
+		// Default to "none" if no media
+		mediaType = pgtype.Text{
+			String: "none",
+			Valid:  true,
 		}
 	}
 
@@ -398,10 +422,10 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		for _, row := range ctx.Message.ReplyMarkup.InlineKeyboard {
 			var btnRow []map[string]string
 			for _, btn := range row {
-				if btn.Url != nil && *btn.Url != "" {
+				if btn.Url != "" {
 					btnRow = append(btnRow, map[string]string{
 						"text": btn.Text,
-						"url":  *btn.Url,
+						"url":  btn.Url,
 					})
 				}
 			}
