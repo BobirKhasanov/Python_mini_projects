@@ -11,6 +11,7 @@ import (
 	"github.com/govdbot/govd/internal/database"
 	"github.com/govdbot/govd/internal/localization"
 	"github.com/govdbot/govd/internal/logger"
+	"github.com/govdbot/govd/internal/statistics"
 	"github.com/govdbot/govd/internal/util"
 	"github.com/govdbot/govd/internal/util/download"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -76,6 +77,7 @@ func main() {
 	cache.InitRedis()
 	download.EnsureDownloadDir()
 	util.CleanupDownloadsJob()
+	statistics.InitMusicStatistics()
 
 	go bot.Start()
 

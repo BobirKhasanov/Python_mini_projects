@@ -8,6 +8,7 @@ import (
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
 	"github.com/govdbot/govd/internal/database"
+	"github.com/govdbot/govd/internal/statistics"
 	"github.com/govdbot/govd/internal/util"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -35,14 +36,73 @@ func AdminStatsHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	keyboard := getStatsPeriodKeyboard()
 
 	ctx.CallbackQuery.Answer(bot, nil)
-	ctx.EffectiveMessage.EditText(
+	msg, err := ctx.EffectiveMessage.EditText(
 		bot, text,
 		&gotgbot.EditMessageTextOpts{
 			ReplyMarkup: keyboard,
 			ParseMode:   gotgbot.ParseModeHTML,
 		},
 	)
+	if err != nil {
+		return err
+	}
+
+	// Store message ID and chat ID for auto-update
+	if msg != nil {
+		statsMessageID = msg.MessageId
+		statsChatID = msg.GetChat().Id
+		
+		// Start auto-update if not already running
+		if statsUpdateTicker == nil {
+			startStatsAutoUpdate(bot)
+		}
+	}
+	
 	return nil
+}
+
+var (
+	statsMessageID   int64
+	statsChatID      int64
+	statsUpdateTicker *time.Ticker
+	statsUpdateStop   chan struct{}
+)
+
+// startStatsAutoUpdate starts the auto-update mechanism for stats
+func startStatsAutoUpdate(bot *gotgbot.Bot) {
+	if statsUpdateTicker != nil {
+		return // Already running
+	}
+	
+	statsUpdateTicker = time.NewTicker(5 * time.Second) // Update every 5 seconds
+	statsUpdateStop = make(chan struct{})
+	
+	go func() {
+		for {
+			select {
+			case <-statsUpdateTicker.C:
+				if statsMessageID != 0 && statsChatID != 0 {
+					text, err := formatStatsMessage("all")
+					if err != nil {
+						continue
+					}
+					
+					keyboard := getStatsPeriodKeyboard()
+					bot.EditMessageText(
+						text,
+						&gotgbot.EditMessageTextOpts{
+							ChatId:      statsChatID,
+							MessageId:   statsMessageID,
+							ReplyMarkup: keyboard,
+							ParseMode:   gotgbot.ParseModeHTML,
+						},
+					)
+				}
+			case <-statsUpdateStop:
+				return
+			}
+		}
+	}()
 }
 
 func formatStatsMessage(period string) (string, error) {
@@ -88,6 +148,13 @@ func formatStatsMessage(period string) (string, error) {
 	monthUsers := statsMonth.TotalPrivateChats + statsMonth.TotalGroupChats
 	sizeGB := float64(statsAll.TotalDownloadsSize) / (1024 * 1024 * 1024)
 
+	// Get music statistics
+	musicStats := statistics.GetMusicStatistics()
+	successRate := float64(0)
+	if musicStats.AnalyzeSongPresses > 0 {
+		successRate = float64(musicStats.SongRecognitionSuccess) / float64(musicStats.AnalyzeSongPresses) * 100
+	}
+
 	message := fmt.Sprintf(`👥 <b>Jami Foydalanuvchilar:</b> %d
   • Foydalanuvchilar: %d
   • Guruhlar: %d
@@ -97,7 +164,14 @@ func formatStatsMessage(period string) (string, error) {
   • Jami: %d
 
 📥 <b>Yuklab Olishlar:</b> %d
-💾 <b>Jami Hajm:</b> %.2f GB`,
+💾 <b>Jami Hajm:</b> %.2f GB
+
+🎵 <b>Musiqa Statistika:</b>
+  • Qo'shiq tahlil bosilgan: %d
+  • Muvaffaqiyatli aniqlash: %d
+  • Muvaffaqiyatsiz aniqlash: %d
+  • Muvaffaqiyat darajasi: %.1f%%
+  • Yuklab olingan qo'shiqlar: %d`,
 		totalUsers,
 		statsAll.TotalPrivateChats,
 		statsAll.TotalGroupChats,
@@ -107,6 +181,11 @@ func formatStatsMessage(period string) (string, error) {
 		totalUsers,
 		statsAll.TotalDownloads,
 		sizeGB,
+		musicStats.AnalyzeSongPresses,
+		musicStats.SongRecognitionSuccess,
+		musicStats.SongRecognitionFailed,
+		successRate,
+		musicStats.SongsDownloaded,
 	)
 
 	return message, nil

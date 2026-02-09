@@ -21,6 +21,7 @@ import (
 	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/localization"
 	"github.com/govdbot/govd/internal/music"
+	"github.com/govdbot/govd/internal/statistics"
 	"github.com/govdbot/govd/internal/util"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
 )
@@ -99,6 +100,9 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Warn("MusicRecognitionHandler: callback is nil")
 		return ext.EndGroups
 	}
+
+	// Increment analyze song presses counter
+	statistics.IncrementAnalyzeSongPresses()
 
 	// Answer callback to remove loading state
 	_, err := callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
@@ -232,6 +236,9 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 		return ext.EndGroups
 	}
+
+	// Increment successful recognition counter
+	statistics.IncrementSongRecognitionSuccess()
 
 	// Filter out songs with duration >= 1 hour (long hour songs)
 	filteredResults := make([]*music.SongResult, 0, len(results))
@@ -759,6 +766,9 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	logger.L.Infof("Audio sent successfully to chat %d (Title: %s, Artist: %s)", chatID, title, artist)
+	
+	// Increment songs downloaded counter
+	statistics.IncrementSongsDownloaded()
 
 	return ext.EndGroups
 }
