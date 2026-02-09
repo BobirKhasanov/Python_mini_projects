@@ -53,17 +53,20 @@ func AdminAutoSendAdHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	var adInfo string
-	if ad.TextContent != nil && *ad.TextContent != "" {
-		adInfo = fmt.Sprintf("📝 Matn: %s\n", truncateString(*ad.TextContent, 50))
+	if ad.TextContent.Valid && ad.TextContent.String != "" {
+		adInfo = fmt.Sprintf("📝 Matn: %s\n", truncateString(ad.TextContent.String, 50))
 	}
-	if ad.MediaType != nil && *ad.MediaType != "none" {
-		adInfo += fmt.Sprintf("📎 Media: %s\n", *ad.MediaType)
+	if ad.MediaType.Valid && ad.MediaType.String != "none" {
+		adInfo += fmt.Sprintf("📎 Media: %s\n", ad.MediaType.String)
 	}
-	if ad.Caption != nil && *ad.Caption != "" {
-		adInfo += fmt.Sprintf("💬 Caption: %s\n", truncateString(*ad.Caption, 50))
+	if ad.Caption.Valid && ad.Caption.String != "" {
+		adInfo += fmt.Sprintf("💬 Caption: %s\n", truncateString(ad.Caption.String, 50))
 	}
-	if ad.Buttons != nil && len(ad.Buttons) > 0 {
-		adInfo += fmt.Sprintf("🔘 Tugmalar: %d ta\n", len(ad.Buttons))
+	if ad.Buttons.Valid && len(ad.Buttons.Bytes) > 0 {
+		var buttonRows [][]map[string]string
+		if err := json.Unmarshal(ad.Buttons.Bytes, &buttonRows); err == nil {
+			adInfo += fmt.Sprintf("🔘 Tugmalar: %d ta\n", len(buttonRows))
+		}
 	}
 
 	if adInfo == "" {
@@ -418,7 +421,7 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// If no content, return
-	if textContent == nil && mediaType == nil {
+	if !textContent.Valid && (!mediaType.Valid || mediaType.String == "none") {
 		_, err := bot.SendMessage(
 			adminID,
 			"❌ Xabar yuborilmadi. Matn yoki media yuboring.",
@@ -428,12 +431,6 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 			logger.L.Warnf("Failed to send error message: %v", err)
 		}
 		return nil
-	}
-
-	// Default media type to "none" if not set
-	if mediaType == nil {
-		noneStr := "none"
-		mediaType = &noneStr
 	}
 
 	// Update auto-send ad

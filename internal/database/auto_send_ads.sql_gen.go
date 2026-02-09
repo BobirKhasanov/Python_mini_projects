@@ -46,10 +46,10 @@ WHERE id = 1
 
 type GetAutoSendAdRow struct {
 	ID          int64
-	TextContent *string
-	MediaType   *string
-	MediaFileID *string
-	Caption     *string
+	TextContent pgtype.Text
+	MediaType   pgtype.Text
+	MediaFileID pgtype.Text
+	Caption     pgtype.Text
 	Buttons     pgtype.JSONB
 	IsActive    bool
 	CreatedAt   pgtype.Timestamptz

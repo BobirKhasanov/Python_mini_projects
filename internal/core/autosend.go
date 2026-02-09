@@ -23,8 +23,8 @@ func SendAutoSendAd(bot *gotgbot.Bot, chatID int64) error {
 	}
 
 	// Check if ad has content
-	hasText := ad.TextContent != nil && *ad.TextContent != ""
-	hasMedia := ad.MediaType != nil && *ad.MediaType != "none" && ad.MediaFileID != nil && *ad.MediaFileID != ""
+	hasText := ad.TextContent.Valid && ad.TextContent.String != ""
+	hasMedia := ad.MediaType.Valid && ad.MediaType.String != "none" && ad.MediaFileID.Valid && ad.MediaFileID.String != ""
 	
 	if !hasText && !hasMedia {
 		return nil // No content to send
@@ -42,7 +42,7 @@ func SendAutoSendAd(bot *gotgbot.Bot, chatID int64) error {
 					if url, ok := btn["url"]; ok && url != "" {
 						row = append(row, gotgbot.InlineKeyboardButton{
 							Text: btn["text"],
-							URL:  &url,
+							Url:  &url,
 						})
 					}
 				}
@@ -57,14 +57,14 @@ func SendAutoSendAd(bot *gotgbot.Bot, chatID int64) error {
 	}
 
 	caption := ""
-	if ad.Caption != nil {
-		caption = *ad.Caption
+	if ad.Caption.Valid {
+		caption = ad.Caption.String
 	}
 
 	// Send based on media type
 	if hasMedia {
-		mediaType := *ad.MediaType
-		mediaFileID := *ad.MediaFileID
+		mediaType := ad.MediaType.String
+		mediaFileID := ad.MediaFileID.String
 
 		switch mediaType {
 		case "photo":
@@ -94,7 +94,7 @@ func SendAutoSendAd(bot *gotgbot.Bot, chatID int64) error {
 		// Send text only
 		_, err = bot.SendMessage(
 			chatID,
-			*ad.TextContent,
+			ad.TextContent.String,
 			&gotgbot.SendMessageOpts{
 				ParseMode:   gotgbot.ParseModeHTML,
 				ReplyMarkup: keyboard,
