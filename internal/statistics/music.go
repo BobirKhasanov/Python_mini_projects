@@ -59,6 +59,7 @@ func loadMusicStats() {
 	musicStats.SongRecognitionSuccess = stats.SongRecognitionSuccess
 	musicStats.SongRecognitionFailed = stats.SongRecognitionFailed
 	musicStats.SongsDownloaded = stats.SongsDownloaded
+	musicStats.CaptionButtonPresses = stats.CaptionButtonPresses
 	if stats.UpdatedAt.Valid {
 		musicStats.UpdatedAt = stats.UpdatedAt.Time
 	}
