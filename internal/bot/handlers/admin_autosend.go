@@ -107,16 +107,22 @@ func AdminAutoSendAdSetHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	text := `📢 <b>Yangi Avtomatik Reklama O'rnatish</b>
 
-Quyidagi formatlardan birini tanlang:
+Avtomatik yuboriladigan reklamani yuboring:
 
-1️⃣ <b>Faqat matn</b>
-2️⃣ <b>Matn + tugmalar</b>
-3️⃣ <b>Video + caption</b>
-4️⃣ <b>Video + caption + tugmalar</b>
-5️⃣ <b>Rasm + caption</b>
-6️⃣ <b>Rasm + caption + tugmalar</b>
+✅ <b>Qo'llab-quvvatlanadigan formatlar:</b>
+• Faqat matn
+• Matn + tugmalar
+• Video + caption
+• Video + caption + tugmalar
+• Rasm + caption
+• Rasm + caption + tugmalar
 
-<b>Qaytish:</b> /cancel buyrug'ini yuboring`
+<b>Qanday ishlaydi:</b>
+1. Reklamani yuboring (matn, rasm yoki video)
+2. Agar kerak bo'lsa, caption va tugmalarni qo'shing
+3. Reklama saqlanadi va faollashtirilgandan keyin har bir media yuklab olishdan keyin avtomatik yuboriladi
+
+<b>Bekor qilish:</b> /cancel buyrug'ini yuboring`
 
 	keyboard := gotgbot.InlineKeyboardMarkup{
 		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
