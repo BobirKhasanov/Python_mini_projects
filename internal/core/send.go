@@ -210,9 +210,9 @@ func SendFormats(
 		if media.Caption != "" && msg != nil && len(keyboard) > 1 {
 			keyboard[1][0].CallbackData = fmt.Sprintf("caption:get:%d", msg.MessageId)
 			_, _, err = bot.EditMessageReplyMarkup(
-				chatID,
-				msg.MessageId,
 				&gotgbot.EditMessageReplyMarkupOpts{
+					ChatId:      chatID,
+					MessageId:   msg.MessageId,
 					ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
 				},
 			)
