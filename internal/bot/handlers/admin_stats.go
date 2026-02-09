@@ -36,7 +36,7 @@ func AdminStatsHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	keyboard := getStatsPeriodKeyboard()
 
 	ctx.CallbackQuery.Answer(bot, nil)
-	msg, err := ctx.EffectiveMessage.EditText(
+	msg, isEdited, err := ctx.EffectiveMessage.EditText(
 		bot, text,
 		&gotgbot.EditMessageTextOpts{
 			ReplyMarkup: keyboard,
@@ -48,7 +48,7 @@ func AdminStatsHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Store message ID and chat ID for auto-update
-	if msg != nil {
+	if msg != nil && isEdited {
 		statsMessageID = msg.MessageId
 		statsChatID = msg.GetChat().Id
 		
