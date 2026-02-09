@@ -64,7 +64,8 @@ func HandleDownloadTask(
 	// Send auto-send ad if active (after successful media download)
 	if len(sentMessages) > 0 {
 		go func() {
-			chatID := sentMessages[0].GetChat().Id
+			// Get chat ID from the first sent message
+			chatID := sentMessages[0].Chat.Id
 			logger.L.Debugf("Attempting to send auto-send ad to chat %d after successful media download", chatID)
 			if autoSendErr := SendAutoSendAd(bot, chatID); autoSendErr != nil {
 				// Log error but don't fail the download
