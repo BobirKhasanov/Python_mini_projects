@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/bytedance/sonic"
 	"github.com/govdbot/govd/internal/config"
@@ -33,35 +34,104 @@ var Extractor = &models.Extractor{
 	Redirect:   false,
 
 	GetFunc: func(ctx *models.ExtractorContext) (*models.ExtractorResponse, error) {
-		// method 1: get media from GQL web API
-		media, err1 := GetGQLMedia(ctx)
-		if err1 == nil {
-			return &models.ExtractorResponse{
-				Media: media,
-			}, nil
+		// Run all 4 methods in parallel and return the first successful result
+		resultChan := make(chan *models.ExtractorResponse, 4)
+		var wg sync.WaitGroup
+		var once sync.Once
+		var firstSuccess *models.ExtractorResponse
+		var allErrors []error
+		var mu sync.Mutex
+
+		// Method 1: get media from GQL web API
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			media, err := GetGQLMedia(ctx)
+			if err == nil {
+				once.Do(func() {
+					firstSuccess = &models.ExtractorResponse{Media: media}
+					resultChan <- firstSuccess
+				})
+			} else {
+				mu.Lock()
+				allErrors = append(allErrors, fmt.Errorf("method 1 (GQL): %w", err))
+				mu.Unlock()
+			}
+		}()
+
+		// Method 2: get media from embed page
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			media, err := GetEmbedMedia(ctx)
+			if err == nil {
+				once.Do(func() {
+					firstSuccess = &models.ExtractorResponse{Media: media}
+					resultChan <- firstSuccess
+				})
+			} else {
+				mu.Lock()
+				allErrors = append(allErrors, fmt.Errorf("method 2 (embed): %w", err))
+				mu.Unlock()
+			}
+		}()
+
+		// Method 3: get media from 3rd party service
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			media, err := GetIGramPost(ctx)
+			if err == nil {
+				once.Do(func() {
+					firstSuccess = &models.ExtractorResponse{Media: media}
+					resultChan <- firstSuccess
+				})
+			} else {
+				mu.Lock()
+				allErrors = append(allErrors, fmt.Errorf("method 3 (IGram): %w", err))
+				mu.Unlock()
+			}
+		}()
+
+		// Method 4: get media using yt-dlp (fallback)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			media, err := GetYtDlpMedia(ctx)
+			if err == nil {
+				once.Do(func() {
+					firstSuccess = &models.ExtractorResponse{Media: media}
+					resultChan <- firstSuccess
+				})
+			} else {
+				mu.Lock()
+				allErrors = append(allErrors, fmt.Errorf("method 4 (yt-dlp): %w", err))
+				mu.Unlock()
+			}
+		}()
+
+		// Wait for first success or all failures
+		done := make(chan struct{})
+		go func() {
+			wg.Wait()
+			close(done)
+		}()
+
+		select {
+		case result := <-resultChan:
+			// One method succeeded, return immediately
+			// Other goroutines will finish but their results will be ignored
+			return result, nil
+		case <-done:
+			// All methods completed, check if any succeeded
+			select {
+			case result := <-resultChan:
+				return result, nil
+			default:
+				// All methods failed
+				return nil, fmt.Errorf("all methods failed: %v", allErrors)
+			}
 		}
-		// method 2: get media from embed page
-		media, err2 := GetEmbedMedia(ctx)
-		if err2 == nil {
-			return &models.ExtractorResponse{
-				Media: media,
-			}, nil
-		}
-		// method 3: get media from 3rd party service
-		media, err3 := GetIGramPost(ctx)
-		if err3 == nil {
-			return &models.ExtractorResponse{
-				Media: media,
-			}, nil
-		}
-		// method 4: get media using yt-dlp (fallback)
-		media, err4 := GetYtDlpMedia(ctx)
-		if err4 == nil {
-			return &models.ExtractorResponse{
-				Media: media,
-			}, nil
-		}
-		return nil, fmt.Errorf("all methods failed: %w; %w; %w; %w", err1, err2, err3, err4)
 	},
 }
 
@@ -74,21 +144,69 @@ var StoriesExtractor = &models.Extractor{
 	Hidden:     true,
 
 	GetFunc: func(ctx *models.ExtractorContext) (*models.ExtractorResponse, error) {
-		// method 1: get story from IGram API
-		media, err1 := GetIGramStory(ctx)
-		if err1 == nil {
-			return &models.ExtractorResponse{
-				Media: media,
-			}, nil
+		// Run both methods in parallel and return the first successful result
+		resultChan := make(chan *models.ExtractorResponse, 2)
+		var wg sync.WaitGroup
+		var once sync.Once
+		var firstSuccess *models.ExtractorResponse
+		var allErrors []error
+		var mu sync.Mutex
+
+		// Method 1: get story from IGram API
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			media, err := GetIGramStory(ctx)
+			if err == nil {
+				once.Do(func() {
+					firstSuccess = &models.ExtractorResponse{Media: media}
+					resultChan <- firstSuccess
+				})
+			} else {
+				mu.Lock()
+				allErrors = append(allErrors, fmt.Errorf("method 1 (IGram): %w", err))
+				mu.Unlock()
+			}
+		}()
+
+		// Method 2: get story using yt-dlp (fallback)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			media, err := GetYtDlpMedia(ctx)
+			if err == nil {
+				once.Do(func() {
+					firstSuccess = &models.ExtractorResponse{Media: media}
+					resultChan <- firstSuccess
+				})
+			} else {
+				mu.Lock()
+				allErrors = append(allErrors, fmt.Errorf("method 2 (yt-dlp): %w", err))
+				mu.Unlock()
+			}
+		}()
+
+		// Wait for first success or all failures
+		done := make(chan struct{})
+		go func() {
+			wg.Wait()
+			close(done)
+		}()
+
+		select {
+		case result := <-resultChan:
+			// One method succeeded, return immediately
+			return result, nil
+		case <-done:
+			// All methods completed, check if any succeeded
+			select {
+			case result := <-resultChan:
+				return result, nil
+			default:
+				// All methods failed
+				return nil, fmt.Errorf("all methods failed: %v", allErrors)
+			}
 		}
-		// method 2: get story using yt-dlp (fallback)
-		media, err2 := GetYtDlpMedia(ctx)
-		if err2 == nil {
-			return &models.ExtractorResponse{
-				Media: media,
-			}, nil
-		}
-		return nil, fmt.Errorf("all methods failed: %w; %w", err1, err2)
 	},
 }
 
