@@ -19,6 +19,7 @@ func SendAutoSendAd(bot *gotgbot.Bot, chatID int64) error {
 	}
 
 	if !ad.IsActive {
+		logger.L.Debugf("Auto-send ad is not active, skipping send to chat %d", chatID)
 		return nil // Ad is not active, don't send
 	}
 
@@ -27,8 +28,17 @@ func SendAutoSendAd(bot *gotgbot.Bot, chatID int64) error {
 	hasMedia := ad.MediaType.Valid && ad.MediaType.String != "none" && ad.MediaFileID.Valid && ad.MediaFileID.String != ""
 	
 	if !hasText && !hasMedia {
+		logger.L.Warnf("Auto-send ad is active but has no content (text or media), skipping send to chat %d", chatID)
 		return nil // No content to send
 	}
+
+	logger.L.Infof("Sending auto-send ad to chat %d (hasText=%v, hasMedia=%v, mediaType=%s)", 
+		chatID, hasText, hasMedia, func() string {
+			if ad.MediaType.Valid {
+				return ad.MediaType.String
+			}
+			return "none"
+		}())
 
 	// Parse buttons from JSONB (sqlc generates []byte for JSONB)
 	var keyboard *gotgbot.InlineKeyboardMarkup
