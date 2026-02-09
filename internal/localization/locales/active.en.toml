@@ -50,3 +50,4 @@ LanguageSelectionMessage = "Assalomu alaykum, iltimos tilni tanlang.\nЗдрав
 WelcomeMessage = "🔥 Hello. Welcome to @savefasterbot. You can download the following through the bot:\n\n• 9GAG\n• Instagram - posts and IGTV\n• Pinterest - watermark-free videos and images\n• Reddit\n• SoundCloud\n• Threads\n• TikTok - watermark-free video\n• Twitter (X)\n\n🚀 Send the link of the video you want to download!"
 DownloadedViaBotCaption = "📥 Downloaded via @Savefasterbot"
 DownloadMusicButton = "🎵 Download song"
+GetCaptionButton = "📝 Get post text"

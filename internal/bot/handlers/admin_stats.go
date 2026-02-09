@@ -191,7 +191,8 @@ func formatStatsMessage(period string) (string, error) {
   • Muvaffaqiyatli aniqlash: %d
   • Muvaffaqiyatsiz aniqlash: %d
   • Muvaffaqiyat darajasi: %.1f%%
-  • Yuklab olingan qo'shiqlar: %d`,
+  • Yuklab olingan qo'shiqlar: %d
+  • Post matni olish bosilgan: %d`,
 		totalUsers,
 		statsAll.TotalPrivateChats,
 		statsAll.TotalGroupChats,
@@ -206,6 +207,7 @@ func formatStatsMessage(period string) (string, error) {
 		musicStats.SongRecognitionFailed,
 		successRate,
 		musicStats.SongsDownloaded,
+		musicStats.CaptionButtonPresses,
 	)
 
 	return message, nil

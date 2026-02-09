@@ -198,6 +198,10 @@ other = "📥 Скачано через @savefasterbot."
 hash = "sha1-1234567890abcdef1234567890abcdef12345681"
 other = "🎵 Скачать песню"
 
+[GetCaptionButton]
+hash = "sha1-1234567890abcdef1234567890abcdef12345690"
+other = "📝 Получить текст поста"
+
 [MusicNotFoundTitle]
 hash = "sha1-1234567890abcdef1234567890abcdef12345682"
 other = "❌ **Песня не найдена**"

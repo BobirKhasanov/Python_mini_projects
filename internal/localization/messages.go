@@ -211,6 +211,10 @@ var (
 		ID:    "DownloadMusicButton",
 		Other: "🎵 Qo'shiqni yuklab olish",
 	}
+	GetCaptionButton = &i18n.Message{
+		ID:    "GetCaptionButton",
+		Other: "📝 Post matnini olish",
+	}
 	MusicNotFoundTitle = &i18n.Message{
 		ID:    "MusicNotFoundTitle",
 		Other: "❌ **Qo'shiq topilmadi**",

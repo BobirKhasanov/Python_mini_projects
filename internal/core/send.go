@@ -1,21 +1,45 @@
 package core
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
+	"github.com/govdbot/govd/internal/cache"
 	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/database"
 	"github.com/govdbot/govd/internal/localization"
+	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/models"
 	"github.com/govdbot/govd/internal/util"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
 )
+
+// storeCaption stores caption in cache for later retrieval
+func storeCaption(messageID int64, caption string) {
+	if caption == "" {
+		return
+	}
+	ctx := context.Background()
+	key := fmt.Sprintf("caption:%d", messageID)
+	// Store for 7 days
+	if err := cache.Set(ctx, key, caption, 7*24*time.Hour); err != nil {
+		logger.L.Warnf("Failed to store caption in cache: %v", err)
+	}
+}
+
+// GetCaption retrieves caption from cache (exported for handlers)
+func GetCaption(messageID int64) (string, error) {
+	ctx := context.Background()
+	key := fmt.Sprintf("caption:%d", messageID)
+	return cache.Get(ctx, key)
+}
 
 func SendFormats(
 	bot *gotgbot.Bot,
@@ -69,11 +93,15 @@ func SendFormats(
 		
 		util.SendMediaAction(bot, chatID, format.Format.Type)
 
-		// Create keyboard with music download button
+		// Create keyboard with music download and caption buttons
 		localizer := localization.New(chat.Language)
 		downloadMusicButton := localizer.T(&i18n.LocalizeConfig{
 			MessageID: localization.DownloadMusicButton.ID,
 		})
+		getCaptionButton := localizer.T(&i18n.LocalizeConfig{
+			MessageID: localization.GetCaptionButton.ID,
+		})
+		
 		keyboard := [][]gotgbot.InlineKeyboardButton{
 			{
 				{
@@ -81,6 +109,16 @@ func SendFormats(
 					CallbackData: "music:recognize",
 				},
 			},
+		}
+		
+		// Add caption button if caption exists
+		if media.Caption != "" {
+			keyboard = append(keyboard, []gotgbot.InlineKeyboardButton{
+				{
+					Text:         getCaptionButton,
+					CallbackData: fmt.Sprintf("caption:get:%d", 0), // Will be updated with message ID
+				},
+			})
 		}
 
 		var msg *gotgbot.Message
@@ -161,6 +199,27 @@ func SendFormats(
 		
 		if err != nil {
 			return nil, fmt.Errorf("failed to send video: %w", err)
+		}
+
+		// Store caption in cache if it exists
+		if media.Caption != "" && msg != nil {
+			storeCaption(msg.MessageId, media.Caption)
+		}
+		
+		// Update keyboard with actual message ID for caption button
+		if media.Caption != "" && msg != nil && len(keyboard) > 1 {
+			keyboard[1][0].CallbackData = fmt.Sprintf("caption:get:%d", msg.MessageId)
+			_, _, err = bot.EditMessageReplyMarkup(
+				chatID,
+				msg.MessageId,
+				&gotgbot.EditMessageReplyMarkupOpts{
+					ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+				},
+			)
+			if err != nil {
+				// Log error but don't fail - caption button might not work but media is sent
+				logger.L.Warnf("Failed to update caption button callback data: %v", err)
+			}
 		}
 
 		if options.Delete && ctx.Message != nil {
@@ -253,6 +312,37 @@ func SendFormats(
 				inputMediaList,
 				messageOptions,
 			)
+			
+			// Store caption and add caption button to first message if caption exists
+			if err == nil && len(msgs) > 0 && media.Caption != "" {
+				storeCaption(msgs[0].MessageId, media.Caption)
+				
+				// Add caption button to first message
+				localizer := localization.New(chat.Language)
+				getCaptionButton := localizer.T(&i18n.LocalizeConfig{
+					MessageID: localization.GetCaptionButton.ID,
+				})
+				keyboard := [][]gotgbot.InlineKeyboardButton{
+					{
+						{
+							Text:         getCaptionButton,
+							CallbackData: fmt.Sprintf("caption:get:%d", msgs[0].MessageId),
+						},
+					},
+				}
+				
+				_, _, editErr := bot.EditMessageReplyMarkup(
+					chatID,
+					msgs[0].MessageId,
+					&gotgbot.EditMessageReplyMarkupOpts{
+						ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+					},
+				)
+				if editErr != nil {
+					logger.L.Warnf("Failed to add caption button to media group: %v", editErr)
+				}
+			}
+			
 			if err != nil {
 				// If error is "Request Entity Too Large", try splitting this batch further
 				errStr := strings.ToLower(err.Error())

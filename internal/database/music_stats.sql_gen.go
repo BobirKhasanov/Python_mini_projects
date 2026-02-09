@@ -62,6 +62,7 @@ SET
     song_recognition_success = 0,
     song_recognition_failed = 0,
     songs_downloaded = 0,
+    caption_button_presses = 0,
     updated_at = NOW()
 WHERE id = 1
 `
@@ -71,12 +72,24 @@ func (q *Queries) ResetMusicStatistics(ctx context.Context) error {
 	return err
 }
 
+const incrementCaptionButtonPresses = `-- name: IncrementCaptionButtonPresses :exec
+UPDATE music_statistics 
+SET caption_button_presses = caption_button_presses + 1 
+WHERE id = 1
+`
+
+func (q *Queries) IncrementCaptionButtonPresses(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, incrementCaptionButtonPresses)
+	return err
+}
+
 const getMusicStatistics = `-- name: GetMusicStatistics :one
 SELECT 
     analyze_song_presses,
     song_recognition_success,
     song_recognition_failed,
     songs_downloaded,
+    caption_button_presses,
     updated_at
 FROM music_statistics
 WHERE id = 1
@@ -87,6 +100,7 @@ type GetMusicStatisticsRow struct {
 	SongRecognitionSuccess int64
 	SongRecognitionFailed  int64
 	SongsDownloaded        int64
+	CaptionButtonPresses   int64
 	UpdatedAt              pgtype.Timestamptz
 }
 
@@ -98,6 +112,7 @@ func (q *Queries) GetMusicStatistics(ctx context.Context) (GetMusicStatisticsRow
 		&i.SongRecognitionSuccess,
 		&i.SongRecognitionFailed,
 		&i.SongsDownloaded,
+		&i.CaptionButtonPresses,
 		&i.UpdatedAt,
 	)
 	return i, err

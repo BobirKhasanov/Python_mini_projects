@@ -274,6 +274,10 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		callbackquery.Prefix("music:download:"),
 		botHandlers.MusicDownloadHandler,
 	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Prefix("caption:get:"),
+		botHandlers.CaptionDownloadHandler,
+	))
 
 	// whitelist
 	if len(config.Env.Whitelist) > 0 {

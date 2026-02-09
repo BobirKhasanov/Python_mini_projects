@@ -20,6 +20,7 @@ type MusicStatistics struct {
 	SongRecognitionSuccess int64
 	SongRecognitionFailed  int64
 	SongsDownloaded        int64
+	CaptionButtonPresses   int64
 	UpdatedAt              time.Time
 	mu                     sync.RWMutex
 }
@@ -159,6 +160,7 @@ func GetMusicStatistics() MusicStatistics {
 		SongRecognitionSuccess: musicStats.SongRecognitionSuccess,
 		SongRecognitionFailed:  musicStats.SongRecognitionFailed,
 		SongsDownloaded:        musicStats.SongsDownloaded,
+		CaptionButtonPresses:   musicStats.CaptionButtonPresses,
 		UpdatedAt:              musicStats.UpdatedAt,
 	}
 }
