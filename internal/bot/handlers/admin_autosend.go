@@ -152,6 +152,7 @@ Avtomatik yuboriladigan reklamani yuboring:
 		IsEditing: false,
 	}
 	autoSendAdMutex.Unlock()
+	logger.L.Infof("Set auto-send ad state for admin %d: IsSetting=true, IsEditing=false", adminID)
 
 	return nil
 }
@@ -210,6 +211,7 @@ Joriy reklamani yangilash uchun yangi kontent yuboring.
 		IsEditing: true,
 	}
 	autoSendAdMutex.Unlock()
+	logger.L.Infof("Set auto-send ad state for admin %d: IsSetting=false, IsEditing=true", adminID)
 
 	return nil
 }
@@ -346,11 +348,16 @@ func truncateString(s string, maxLen int) string {
 
 // HandleAutoSendAdInput processes admin's message when setting/editing auto-send ad
 func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
+	logger.L.Debugf("HandleAutoSendAdInput called: Message=%v, IsAdmin=%v", 
+		ctx.Message != nil, util.IsBotAdmin(ctx))
+	
 	if !util.IsBotAdmin(ctx) || ctx.Message == nil {
+		logger.L.Debugf("HandleAutoSendAdInput: Not admin or no message, skipping")
 		return ext.EndGroups
 	}
 
 	adminID := ctx.EffectiveUser.Id
+	logger.L.Debugf("HandleAutoSendAdInput: Processing message from admin %d", adminID)
 
 	autoSendAdMutex.Lock()
 	state, exists := autoSendAdStates[adminID]
@@ -409,12 +416,26 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	var buttonsJSON []byte
 
 	// Handle text
+	logger.L.Debugf("Message content check: Text=%q, HasPhoto=%v, HasVideo=%v, HasCaption=%v, HasReplyMarkup=%v",
+		ctx.Message.Text, ctx.Message.Photo != nil, ctx.Message.Video != nil,
+		ctx.Message.Caption != "", ctx.Message.ReplyMarkup != nil)
+	
 	if ctx.Message.Text != "" {
 		textContent = pgtype.Text{
 			String: ctx.Message.Text,
 			Valid:  true,
 		}
 		logger.L.Infof("Extracted text content: %s", ctx.Message.Text)
+	} else {
+		logger.L.Debugf("Message.Text is empty, checking if it's a media message with caption")
+		// If no direct text, check caption (for media messages)
+		if ctx.Message.Caption != "" {
+			textContent = pgtype.Text{
+				String: ctx.Message.Caption,
+				Valid:  true,
+			}
+			logger.L.Infof("Extracted text from caption: %s", ctx.Message.Caption)
+		}
 	}
 
 	// Handle media
