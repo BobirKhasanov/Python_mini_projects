@@ -332,9 +332,9 @@ func SendFormats(
 				}
 				
 				_, _, editErr := bot.EditMessageReplyMarkup(
-					chatID,
-					msgs[0].MessageId,
 					&gotgbot.EditMessageReplyMarkupOpts{
+						ChatId:      chatID,
+						MessageId:   msgs[0].MessageId,
 						ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
 					},
 				)
