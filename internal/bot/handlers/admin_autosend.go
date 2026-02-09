@@ -492,6 +492,7 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	// If no content, return
 	if !textContent.Valid && (!mediaType.Valid || mediaType.String == "none") {
+		logger.L.Warnf("Auto-send ad handler: No content found in message from admin %d", adminID)
 		_, err := bot.SendMessage(
 			adminID,
 			"❌ Xabar yuborilmadi. Matn yoki media yuboring.",
@@ -500,7 +501,8 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		if err != nil {
 			logger.L.Warnf("Failed to send error message: %v", err)
 		}
-		return nil
+		// Return ext.EndGroups to prevent other handlers from processing
+		return ext.EndGroups
 	}
 
 	// Log what we're saving
@@ -534,7 +536,8 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		if sendErr != nil {
 			logger.L.Warnf("Failed to send error message: %v", sendErr)
 		}
-		return nil
+		// Return ext.EndGroups to prevent other handlers from processing
+		return ext.EndGroups
 	}
 
 	logger.L.Infof("Successfully saved auto-send ad to database")
@@ -579,5 +582,7 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	logger.L.Infof("Successfully sent auto-send ad confirmation message (ID: %d) to admin %d", msg.MessageId, adminID)
-	return nil
+	
+	// Return ext.EndGroups to prevent other handlers (like URLHandler) from processing this message
+	return ext.EndGroups
 }
