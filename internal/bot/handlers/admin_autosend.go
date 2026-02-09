@@ -348,28 +348,28 @@ func truncateString(s string, maxLen int) string {
 
 // HandleAutoSendAdInput processes admin's message when setting/editing auto-send ad
 func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
-	logger.L.Debugf("HandleAutoSendAdInput called: Message=%v, IsAdmin=%v", 
+	logger.L.Infof("HandleAutoSendAdInput called: Message=%v, IsAdmin=%v", 
 		ctx.Message != nil, util.IsBotAdmin(ctx))
 	
 	if !util.IsBotAdmin(ctx) || ctx.Message == nil {
-		logger.L.Debugf("HandleAutoSendAdInput: Not admin or no message, skipping")
+		logger.L.Infof("HandleAutoSendAdInput: Not admin or no message, skipping")
 		return ext.EndGroups
 	}
 
 	adminID := ctx.EffectiveUser.Id
-	logger.L.Debugf("HandleAutoSendAdInput: Processing message from admin %d", adminID)
+	logger.L.Infof("HandleAutoSendAdInput: Processing message from admin %d", adminID)
 
 	autoSendAdMutex.Lock()
 	state, exists := autoSendAdStates[adminID]
 	autoSendAdMutex.Unlock()
 
 	if !exists {
-		logger.L.Debugf("Auto-send ad handler: admin %d state does not exist, skipping", adminID)
+		logger.L.Infof("Auto-send ad handler: admin %d state does not exist, skipping", adminID)
 		return ext.EndGroups
 	}
 
 	if !state.IsSetting && !state.IsEditing {
-		logger.L.Debugf("Auto-send ad handler: admin %d state exists but not in setting/editing mode (IsSetting=%v, IsEditing=%v), skipping", 
+		logger.L.Infof("Auto-send ad handler: admin %d state exists but not in setting/editing mode (IsSetting=%v, IsEditing=%v), skipping", 
 			adminID, state.IsSetting, state.IsEditing)
 		return ext.EndGroups
 	}
