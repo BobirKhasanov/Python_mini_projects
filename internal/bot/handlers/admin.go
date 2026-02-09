@@ -54,6 +54,9 @@ Kerakli bo'limni tanlang:`,
 
 	keyboard := getAdminMainKeyboard()
 
+	// Stop stats auto-update when returning to admin panel
+	stopStatsAutoUpdate()
+
 	if ctx.Message != nil {
 		ctx.EffectiveMessage.Reply(
 			bot, text,

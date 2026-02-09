@@ -116,6 +116,20 @@ func startStatsAutoUpdate(bot *gotgbot.Bot) {
 	}()
 }
 
+// stopStatsAutoUpdate stops the auto-update mechanism for stats
+func stopStatsAutoUpdate() {
+	if statsUpdateTicker != nil {
+		statsUpdateTicker.Stop()
+		statsUpdateTicker = nil
+	}
+	if statsUpdateStop != nil {
+		close(statsUpdateStop)
+		statsUpdateStop = nil
+	}
+	statsMessageID = 0
+	statsChatID = 0
+}
+
 func formatStatsMessage(period string) (string, error) {
 	// Get current time in Riga/Latvia timezone
 	nowInRiga := time.Now().In(rigaLocation)
