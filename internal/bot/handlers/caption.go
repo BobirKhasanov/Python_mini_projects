@@ -66,14 +66,14 @@ func CaptionDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	// Send caption as text message
 	chatID := ctx.CallbackQuery.Message.GetChat().Id
-	messageID := ctx.CallbackQuery.Message.GetMessageId()
+	replyMessageID := ctx.CallbackQuery.Message.GetMessageId()
 	_, err = bot.SendMessage(
 		chatID,
 		fmt.Sprintf("📝 <b>Post text:</b>\n\n%s", caption),
 		&gotgbot.SendMessageOpts{
 			ParseMode: gotgbot.ParseModeHTML,
 			ReplyParameters: &gotgbot.ReplyParameters{
-				MessageId:                messageID,
+				MessageId:                replyMessageID,
 				AllowSendingWithoutReply: true,
 			},
 		},
