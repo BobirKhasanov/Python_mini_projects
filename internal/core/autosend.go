@@ -8,6 +8,7 @@ import (
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/govdbot/govd/internal/database"
 	"github.com/govdbot/govd/internal/logger"
+	"github.com/govdbot/govd/internal/statistics"
 )
 
 // SendAutoSendAd sends the auto-send ad to a chat if it's active
@@ -123,9 +124,11 @@ func SendAutoSendAd(bot *gotgbot.Bot, chatID int64) error {
 
 	if err != nil {
 		logger.L.Warnf("Failed to send auto-send ad to chat %d: %v", chatID, err)
+		statistics.IncrementAutoSendAdFailed()
 		return err
 	}
 
 	logger.L.Infof("Successfully sent auto-send ad to chat %d", chatID)
+	statistics.IncrementAutoSendAdSent()
 	return nil
 }

@@ -189,6 +189,9 @@ func formatStatsMessage(period string) (string, error) {
 		successRate = float64(musicStats.SongRecognitionSuccess) / float64(musicStats.AnalyzeSongPresses) * 100
 	}
 
+	// Get auto-send ad statistics
+	autosendStats := statistics.GetAutoSendAdStatistics()
+
 	message := fmt.Sprintf(`👥 <b>Jami Foydalanuvchilar:</b> %d
   • Foydalanuvchilar: %d
   • Guruhlar: %d
@@ -206,7 +209,14 @@ func formatStatsMessage(period string) (string, error) {
   • Muvaffaqiyatsiz aniqlash: %d
   • Muvaffaqiyat darajasi: %.1f%%
   • Yuklab olingan qo'shiqlar: %d
-  • Post matni olish bosilgan: %d`,
+  • Post matni olish bosilgan: %d
+
+📢 <b>Avtomatik Reklama Statistika:</b>
+  • Yuborilgan reklamalar (jami): %d
+  • Bugun yuborilgan: %d
+  • Ohirgi haftada yuborilgan: %d
+  • Ohirgi oyda yuborilgan: %d
+  • Muvaffaqiyatsiz yuborishlar: %d`,
 		totalUsers,
 		statsAll.TotalPrivateChats,
 		statsAll.TotalGroupChats,
@@ -222,6 +232,11 @@ func formatStatsMessage(period string) (string, error) {
 		successRate,
 		musicStats.SongsDownloaded,
 		musicStats.CaptionButtonPresses,
+		autosendStats.AdsSent,
+		autosendStats.AdsSentToday,
+		autosendStats.AdsSentWeek,
+		autosendStats.AdsSentMonth,
+		autosendStats.AdsFailed,
 	)
 
 	return message, nil

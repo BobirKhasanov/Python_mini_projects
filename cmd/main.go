@@ -78,6 +78,7 @@ func main() {
 	download.EnsureDownloadDir()
 	util.CleanupDownloadsJob()
 	statistics.InitMusicStatistics()
+	statistics.InitAutoSendAdStatistics()
 
 	go bot.Start()
 
