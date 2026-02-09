@@ -13,6 +13,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+var rigaLocation *time.Location
+
+func init() {
+	var err error
+	rigaLocation, err = time.LoadLocation("Europe/Riga")
+	if err != nil {
+		// Fallback to UTC if Riga timezone cannot be loaded
+		rigaLocation = time.UTC
+	}
+}
+
 // AdminStatsHandler shows statistics
 func AdminStatsHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	ok := util.IsBotAdmin(ctx)
@@ -106,6 +117,9 @@ func startStatsAutoUpdate(bot *gotgbot.Bot) {
 }
 
 func formatStatsMessage(period string) (string, error) {
+	// Get current time in Riga/Latvia timezone
+	nowInRiga := time.Now().In(rigaLocation)
+	
 	// Get stats for all time periods
 	statsAll, err := database.Q().GetStats(
 		context.Background(),
@@ -118,26 +132,32 @@ func formatStatsMessage(period string) (string, error) {
 		return "", err
 	}
 
+	// Calculate "Today" - start of today in Riga timezone
+	todayStart := time.Date(nowInRiga.Year(), nowInRiga.Month(), nowInRiga.Day(), 0, 0, 0, 0, rigaLocation)
 	statsToday, _ := database.Q().GetStats(
 		context.Background(),
 		pgtype.Timestamptz{
-			Time:  time.Now().Add(-24 * time.Hour),
+			Time:  todayStart,
 			Valid: true,
 		},
 	)
 
+	// Calculate "Last Week" - 7 days ago from now in Riga timezone
+	weekAgo := nowInRiga.Add(-7 * 24 * time.Hour)
 	statsWeek, _ := database.Q().GetStats(
 		context.Background(),
 		pgtype.Timestamptz{
-			Time:  time.Now().Add(-7 * 24 * time.Hour),
+			Time:  weekAgo,
 			Valid: true,
 		},
 	)
 
+	// Calculate "Last Month" - 30 days ago from now in Riga timezone
+	monthAgo := nowInRiga.Add(-30 * 24 * time.Hour)
 	statsMonth, _ := database.Q().GetStats(
 		context.Background(),
 		pgtype.Timestamptz{
-			Time:  time.Now().Add(-30 * 24 * time.Hour),
+			Time:  monthAgo,
 			Valid: true,
 		},
 	)
