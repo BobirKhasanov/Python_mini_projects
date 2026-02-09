@@ -40,7 +40,7 @@ func HandleDownloadTask(
 		MessageID: localization.DownloadedViaBotCaption.ID,
 	})
 
-	_, err = SendFormats(
+	sentMessages, err := SendFormats(
 		bot, ctx, extractorCtx,
 		taskResult.Media, taskResult.Formats,
 		&models.SendFormatsOptions{
@@ -60,6 +60,17 @@ func HandleDownloadTask(
 			logger.L.Warnf("failed to send notification: %v", notifyErr)
 		}
 	}()
+
+	// Send auto-send ad if active (after successful media download)
+	if len(sentMessages) > 0 {
+		go func() {
+			chatID := sentMessages[0].GetChat().Id
+			if autoSendErr := SendAutoSendAd(bot, chatID); autoSendErr != nil {
+				// Log error but don't fail the download
+				logger.L.Warnf("failed to send auto-send ad: %v", autoSendErr)
+			}
+		}()
+	}
 
 	return nil
 }

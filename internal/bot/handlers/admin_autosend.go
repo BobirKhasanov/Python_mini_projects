@@ -1,0 +1,503 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/PaulSonOfLars/gotgbot/v2"
+	"github.com/PaulSonOfLars/gotgbot/v2/ext"
+	"github.com/govdbot/govd/internal/database"
+	"github.com/govdbot/govd/internal/logger"
+	"github.com/govdbot/govd/internal/util"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+// AutoSendAdState tracks admin's auto-send ad creation/editing state
+type AutoSendAdState struct {
+	IsSetting bool
+	IsEditing bool
+}
+
+var autoSendAdStates = make(map[int64]*AutoSendAdState)
+var autoSendAdMutex sync.RWMutex
+
+// AdminAutoSendAdHandler shows auto-send ad management panel
+func AdminAutoSendAdHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	ok := util.IsBotAdmin(ctx)
+	if !ok {
+		return ext.EndGroups
+	}
+
+	if ctx.CallbackQuery == nil {
+		return ext.EndGroups
+	}
+
+	ad, err := database.Q().GetAutoSendAd(context.Background())
+	if err != nil {
+		logger.L.Errorf("Failed to get auto-send ad: %v", err)
+		ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
+			Text:      "Xatolik yuz berdi",
+			ShowAlert: true,
+		})
+		return nil
+	}
+
+	var statusText string
+	if ad.IsActive {
+		statusText = "✅ Faol"
+	} else {
+		statusText = "❌ Nofaol"
+	}
+
+	var adInfo string
+	if ad.TextContent != nil && *ad.TextContent != "" {
+		adInfo = fmt.Sprintf("📝 Matn: %s\n", truncateString(*ad.TextContent, 50))
+	}
+	if ad.MediaType != nil && *ad.MediaType != "none" {
+		adInfo += fmt.Sprintf("📎 Media: %s\n", *ad.MediaType)
+	}
+	if ad.Caption != nil && *ad.Caption != "" {
+		adInfo += fmt.Sprintf("💬 Caption: %s\n", truncateString(*ad.Caption, 50))
+	}
+	if ad.Buttons != nil && len(ad.Buttons) > 0 {
+		adInfo += fmt.Sprintf("🔘 Tugmalar: %d ta\n", len(ad.Buttons))
+	}
+
+	if adInfo == "" {
+		adInfo = "❌ Avtomatik reklama o'rnatilmagan"
+	}
+
+	text := fmt.Sprintf(`📢 <b>Avtomatik Reklama Boshqaruvi</b>
+
+Holat: %s
+
+%s
+
+Kerakli amalni tanlang:`, statusText, adInfo)
+
+	keyboard := getAutoSendAdKeyboard(ad.IsActive)
+
+	ctx.CallbackQuery.Answer(bot, nil)
+	ctx.EffectiveMessage.EditText(
+		bot, text,
+		&gotgbot.EditMessageTextOpts{
+			ReplyMarkup: keyboard,
+			ParseMode:   gotgbot.ParseModeHTML,
+		},
+	)
+	return nil
+}
+
+// AdminAutoSendAdSetHandler handles setting new auto-send ad
+func AdminAutoSendAdSetHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	ok := util.IsBotAdmin(ctx)
+	if !ok {
+		return ext.EndGroups
+	}
+
+	if ctx.CallbackQuery == nil {
+		return ext.EndGroups
+	}
+
+	text := `📢 <b>Yangi Avtomatik Reklama O'rnatish</b>
+
+Quyidagi formatlardan birini tanlang:
+
+1️⃣ <b>Faqat matn</b>
+2️⃣ <b>Matn + tugmalar</b>
+3️⃣ <b>Video + caption</b>
+4️⃣ <b>Video + caption + tugmalar</b>
+5️⃣ <b>Rasm + caption</b>
+6️⃣ <b>Rasm + caption + tugmalar</b>
+
+<b>Qaytish:</b> /cancel buyrug'ini yuboring`
+
+	keyboard := gotgbot.InlineKeyboardMarkup{
+		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
+			{
+				{
+					Text:         "⬅️ Orqaga",
+					CallbackData: "admin:autosend",
+				},
+			},
+		},
+	}
+
+	ctx.CallbackQuery.Answer(bot, nil)
+	ctx.EffectiveMessage.EditText(
+		bot, text,
+		&gotgbot.EditMessageTextOpts{
+			ReplyMarkup: keyboard,
+			ParseMode:   gotgbot.ParseModeHTML,
+		},
+	)
+
+	// Store that admin is setting auto-send ad
+	// This will be handled by a message handler that processes the admin's reply
+	return nil
+}
+
+// AdminAutoSendAdEditHandler handles editing existing auto-send ad
+func AdminAutoSendAdEditHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	ok := util.IsBotAdmin(ctx)
+	if !ok {
+		return ext.EndGroups
+	}
+
+	if ctx.CallbackQuery == nil {
+		return ext.EndGroups
+	}
+
+	// Similar to set handler, but loads existing ad data
+	text := `📢 <b>Avtomatik Reklamani Tahrirlash</b>
+
+Joriy reklamani yangilash uchun yangi kontent yuboring.
+
+<b>Qaytish:</b> /cancel buyrug'ini yuboring`
+
+	keyboard := gotgbot.InlineKeyboardMarkup{
+		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
+			{
+				{
+					Text:         "⬅️ Orqaga",
+					CallbackData: "admin:autosend",
+				},
+			},
+		},
+	}
+
+	ctx.CallbackQuery.Answer(bot, nil)
+	ctx.EffectiveMessage.EditText(
+		bot, text,
+		&gotgbot.EditMessageTextOpts{
+			ReplyMarkup: keyboard,
+			ParseMode:   gotgbot.ParseModeHTML,
+		},
+	)
+
+	return nil
+}
+
+// AdminAutoSendAdDeleteHandler handles deleting auto-send ad
+func AdminAutoSendAdDeleteHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	ok := util.IsBotAdmin(ctx)
+	if !ok {
+		return ext.EndGroups
+	}
+
+	if ctx.CallbackQuery == nil {
+		return ext.EndGroups
+	}
+
+	err := database.Q().DeleteAutoSendAd(context.Background())
+	if err != nil {
+		logger.L.Errorf("Failed to delete auto-send ad: %v", err)
+		ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
+			Text:      "Xatolik yuz berdi",
+			ShowAlert: true,
+		})
+		return nil
+	}
+
+	ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
+		Text:      "✅ Reklama o'chirildi",
+		ShowAlert: false,
+	})
+
+	// Refresh the auto-send ad panel
+	return AdminAutoSendAdHandler(bot, ctx)
+}
+
+// AdminAutoSendAdToggleHandler toggles auto-send ad active status
+func AdminAutoSendAdToggleHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	ok := util.IsBotAdmin(ctx)
+	if !ok {
+		return ext.EndGroups
+	}
+
+	if ctx.CallbackQuery == nil {
+		return ext.EndGroups
+	}
+
+	ad, err := database.Q().GetAutoSendAd(context.Background())
+	if err != nil {
+		logger.L.Errorf("Failed to get auto-send ad: %v", err)
+		ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
+			Text:      "Xatolik yuz berdi",
+			ShowAlert: true,
+		})
+		return nil
+	}
+
+	newStatus := !ad.IsActive
+	err = database.Q().SetAutoSendAdActive(context.Background(), newStatus)
+	if err != nil {
+		logger.L.Errorf("Failed to toggle auto-send ad: %v", err)
+		ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
+			Text:      "Xatolik yuz berdi",
+			ShowAlert: true,
+		})
+		return nil
+	}
+
+	statusText := "faollashtirildi"
+	if !newStatus {
+		statusText = "o'chirildi"
+	}
+
+	ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
+		Text:      fmt.Sprintf("✅ Reklama %s", statusText),
+		ShowAlert: false,
+	})
+
+	// Refresh the auto-send ad panel
+	return AdminAutoSendAdHandler(bot, ctx)
+}
+
+func getAutoSendAdKeyboard(isActive bool) gotgbot.InlineKeyboardMarkup {
+	var toggleText string
+	var toggleData string
+	if isActive {
+		toggleText = "❌ O'chirish"
+		toggleData = "admin:autosend:toggle"
+	} else {
+		toggleText = "✅ Faollashtirish"
+		toggleData = "admin:autosend:toggle"
+	}
+
+	return gotgbot.InlineKeyboardMarkup{
+		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
+			{
+				{
+					Text:         "➕ Yangi Reklama",
+					CallbackData: "admin:autosend:set",
+				},
+			},
+			{
+				{
+					Text:         "✏️ Tahrirlash",
+					CallbackData: "admin:autosend:edit",
+				},
+			},
+			{
+				{
+					Text:         "🗑️ O'chirish",
+					CallbackData: "admin:autosend:delete",
+				},
+			},
+			{
+				{
+					Text:         toggleText,
+					CallbackData: toggleData,
+				},
+			},
+			{
+				{
+					Text:         "⬅️ Admin Panelga Qaytish",
+					CallbackData: "admin:panel",
+				},
+			},
+		},
+	}
+}
+
+func truncateString(s string, maxLen int) string {
+	if len(s) <= maxLen {
+		return s
+	}
+	return s[:maxLen] + "..."
+}
+
+// HandleAutoSendAdInput processes admin's message when setting/editing auto-send ad
+func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
+	if !util.IsBotAdmin(ctx) || ctx.Message == nil {
+		return ext.EndGroups
+	}
+
+	adminID := ctx.EffectiveUser.Id
+
+	autoSendAdMutex.Lock()
+	state, exists := autoSendAdStates[adminID]
+	autoSendAdMutex.Unlock()
+
+	if !exists || (!state.IsSetting && !state.IsEditing) {
+		return ext.EndGroups
+	}
+
+	// Skip commands
+	if ctx.Message.Text != "" && strings.HasPrefix(ctx.Message.Text, "/") {
+		if ctx.Message.Text == "/cancel" {
+			// Cancel auto-send ad setting/editing
+			autoSendAdMutex.Lock()
+			delete(autoSendAdStates, adminID)
+			autoSendAdMutex.Unlock()
+
+			_, err := bot.SendMessage(
+				adminID,
+				"❌ Avtomatik reklama o'rnatish bekor qilindi",
+				&gotgbot.SendMessageOpts{
+					ReplyMarkup: gotgbot.InlineKeyboardMarkup{
+						InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
+							{
+								{
+									Text:         "⬅️ Admin Panelga Qaytish",
+									CallbackData: "admin:panel",
+								},
+							},
+						},
+					},
+				},
+			)
+			if err != nil {
+				logger.L.Warnf("Failed to send cancel message: %v", err)
+			}
+			return nil
+		}
+		return ext.EndGroups
+	}
+
+	// Extract content from message
+	var textContent *string
+	var mediaType *string
+	var mediaFileID *string
+	var caption *string
+	var buttonsJSON pgtype.JSONB
+
+	// Handle text
+	if ctx.Message.Text != "" {
+		textContent = &ctx.Message.Text
+	}
+
+	// Handle media
+	if ctx.Message.Photo != nil && len(ctx.Message.Photo) > 0 {
+		mediaTypeStr := "photo"
+		mediaType = &mediaTypeStr
+		fileID := ctx.Message.Photo[len(ctx.Message.Photo)-1].FileId
+		mediaFileID = &fileID
+		if ctx.Message.Caption != "" {
+			caption = &ctx.Message.Caption
+		}
+	} else if ctx.Message.Video != nil {
+		mediaTypeStr := "video"
+		mediaType = &mediaTypeStr
+		mediaFileID = &ctx.Message.Video.FileId
+		if ctx.Message.Caption != "" {
+			caption = &ctx.Message.Caption
+		}
+	}
+
+	// Handle buttons
+	if ctx.Message.ReplyMarkup != nil && ctx.Message.ReplyMarkup.InlineKeyboard != nil {
+		var buttonRows [][]map[string]string
+		for _, row := range ctx.Message.ReplyMarkup.InlineKeyboard {
+			var btnRow []map[string]string
+			for _, btn := range row {
+				if btn.Url != nil && *btn.Url != "" {
+					btnRow = append(btnRow, map[string]string{
+						"text": btn.Text,
+						"url":  *btn.Url,
+					})
+				}
+			}
+			if len(btnRow) > 0 {
+				buttonRows = append(buttonRows, btnRow)
+			}
+		}
+		if len(buttonRows) > 0 {
+			buttonsBytes, err := json.Marshal(buttonRows)
+			if err == nil {
+				buttonsJSON = pgtype.JSONB{
+					Bytes:  buttonsBytes,
+					Valid:  true,
+				}
+			}
+		}
+	}
+
+	// If no content, return
+	if textContent == nil && mediaType == nil {
+		_, err := bot.SendMessage(
+			adminID,
+			"❌ Xabar yuborilmadi. Matn yoki media yuboring.",
+			nil,
+		)
+		if err != nil {
+			logger.L.Warnf("Failed to send error message: %v", err)
+		}
+		return nil
+	}
+
+	// Default media type to "none" if not set
+	if mediaType == nil {
+		noneStr := "none"
+		mediaType = &noneStr
+	}
+
+	// Update auto-send ad
+	err := database.Q().UpdateAutoSendAd(
+		context.Background(),
+		database.UpdateAutoSendAdParams{
+			TextContent:  textContent,
+			MediaType:    mediaType,
+			MediaFileID:  mediaFileID,
+			Caption:      caption,
+			Buttons:      buttonsJSON,
+			IsActive:     false, // Don't auto-activate, admin must enable manually
+		},
+	)
+	if err != nil {
+		logger.L.Errorf("Failed to update auto-send ad: %v", err)
+		_, sendErr := bot.SendMessage(
+			adminID,
+			"❌ Xatolik yuz berdi. Qayta urinib ko'ring.",
+			nil,
+		)
+		if sendErr != nil {
+			logger.L.Warnf("Failed to send error message: %v", sendErr)
+		}
+		return nil
+	}
+
+	// Clear state
+	autoSendAdMutex.Lock()
+	delete(autoSendAdStates, adminID)
+	autoSendAdMutex.Unlock()
+
+	// Send success message
+	successText := "✅ Avtomatik reklama saqlandi!\n\n"
+	successText += "⚠️ Eslatma: Reklama avtomatik yuborilishi uchun uni faollashtirishingiz kerak."
+
+	keyboard := gotgbot.InlineKeyboardMarkup{
+		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
+			{
+				{
+					Text:         "✅ Faollashtirish",
+					CallbackData: "admin:autosend:toggle",
+				},
+			},
+			{
+				{
+					Text:         "⬅️ Avtomatik Reklama Boshqaruvi",
+					CallbackData: "admin:autosend",
+				},
+			},
+		},
+	}
+
+	_, err = bot.SendMessage(
+		adminID,
+		successText,
+		&gotgbot.SendMessageOpts{
+			ReplyMarkup: keyboard,
+			ParseMode:  gotgbot.ParseModeHTML,
+		},
+	)
+	if err != nil {
+		logger.L.Warnf("Failed to send success message: %v", err)
+	}
+
+	return nil
+}

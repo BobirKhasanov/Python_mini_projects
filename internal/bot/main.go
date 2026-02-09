@@ -238,6 +238,34 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		callbackquery.Equal("admin:broadcast"),
 		botHandlers.AdminBroadcastHandler,
 	), -20) // Higher priority than whitelist
+	
+	// Auto-send ad
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
+		callbackquery.Equal("admin:autosend"),
+		botHandlers.AdminAutoSendAdHandler,
+	), -20) // Higher priority than whitelist
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
+		callbackquery.Equal("admin:autosend:set"),
+		botHandlers.AdminAutoSendAdSetHandler,
+	), -20)
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
+		callbackquery.Equal("admin:autosend:edit"),
+		botHandlers.AdminAutoSendAdEditHandler,
+	), -20)
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
+		callbackquery.Equal("admin:autosend:delete"),
+		botHandlers.AdminAutoSendAdDeleteHandler,
+	), -20)
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
+		callbackquery.Equal("admin:autosend:toggle"),
+		botHandlers.AdminAutoSendAdToggleHandler,
+	), -20)
+	// Handle auto-send ad input (admin sending messages to set/edit ad)
+	// Use high priority (40) to catch before other handlers but after broadcast (50)
+	dispatcher.AddHandlerToGroup(handlers.NewMessage(
+		message.All,
+		botHandlers.HandleAutoSendAdInput,
+	), 40)
 	// Removed admin:broadcast:text, admin:broadcast:media, admin:broadcast:buttons handlers
 	// Now admin can send any message directly
 	dispatcher.AddHandlerToGroup(handlers.NewCallback(

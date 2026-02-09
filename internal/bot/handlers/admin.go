@@ -593,6 +593,12 @@ func getAdminMainKeyboard() gotgbot.InlineKeyboardMarkup {
 			},
 			{
 				{
+					Text:         "🔄 Avtomatik Reklama",
+					CallbackData: "admin:autosend",
+				},
+			},
+			{
+				{
 					Text:         "🔄 Yangilash",
 					CallbackData: "admin:refresh",
 				},
