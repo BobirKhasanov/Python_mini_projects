@@ -165,7 +165,15 @@ func AdminAutoSendAdEditHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 Joriy reklamani yangilash uchun yangi kontent yuboring.
 
-<b>Qaytish:</b> /cancel buyrug'ini yuboring`
+✅ <b>Qo'llab-quvvatlanadigan formatlar:</b>
+• Faqat matn
+• Matn + tugmalar
+• Video + caption
+• Video + caption + tugmalar
+• Rasm + caption
+• Rasm + caption + tugmalar
+
+<b>Bekor qilish:</b> /cancel buyrug'ini yuboring`
 
 	keyboard := gotgbot.InlineKeyboardMarkup{
 		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
