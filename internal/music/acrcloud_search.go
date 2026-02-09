@@ -14,15 +14,18 @@ import (
 	"github.com/govdbot/govd/internal/logger"
 )
 
-// RecognizeAndSearchWithACRCloud recognizes music using ACRCloud, then searches YouTube for variants
+// RecognizeAndSearchWithACRCloud recognizes music using ACRCloud (with AudD fallback), then searches YouTube for variants
 // fileURL should be a publicly accessible URL to the video file
 // Returns: (song results, recognized song info, error)
 func RecognizeAndSearchWithACRCloud(fileURL string) ([]*SongResult, *SongResult, error) {
 	recognizer := NewRecognizer()
 	
-	// Check if ACRCloud is configured
-	if recognizer.acrCloudHost == "" || recognizer.acrCloudAccessKey == "" || recognizer.acrCloudSecret == "" {
-		return nil, nil, fmt.Errorf("ACRCloud credentials not configured")
+	// Check if any recognition API is configured (ACRCloud or AudD)
+	hasACRCloud := recognizer.acrCloudHost != "" && recognizer.acrCloudAccessKey != "" && recognizer.acrCloudSecret != ""
+	hasAudD := recognizer.auddToken != ""
+	
+	if !hasACRCloud && !hasAudD {
+		return nil, nil, fmt.Errorf("music recognition APIs not configured - please set ACRCloud or AudD credentials")
 	}
 
 	// Download video file temporarily
@@ -32,7 +35,7 @@ func RecognizeAndSearchWithACRCloud(fileURL string) ([]*SongResult, *SongResult,
 
 	videoPath := filepath.Join(tempDir, "video.mp4")
 	
-	logger.L.Infof("Downloading video for ACRCloud recognition: %s", fileURL)
+	logger.L.Infof("Downloading video for music recognition: %s", fileURL)
 	
 	// Download video
 	resp, err := http.Get(fileURL)
@@ -59,13 +62,13 @@ func RecognizeAndSearchWithACRCloud(fileURL string) ([]*SongResult, *SongResult,
 
 	logger.L.Infof("Video downloaded successfully: %s", videoPath)
 
-	// Recognize music using ACRCloud
+	// Recognize music using ACRCloud (with AudD fallback)
 	recognizedSong, err := recognizer.RecognizeMusic(videoPath)
 	if err != nil {
-		return nil, nil, fmt.Errorf("ACRCloud recognition failed: %w", err)
+		return nil, nil, fmt.Errorf("music recognition failed: %w", err)
 	}
 
-	logger.L.Infof("ACRCloud recognized: %s - %s", recognizedSong.Artist, recognizedSong.Title)
+	logger.L.Infof("Music recognized via %s: %s - %s", recognizedSong.Source, recognizedSong.Artist, recognizedSong.Title)
 
 	// Search YouTube for variants using the recognized song
 	// Use format "Artist - Title" which is more specific for YouTube search
@@ -96,8 +99,8 @@ func RecognizeAndSearchWithACRCloud(fileURL string) ([]*SongResult, *SongResult,
 		Title:    recognizedSong.Title,
 		Artist:   recognizedSong.Artist,
 		Duration: FormatDuration(recognizedSong.Duration),
-		URL:      "", // ACRCloud doesn't provide direct URL
-		Source:   "acrcloud",
+		URL:      "", // Recognition APIs don't provide direct URL
+		Source:   recognizedSong.Source, // Use actual source (acrcloud or audd)
 	}
 
 	// Filter out hour loops and unrelated results
