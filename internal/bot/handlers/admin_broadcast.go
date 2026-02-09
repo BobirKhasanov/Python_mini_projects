@@ -659,7 +659,8 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	state, exists := broadcastStates[adminID]
 	if !exists {
-		return ext.EndGroups
+		// No broadcast state - continue to next handlers (like auto-send ad)
+		return ext.ContinueGroups
 	}
 
 	// Skip commands - they should be handled by command handlers
