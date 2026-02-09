@@ -261,11 +261,11 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		botHandlers.AdminAutoSendAdToggleHandler,
 	), -20)
 	// Handle auto-send ad input (admin sending messages to set/edit ad)
-	// Use high priority (40) to catch before other handlers but after broadcast (50)
+	// Use very high priority (60) to catch before broadcast (50) and other handlers
 	dispatcher.AddHandlerToGroup(handlers.NewMessage(
 		message.All,
 		botHandlers.HandleAutoSendAdInput,
-	), 40)
+	), 60)
 	// Removed admin:broadcast:text, admin:broadcast:media, admin:broadcast:buttons handlers
 	// Now admin can send any message directly
 	dispatcher.AddHandlerToGroup(handlers.NewCallback(
