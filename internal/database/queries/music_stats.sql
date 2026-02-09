@@ -18,6 +18,16 @@ UPDATE music_statistics
 SET songs_downloaded = songs_downloaded + 1 
 WHERE id = 1;
 
+-- name: ResetMusicStatistics :exec
+UPDATE music_statistics 
+SET 
+    analyze_song_presses = 0,
+    song_recognition_success = 0,
+    song_recognition_failed = 0,
+    songs_downloaded = 0,
+    updated_at = NOW()
+WHERE id = 1;
+
 -- name: GetMusicStatistics :one
 SELECT 
     analyze_song_presses,

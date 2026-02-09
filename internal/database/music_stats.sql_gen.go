@@ -55,6 +55,22 @@ func (q *Queries) IncrementSongsDownloaded(ctx context.Context) error {
 	return err
 }
 
+const resetMusicStatistics = `-- name: ResetMusicStatistics :exec
+UPDATE music_statistics 
+SET 
+    analyze_song_presses = 0,
+    song_recognition_success = 0,
+    song_recognition_failed = 0,
+    songs_downloaded = 0,
+    updated_at = NOW()
+WHERE id = 1
+`
+
+func (q *Queries) ResetMusicStatistics(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, resetMusicStatistics)
+	return err
+}
+
 const getMusicStatistics = `-- name: GetMusicStatistics :one
 SELECT 
     analyze_song_presses,

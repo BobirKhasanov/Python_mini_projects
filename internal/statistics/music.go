@@ -34,6 +34,9 @@ func InitMusicStatistics() {
 	
 	// Start background goroutine to update stats every second
 	go updateStatsLoop()
+	
+	// Start daily reset scheduler (resets at midnight)
+	go dailyResetScheduler()
 }
 
 // loadMusicStats loads statistics from database
@@ -163,4 +166,36 @@ func GetMusicStatistics() MusicStatistics {
 // StatsUpdateChannel returns a channel that receives updates when stats change
 func StatsUpdateChannel() <-chan struct{} {
 	return statsUpdateCh
+}
+
+// dailyResetScheduler resets statistics daily at midnight
+func dailyResetScheduler() {
+	for {
+		now := time.Now()
+		// Calculate next midnight
+		nextMidnight := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
+		durationUntilMidnight := nextMidnight.Sub(now)
+		
+		logger.L.Infof("Music statistics will reset at midnight (in %v)", durationUntilMidnight)
+		
+		// Wait until midnight
+		time.Sleep(durationUntilMidnight)
+		
+		// Reset statistics
+		ctx := context.Background()
+		if err := database.Q().ResetMusicStatistics(ctx); err != nil {
+			logger.L.Errorf("Failed to reset music statistics: %v", err)
+		} else {
+			logger.L.Infof("Music statistics reset at midnight")
+			
+			// Reload stats after reset
+			loadMusicStats()
+			
+			// Signal update
+			select {
+			case statsUpdateCh <- struct{}{}:
+			default:
+			}
+		}
+	}
 }
