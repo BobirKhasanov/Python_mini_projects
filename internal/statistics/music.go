@@ -171,6 +171,22 @@ func StatsUpdateChannel() <-chan struct{} {
 	return statsUpdateCh
 }
 
+// IncrementCaptionButtonPresses increments the caption button presses counter
+func IncrementCaptionButtonPresses(ctx context.Context) {
+	if err := database.Q().IncrementCaptionButtonPresses(ctx); err != nil {
+		logger.L.Warnf("Failed to increment caption button presses: %v", err)
+		return
+	}
+	
+	musicStatsLock.Lock()
+	defer musicStatsLock.Unlock()
+	
+	musicStats.mu.Lock()
+	musicStats.CaptionButtonPresses++
+	musicStats.UpdatedAt = time.Now()
+	musicStats.mu.Unlock()
+}
+
 // dailyResetScheduler resets statistics daily at midnight
 func dailyResetScheduler() {
 	for {

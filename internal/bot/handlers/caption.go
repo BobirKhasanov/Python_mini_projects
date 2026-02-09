@@ -8,7 +8,6 @@ import (
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
-	"github.com/govdbot/govd/internal/cache"
 	"github.com/govdbot/govd/internal/core"
 	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/statistics"
@@ -67,13 +66,14 @@ func CaptionDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	// Send caption as text message
 	chatID := ctx.CallbackQuery.Message.GetChat().Id
+	messageID := ctx.CallbackQuery.Message.GetMessageId()
 	_, err = bot.SendMessage(
 		chatID,
 		fmt.Sprintf("📝 <b>Post text:</b>\n\n%s", caption),
 		&gotgbot.SendMessageOpts{
 			ParseMode: gotgbot.ParseModeHTML,
 			ReplyParameters: &gotgbot.ReplyParameters{
-				MessageId:                ctx.CallbackQuery.Message.MessageId,
+				MessageId:                messageID,
 				AllowSendingWithoutReply: true,
 			},
 		},
