@@ -78,37 +78,46 @@ func SendAutoSendAd(bot *gotgbot.Bot, chatID int64) error {
 
 		switch mediaType {
 		case "photo":
+			opts := &gotgbot.SendPhotoOpts{
+				Caption:   caption,
+				ParseMode: gotgbot.ParseModeHTML,
+			}
+			if keyboard != nil {
+				opts.ReplyMarkup = keyboard
+			}
 			_, err = bot.SendPhoto(
 				chatID,
 				gotgbot.InputFileByID(mediaFileID),
-				&gotgbot.SendPhotoOpts{
-					Caption:     caption,
-					ParseMode:   gotgbot.ParseModeHTML,
-					ReplyMarkup: keyboard,
-				},
+				opts,
 			)
 		case "video":
+			opts := &gotgbot.SendVideoOpts{
+				Caption:   caption,
+				ParseMode: gotgbot.ParseModeHTML,
+			}
+			if keyboard != nil {
+				opts.ReplyMarkup = keyboard
+			}
 			_, err = bot.SendVideo(
 				chatID,
 				gotgbot.InputFileByID(mediaFileID),
-				&gotgbot.SendVideoOpts{
-					Caption:     caption,
-					ParseMode:   gotgbot.ParseModeHTML,
-					ReplyMarkup: keyboard,
-				},
+				opts,
 			)
 		default:
 			err = fmt.Errorf("unsupported media type: %s", mediaType)
 		}
 	} else if hasText {
 		// Send text only
+		opts := &gotgbot.SendMessageOpts{
+			ParseMode: gotgbot.ParseModeHTML,
+		}
+		if keyboard != nil {
+			opts.ReplyMarkup = keyboard
+		}
 		_, err = bot.SendMessage(
 			chatID,
 			ad.TextContent.String,
-			&gotgbot.SendMessageOpts{
-				ParseMode:   gotgbot.ParseModeHTML,
-				ReplyMarkup: keyboard,
-			},
+			opts,
 		)
 	}
 
