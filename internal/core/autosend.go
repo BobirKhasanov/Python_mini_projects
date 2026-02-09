@@ -117,5 +117,6 @@ func SendAutoSendAd(bot *gotgbot.Bot, chatID int64) error {
 		return err
 	}
 
+	logger.L.Infof("Successfully sent auto-send ad to chat %d", chatID)
 	return nil
 }
