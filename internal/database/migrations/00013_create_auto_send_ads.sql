@@ -14,9 +14,13 @@ CREATE TABLE IF NOT EXISTS auto_send_ads (
 );
 
 -- Insert initial row with id=1 (only one active ad at a time)
+-- Use DO NOTHING to avoid errors if row already exists
 INSERT INTO auto_send_ads (id, is_active)
 VALUES (1, false)
 ON CONFLICT (id) DO NOTHING;
+
+-- Ensure the sequence is set correctly (in case id=1 was inserted manually)
+SELECT setval('auto_send_ads_id_seq', GREATEST(1, (SELECT COALESCE(MAX(id), 0) FROM auto_send_ads)));
 
 -- Create function to update updated_at timestamp
 CREATE OR REPLACE FUNCTION update_auto_send_ads_updated_at()
