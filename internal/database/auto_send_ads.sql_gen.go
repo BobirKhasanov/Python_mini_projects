@@ -100,10 +100,10 @@ WHERE id = 1
 `
 
 type UpdateAutoSendAdParams struct {
-	TextContent *string
-	MediaType   *string
-	MediaFileID *string
-	Caption     *string
+	TextContent pgtype.Text
+	MediaType   pgtype.Text
+	MediaFileID pgtype.Text
+	Caption     pgtype.Text
 	Buttons     pgtype.JSONB
 	IsActive    bool
 }
