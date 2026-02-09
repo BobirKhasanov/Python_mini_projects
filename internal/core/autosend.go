@@ -30,24 +30,29 @@ func SendAutoSendAd(bot *gotgbot.Bot, chatID int64) error {
 		return nil // No content to send
 	}
 
-	// Parse buttons
+	// Parse buttons from JSONB
 	var keyboard *gotgbot.InlineKeyboardMarkup
-	if ad.Buttons != nil && len(ad.Buttons) > 0 {
-		var buttons [][]gotgbot.InlineKeyboardButton
-		for _, btnRow := range ad.Buttons {
-			var row []gotgbot.InlineKeyboardButton
-			for _, btn := range btnRow {
-				row = append(row, gotgbot.InlineKeyboardButton{
-					Text: btn.Text,
-					URL:  &btn.URL,
-				})
+	if ad.Buttons.Valid && len(ad.Buttons.Bytes) > 0 {
+		var buttonRows [][]map[string]string
+		if err := json.Unmarshal(ad.Buttons.Bytes, &buttonRows); err == nil {
+			var buttons [][]gotgbot.InlineKeyboardButton
+			for _, btnRow := range buttonRows {
+				var row []gotgbot.InlineKeyboardButton
+				for _, btn := range btnRow {
+					if url, ok := btn["url"]; ok && url != "" {
+						row = append(row, gotgbot.InlineKeyboardButton{
+							Text: btn["text"],
+							URL:  &url,
+						})
+					}
+				}
+				if len(row) > 0 {
+					buttons = append(buttons, row)
+				}
 			}
-			if len(row) > 0 {
-				buttons = append(buttons, row)
+			if len(buttons) > 0 {
+				keyboard = &gotgbot.InlineKeyboardMarkup{InlineKeyboard: buttons}
 			}
-		}
-		if len(buttons) > 0 {
-			keyboard = &gotgbot.InlineKeyboardMarkup{InlineKeyboard: buttons}
 		}
 	}
 
