@@ -30,11 +30,11 @@ func SendAutoSendAd(bot *gotgbot.Bot, chatID int64) error {
 		return nil // No content to send
 	}
 
-	// Parse buttons from JSONB
+	// Parse buttons from JSONB (sqlc generates []byte for JSONB)
 	var keyboard *gotgbot.InlineKeyboardMarkup
-	if ad.Buttons.Valid && len(ad.Buttons.Bytes) > 0 {
+	if len(ad.Buttons) > 0 {
 		var buttonRows [][]map[string]string
-		if err := json.Unmarshal(ad.Buttons.Bytes, &buttonRows); err == nil {
+		if err := json.Unmarshal(ad.Buttons, &buttonRows); err == nil {
 			var buttons [][]gotgbot.InlineKeyboardButton
 			for _, btnRow := range buttonRows {
 				var row []gotgbot.InlineKeyboardButton
@@ -42,7 +42,7 @@ func SendAutoSendAd(bot *gotgbot.Bot, chatID int64) error {
 					if url, ok := btn["url"]; ok && url != "" {
 						row = append(row, gotgbot.InlineKeyboardButton{
 							Text: btn["text"],
-							Url:  &url,
+							Url:  url,
 						})
 					}
 				}

@@ -62,9 +62,9 @@ func AdminAutoSendAdHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	if ad.Caption.Valid && ad.Caption.String != "" {
 		adInfo += fmt.Sprintf("💬 Caption: %s\n", truncateString(ad.Caption.String, 50))
 	}
-	if ad.Buttons.Valid && len(ad.Buttons.Bytes) > 0 {
+	if len(ad.Buttons) > 0 {
 		var buttonRows [][]map[string]string
-		if err := json.Unmarshal(ad.Buttons.Bytes, &buttonRows); err == nil {
+		if err := json.Unmarshal(ad.Buttons, &buttonRows); err == nil {
 			adInfo += fmt.Sprintf("🔘 Tugmalar: %d ta\n", len(buttonRows))
 		}
 	}
@@ -412,10 +412,7 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		if len(buttonRows) > 0 {
 			buttonsBytes, err := json.Marshal(buttonRows)
 			if err == nil {
-				buttonsJSON = pgtype.JSONB{
-					Bytes:  buttonsBytes,
-					Valid:  true,
-				}
+				buttonsJSON = buttonsBytes
 			}
 		}
 	}

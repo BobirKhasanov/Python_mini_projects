@@ -50,7 +50,7 @@ type GetAutoSendAdRow struct {
 	MediaType   pgtype.Text
 	MediaFileID pgtype.Text
 	Caption     pgtype.Text
-	Buttons     pgtype.JSONB
+	Buttons     []byte
 	IsActive    bool
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
@@ -104,7 +104,7 @@ type UpdateAutoSendAdParams struct {
 	MediaType   pgtype.Text
 	MediaFileID pgtype.Text
 	Caption     pgtype.Text
-	Buttons     pgtype.JSONB
+	Buttons     []byte
 	IsActive    bool
 }
 
