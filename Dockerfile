@@ -36,7 +36,8 @@ RUN apk add --no-cache \
         python3 \
         py3-pip \
         py3-setuptools \
-        curl
+        curl \
+        tzdata
 
 # Install yt-dlp as standalone binary (recommended for Alpine)
 # Always fetch latest version to handle YouTube changes
