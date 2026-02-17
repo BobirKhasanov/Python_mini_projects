@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
@@ -81,6 +82,11 @@ func SendNotification(
 
 	// Combine all parts
 	message := strings.Join(messageParts, "\n")
+
+	// Sanitize to valid UTF-8 (Telegram requires UTF-8)
+	if !utf8.ValidString(message) {
+		message = strings.ToValidUTF8(message, "")
+	}
 
 	// Send message to channel
 	_, err := bot.SendMessage(
