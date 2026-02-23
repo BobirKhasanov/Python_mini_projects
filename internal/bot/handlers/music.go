@@ -553,73 +553,42 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		defer os.RemoveAll(tempDir)
 
 		audioPath := filepath.Join(tempDir, "audio.%(ext)s")
-		
 		logger.L.Infof("Downloading audio from: %s", songURL)
-		
-		// Use yt-dlp with minimal bypass options (as it was working before)
-		cmd := exec.Command("yt-dlp",
-			"--extractor-args", "youtube:player_client=android",
-			"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-			"--add-header", "Referer:https://www.youtube.com/",
+
+		bypass := buildYtDlpBypassArgs()
+		runYtDlp := func(extraArgs ...string) ([]byte, error) {
+			args := append(append([]string{}, bypass...), extraArgs...)
+			args = append(args, "-o", audioPath, songURL)
+			return exec.Command("yt-dlp", args...).CombinedOutput()
+		}
+
+		output, err := runYtDlp(
 			"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
-			"--no-playlist",
-			"--embed-metadata",
-			"--no-warnings",
-			"-o", audioPath,
-			songURL,
+			"--no-playlist", "--embed-metadata", "--no-warnings",
 		)
-		
-		output, err := cmd.CombinedOutput()
-		
-		// If direct download fails, try with conversion
 		if err != nil {
 			logger.L.Warnf("yt-dlp direct download failed, trying with conversion: %v, output: %s", err, string(output))
-			
-			cmd = exec.Command("yt-dlp",
-				"--extractor-args", "youtube:player_client=android",
-				"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-				"--add-header", "Referer:https://www.youtube.com/",
-				"-f", "bestaudio/best",
-				"-x",
-				"--audio-format", "m4a",
-				"--audio-quality", "128K",
-				"--no-playlist",
-				"--embed-metadata",
-				"--no-warnings",
-				"-o", audioPath,
-				songURL,
+			output, err = runYtDlp(
+				"-f", "bestaudio/best", "-x",
+				"--audio-format", "m4a", "--audio-quality", "128K",
+				"--no-playlist", "--embed-metadata", "--no-warnings",
 			)
-			
-			output, err = cmd.CombinedOutput()
-			if err != nil {
-				logger.L.Errorf("yt-dlp failed: %v, output: %s", err, string(output))
-				statusMsg.Delete(bot, nil)
-				
-				// Get chat to use correct language for error message
-				chat, chatErr := util.ChatFromContext(ctx)
-				if chatErr != nil {
-					logger.L.Warnf("Failed to get chat from context: %v", chatErr)
-					chat = nil
-				}
-				
-				language := "uz" // Default to Uzbek
-				if chat != nil && chat.Language != "" && chat.Language != "XX" {
-					language = chat.Language
-				}
-				localizer := localization.New(language)
-				
-				errorMsg := localizer.T(&i18n.LocalizeConfig{
-					MessageID: localization.MusicNotFoundGeneric.ID,
-				})
-				
-				_, err = bot.SendMessage(chatID, errorMsg, &gotgbot.SendMessageOpts{
-					ParseMode: gotgbot.ParseModeMarkdown,
-				})
-				if err != nil {
-					logger.L.Errorf("Failed to send error message: %v", err)
-				}
-				return ext.EndGroups
+		}
+		if err != nil {
+			logger.L.Errorf("yt-dlp failed: %v, output: %s", err, string(output))
+			statusMsg.Delete(bot, nil)
+			chat, chatErr := util.ChatFromContext(ctx)
+			if chatErr != nil {
+				chat = nil
 			}
+			language := "uz"
+			if chat != nil && chat.Language != "" && chat.Language != "XX" {
+				language = chat.Language
+			}
+			localizer := localization.New(language)
+			errorMsg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundGeneric.ID})
+			_, _ = bot.SendMessage(chatID, errorMsg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
+			return ext.EndGroups
 		}
 
 		files, _ := os.ReadDir(tempDir)
@@ -817,6 +786,19 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	statistics.IncrementSongsDownloaded()
 
 	return ext.EndGroups
+}
+
+// buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass (single client, no Cobalt).
+func buildYtDlpBypassArgs() []string {
+	args := []string{
+		"--extractor-args", "youtube:player_client=android",
+		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+		"--add-header", "Referer:https://www.youtube.com/",
+	}
+	if config.Env.YouTubeCookies != "" {
+		args = append(args, "--cookies", config.Env.YouTubeCookies)
+	}
+	return args
 }
 
 // mustShortID returns a short random id for playlist callback_data (≤64 bytes).
