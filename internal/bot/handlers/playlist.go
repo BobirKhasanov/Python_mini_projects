@@ -53,18 +53,26 @@ func buildPlaylistPageMessage(loc *localization.Localizer, title string, items [
 	b.WriteString("\n")
 	b.WriteString(escapeHTML(totalMsg))
 
-	// Row 1: number buttons for this page (1-10 or fewer)
-	numberRow := []gotgbot.InlineKeyboardButton{}
+	// Number buttons for this page (max 8 per row — Telegram limit)
+	const maxButtonsPerRow = 8
+	var numberRows [][]gotgbot.InlineKeyboardButton
 	for i := range pageItems {
 		globalNum := start + i + 1
-		numberRow = append(numberRow, gotgbot.InlineKeyboardButton{
+		btn := gotgbot.InlineKeyboardButton{
 			Text:         strconv.Itoa(globalNum),
 			CallbackData: fmt.Sprintf("playlist:send:%d", pageItems[i].ID),
-		})
+		}
+		if len(numberRows) == 0 || len(numberRows[len(numberRows)-1]) >= maxButtonsPerRow {
+			numberRows = append(numberRows, []gotgbot.InlineKeyboardButton{})
+		}
+		numberRows[len(numberRows)-1] = append(numberRows[len(numberRows)-1], btn)
 	}
 	closeLabel := loc.T(&i18n.LocalizeConfig{MessageID: localization.CloseButton.ID})
 
-	keyboard = [][]gotgbot.InlineKeyboardButton{numberRow}
+	keyboard = make([][]gotgbot.InlineKeyboardButton, 0, len(numberRows)+2)
+	for _, row := range numberRows {
+		keyboard = append(keyboard, row)
+	}
 
 	// Pagination row: < and > buttons
 	totalPages := (total + playlistPageSize - 1) / playlistPageSize
