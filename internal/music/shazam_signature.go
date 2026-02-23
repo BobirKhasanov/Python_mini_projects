@@ -19,11 +19,14 @@ const (
 
 // frequencyBand constants (match Shazam)
 const (
-	band250_520  = 0
-	band520_1450 = 1
+	band250_520   = 0
+	band520_1450  = 1
 	band1450_3500 = 2
 	band3500_5500 = 3
 )
+
+// maxPeaksPerBand caps peaks per band to avoid API 413 Payload Too Large.
+const maxPeaksPerBand = 500
 
 type frequencyPeak struct {
 	fftPassNumber           int
@@ -38,11 +41,11 @@ type shazamSignature struct {
 }
 
 func generateShazamSignature(samples []float64) (string, int, error) {
-	// Use up to 12 seconds; if longer, take middle 12 seconds
-	maxLen := 12 * sampleRateHz
+	// Use up to 8 seconds to keep signature payload under API limit (413); if longer, take middle 8s
+	maxLen := 8 * sampleRateHz
 	if len(samples) > maxLen {
 		mid := len(samples) / 2
-		lo := mid - 6*sampleRateHz
+		lo := mid - 4*sampleRateHz
 		if lo < 0 {
 			lo = 0
 		}
@@ -205,6 +208,9 @@ func doPeakRecognition(sig *shazamSignature, fftOuts, spreadOuts [][]float64, nu
 			continue
 		}
 
+		if len(sig.frequencyBandToSoundPeaks[band]) >= maxPeaksPerBand {
+			continue
+		}
 		sig.frequencyBandToSoundPeaks[band] = append(sig.frequencyBandToSoundPeaks[band], frequencyPeak{
 			fftPassNumber:           fftNumber,
 			peakMagnitude:           peakMag,

@@ -18,13 +18,13 @@ import (
 )
 
 const shazamSampleRate = 16000
-const shazamMaxSeconds = 12 // match node-shazam-api: 12s segment
+const shazamMaxSeconds = 8 // 8s to avoid API 413 Payload Too Large; 12s can exceed request size limit
 
-// extractAudioForShazam extracts up to 12s of 16kHz mono s16le raw audio to a temp file. Caller must os.Remove.
+// extractAudioForShazam extracts up to 8s of 16kHz mono s16le raw audio to a temp file. Caller must os.Remove.
 func extractAudioForShazam(inputPath string) (rawPath string, numSamples int, err error) {
 	dir := filepath.Dir(inputPath)
 	rawPath = filepath.Join(dir, "shazam_16k.raw")
-	// FFmpeg: 16kHz, mono, s16le, max 12 seconds (same as node-shazam-api)
+	// FFmpeg: 16kHz, mono, s16le, max 8 seconds (keeps signature payload under API limit)
 	args := []string{
 		"-i", inputPath, "-vn", "-ar", "16000", "-ac", "1", "-f", "s16le",
 		"-t", fmt.Sprintf("%d", shazamMaxSeconds), "-y", rawPath,
