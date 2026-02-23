@@ -62,21 +62,19 @@ func showLanguageSelection(bot *gotgbot.Bot, ctx *ext.Context) error {
 	// Use English as default for language selection UI
 	localizer := localization.New("en")
 	
-	// Only show English, Russian, and Uzbek
-	allowedLanguages := map[string]string{
-		"en": "English",
-		"ru": "Русский",
-		"uz": "O'zbek",
+	// Only show English, Russian, and Uzbek (ordered for consistent layout)
+	allowedLanguages := []struct{ code, label string }{
+		{"en", "🇬🇧 English"},
+		{"ru", "🇷🇺 Русский"},
+		{"uz", "🇺🇿 O'zbek"},
 	}
-	
-	// Build language selection keyboard
 	keyboard := [][]gotgbot.InlineKeyboardButton{}
 	row := []gotgbot.InlineKeyboardButton{}
-	
-	for code, name := range allowedLanguages {
+	for _, lang := range allowedLanguages {
+		code := lang.code
 		valueBytes, _ := json.Marshal(code)
 		button := gotgbot.InlineKeyboardButton{
-			Text: name,
+			Text:         lang.label,
 			CallbackData: fmt.Sprintf("language:set:%s", string(valueBytes)),
 		}
 		row = append(row, button)
