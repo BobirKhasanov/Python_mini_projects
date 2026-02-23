@@ -25,6 +25,7 @@ import (
 	"github.com/govdbot/govd/internal/music"
 	"github.com/govdbot/govd/internal/statistics"
 	"github.com/govdbot/govd/internal/util"
+	"github.com/govdbot/govd/internal/util/libav"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
 )
 
@@ -679,10 +680,10 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Infof("Audio downloaded successfully: %s", audioFile)
 	}
 	
-	// Extract metadata from YouTube using simple yt-dlp command
-	// Always try to extract metadata, not just when videoID is found
+	// Extract metadata (artist, title, duration) via yt-dlp
+	var durationSec int
 	cmd := exec.Command("yt-dlp",
-		"--print", "%(artist)s|%(title)s",
+		"--print", "%(artist)s|%(title)s|%(duration)s",
 		"--no-playlist",
 		"--no-warnings",
 		songURL,
@@ -695,14 +696,12 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			if len(parts) >= 2 {
 				artist = strings.TrimSpace(parts[0])
 				title = strings.TrimSpace(parts[1])
-				// Clean up "NA" values
 				if artist == "NA" {
 					artist = ""
 				}
 				if title == "NA" {
 					title = ""
 				}
-				// If artist is empty but title contains " - ", try to extract artist from title
 				if artist == "" && strings.Contains(title, " - ") {
 					titleParts := strings.SplitN(title, " - ", 2)
 					if len(titleParts) == 2 {
@@ -720,12 +719,24 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 					}
 				}
 			}
-			logger.L.Infof("Extracted metadata: artist='%s', title='%s'", artist, title)
+			if len(parts) >= 3 && strings.TrimSpace(parts[2]) != "" && parts[2] != "NA" {
+				if d, err := strconv.ParseFloat(strings.TrimSpace(parts[2]), 64); err == nil && d > 0 {
+					durationSec = int(d)
+				}
+			}
+			logger.L.Infof("Extracted metadata: artist='%s', title='%s', duration=%ds", artist, title, durationSec)
 		}
 	} else {
 		logger.L.Warnf("Failed to extract metadata: %v, output: %s", err, string(output))
 	}
-	
+
+	if durationSec == 0 && audioFile != "" {
+		_, _, d := libav.ExtractVideoMetadata(audioFile)
+		if d > 0 {
+			durationSec = int(d)
+		}
+	}
+
 	if title == "" {
 		title = "Qo'shiq"
 	}
@@ -757,12 +768,16 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	statusMsg.Delete(bot, nil)
 
 	audioInput := gotgbot.InputFileByReader(filepath.Base(audioFile), file)
-	msg, err = bot.SendAudio(chatID, audioInput, &gotgbot.SendAudioOpts{
+	opts := &gotgbot.SendAudioOpts{
 		Title:     title,
 		Performer: artist,
 		Caption:   caption,
 		ParseMode: gotgbot.ParseModeMarkdown,
-	})
+	}
+	if durationSec > 0 {
+		opts.Duration = durationSec
+	}
+	msg, err = bot.SendAudio(chatID, audioInput, opts)
 	if err != nil {
 		logger.L.Errorf("Failed to send audio: %v", err)
 		bot.SendMessage(chatID, "❌ Qo'shiqni yuborishda xatolik yuz berdi.", nil)
