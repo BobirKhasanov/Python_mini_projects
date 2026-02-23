@@ -37,7 +37,7 @@ type shazamSignature struct {
 	frequencyBandToSoundPeaks map[int][]frequencyPeak
 }
 
-func generateShazamSignature(samples []float64) (string, error) {
+func generateShazamSignature(samples []float64) (string, int, error) {
 	// Use up to 12 seconds; if longer, take middle 12 seconds
 	maxLen := 12 * sampleRateHz
 	if len(samples) > maxLen {
