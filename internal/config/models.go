@@ -48,11 +48,12 @@ type EnvConfig struct {
 	NotificationChannelID int64
 
 	// Music recognition APIs
-	ACRCloudHost      string
-	ACRCloudAccessKey string
-	ACRCloudSecret    string
-	AuddToken         string
-	FastSaverAPIToken string
+	ACRCloudHost       string
+	ACRCloudAccessKey  string
+	ACRCloudSecret     string
+	AuddToken          string
+	FastSaverAPIToken  string
+	ShazamioServiceURL string // e.g. http://localhost:8765
 
 	// Instagram download APIs
 	SaverAPIKey      string

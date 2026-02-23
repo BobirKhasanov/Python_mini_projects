@@ -26,7 +26,7 @@ type RecognizedSong struct {
 	Album    string
 	Duration int
 	Year     int
-	Source   string // "acrcloud" or "audd"
+	Source   string // "acrcloud", "audd", or "shazamio"
 }
 
 type ACRCloudResponse struct {
@@ -79,15 +79,43 @@ func NewRecognizer() *Recognizer {
 	}
 }
 
+// ExtractAudio extracts audio from video to a WAV file. Caller must os.Remove(audioPath) when done.
+func (r *Recognizer) ExtractAudio(videoPath string) (string, error) {
+	return r.extractAudio(videoPath)
+}
+
+// RecognizeFromAudio recognizes the song from an existing audio file (ACRCloud then AudD).
+// Does not extract or delete the audio file.
+func (r *Recognizer) RecognizeFromAudio(audioPath string) (*RecognizedSong, error) {
+	hasACRCloud := r.acrCloudHost != "" && r.acrCloudAccessKey != "" && r.acrCloudSecret != ""
+	hasAudD := r.auddToken != ""
+	if !hasACRCloud && !hasAudD {
+		return nil, fmt.Errorf("music recognition APIs not configured - please set ACRCloud or AudD credentials")
+	}
+	if hasACRCloud {
+		song, err := r.recognizeWithACRCloud(audioPath)
+		if err == nil && song != nil {
+			return song, nil
+		}
+	}
+	if hasAudD {
+		song, err := r.recognizeWithAudD(audioPath)
+		if err == nil && song != nil {
+			return song, nil
+		}
+	}
+	return nil, fmt.Errorf("music recognition failed - no song found")
+}
+
 // RecognizeMusic extracts audio from video and recognizes the song
 func (r *Recognizer) RecognizeMusic(videoPath string) (*RecognizedSong, error) {
 	// Check if any API is configured
 	hasACRCloud := r.acrCloudHost != "" && r.acrCloudAccessKey != "" && r.acrCloudSecret != ""
 	hasAudD := r.auddToken != ""
-	
-	logger.L.Infof("Music recognition API status - ACRCloud: host=%s (hasKey=%v, hasSecret=%v), AudD: hasToken=%v", 
+
+	logger.L.Infof("Music recognition API status - ACRCloud: host=%s (hasKey=%v, hasSecret=%v), AudD: hasToken=%v",
 		r.acrCloudHost, r.acrCloudAccessKey != "", r.acrCloudSecret != "", hasAudD)
-	
+
 	if !hasACRCloud && !hasAudD {
 		return nil, fmt.Errorf("music recognition APIs not configured - please set ACRCloud or AudD credentials")
 	}
@@ -99,27 +127,7 @@ func (r *Recognizer) RecognizeMusic(videoPath string) (*RecognizedSong, error) {
 	}
 	defer os.Remove(audioPath)
 
-	// Try ACRCloud first if configured
-	if hasACRCloud {
-		song, err := r.recognizeWithACRCloud(audioPath)
-		if err == nil && song != nil {
-			logger.L.Infof("ACRCloud recognition successful: %s - %s", song.Artist, song.Title)
-			return song, nil
-		}
-		logger.L.Warnf("ACRCloud recognition failed: %v", err)
-	}
-
-	// Fallback to AudD if configured
-	if hasAudD {
-		song, err := r.recognizeWithAudD(audioPath)
-		if err == nil && song != nil {
-			logger.L.Infof("AudD recognition successful: %s - %s", song.Artist, song.Title)
-			return song, nil
-		}
-		logger.L.Warnf("AudD recognition failed: %v", err)
-	}
-
-	return nil, fmt.Errorf("music recognition failed - no song found in video")
+	return r.RecognizeFromAudio(audioPath)
 }
 
 // extractAudio extracts audio from video file using ffmpeg for ACRCloud recognition

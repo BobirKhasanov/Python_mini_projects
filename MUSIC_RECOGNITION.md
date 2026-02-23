@@ -4,7 +4,7 @@ This bot now supports music recognition from downloaded videos, similar to the S
 
 ## Features
 
-1. **Music Recognition**: Recognize songs from video files using ACRCloud and AudD APIs
+1. **Music Recognition**: Recognize songs from video files using ACRCloud, AudD, and/or Shazamio (first success wins)
 2. **Song Search**: Search for recognized songs on YouTube
 3. **Interactive Buttons**: Videos now include a "🎵 Qo'shiqni aniqlash" (Recognize Song) button
 
@@ -24,6 +24,13 @@ ACRCLOUD_SECRET=your_secret_key
 AUDD_TOKEN=your_audd_token
 ```
 
+### Shazamio (optional, runs in parallel)
+Run the Python service (see `shazamio-service/README.md`), then set:
+```bash
+SHAZAMIO_SERVICE_URL=http://localhost:8765
+```
+When both ACRCloud/AudD and Shazamio are configured, the bot runs them in parallel and uses the first successful result.
+
 ## How It Works
 
 1. **Video Download**: When a user downloads a video, a "🎵 Qo'shiqni aniqlash" button is automatically added to single video messages.
@@ -31,8 +38,8 @@ AUDD_TOKEN=your_audd_token
 2. **Music Recognition**: When the user clicks the button:
    - The bot downloads the video file
    - Extracts 20 seconds of audio using ffmpeg
-   - Sends the audio to ACRCloud API (primary)
-   - Falls back to AudD API if ACRCloud fails
+   - Runs ACRCloud/AudD and/or Shazamio (in parallel when multiple are configured)
+   - Uses the first successful recognition result
    - Displays recognized song information (title, artist, album, year, duration)
 
 3. **Song Search**: After recognition, users can:
@@ -57,7 +64,7 @@ AUDD_TOKEN=your_audd_token
 
 - `ffmpeg` must be installed on the system for audio extraction
 - Both APIs are optional - the bot will use whichever is configured
-- If both are configured, ACRCloud is tried first, then AudD as fallback
+- If ACRCloud/AudD and Shazamio are both configured, they run in parallel and the first success is used
 
 ## Usage Example
 

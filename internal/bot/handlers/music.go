@@ -163,21 +163,23 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	publicFileURL := fmt.Sprintf("https://api.telegram.org/file/bot%s/%s", config.Env.BotToken, videoFile.FilePath)
 	logger.L.Infof("Using public file URL for recognition: %s", publicFileURL)
 
-	// Use ACRCloud for music recognition
+	// Music recognition (ACRCloud, AudD, and/or Shazamio - first success wins)
 	var results []*music.SongResult
 	var recognizedSong *music.SongResult
 
-	// Check if ACRCloud is configured
 	hasACRCloud := config.Env.ACRCloudHost != "" && config.Env.ACRCloudAccessKey != "" && config.Env.ACRCloudSecret != ""
-	
+	hasAudD := config.Env.AuddToken != ""
+	hasShazamio := config.Env.ShazamioServiceURL != ""
+	hasAnyRecognizer := hasACRCloud || hasAudD || hasShazamio
+
 	var recognitionErr error
-	if !hasACRCloud {
-		recognitionErr = fmt.Errorf("ACRCloud credentials not configured")
+	if !hasAnyRecognizer {
+		recognitionErr = fmt.Errorf("music recognition not configured (set ACRCloud, AudD, or SHAZAMIO_SERVICE_URL)")
 	} else {
-		logger.L.Infof("Starting music recognition with ACRCloud for video: %s", publicFileURL)
+		logger.L.Infof("Starting music recognition for video: %s (ACRCloud=%v, AudD=%v, Shazamio=%v)", publicFileURL, hasACRCloud, hasAudD, hasShazamio)
 		results, recognizedSong, recognitionErr = music.RecognizeAndSearchWithACRCloud(publicFileURL)
 		if recognitionErr != nil {
-			logger.L.Warnf("ACRCloud recognition failed: %v", recognitionErr)
+			logger.L.Warnf("Music recognition failed: %v", recognitionErr)
 		}
 	}
 

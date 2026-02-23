@@ -14,65 +14,51 @@ import (
 	"github.com/govdbot/govd/internal/logger"
 )
 
-// RecognizeAndSearchWithACRCloud recognizes music using ACRCloud (with AudD fallback), then searches YouTube for variants
-// fileURL should be a publicly accessible URL to the video file
-// Returns: (song results, recognized song info, error)
+// RecognizeAndSearchWithACRCloud downloads the file from fileURL, then recognizes and searches for variants.
+// Called only when the user presses "Qo'shiqni yuklab olish". Returns variants to show; user picks one or more → bot downloads.
+// fileURL should be a publicly accessible URL (e.g. Telegram file URL).
 func RecognizeAndSearchWithACRCloud(fileURL string) ([]*SongResult, *SongResult, error) {
-	recognizer := NewRecognizer()
-	
-	// Check if any recognition API is configured (ACRCloud or AudD)
-	hasACRCloud := recognizer.acrCloudHost != "" && recognizer.acrCloudAccessKey != "" && recognizer.acrCloudSecret != ""
-	hasAudD := recognizer.auddToken != ""
-	
-	if !hasACRCloud && !hasAudD {
-		return nil, nil, fmt.Errorf("music recognition APIs not configured - please set ACRCloud or AudD credentials")
-	}
-
-	// Download video file temporarily
-	tempDir := filepath.Join(os.TempDir(), fmt.Sprintf("acrcloud_recognition_%d", time.Now().UnixNano()))
+	tempDir := filepath.Join(os.TempDir(), fmt.Sprintf("music_recognition_%d", time.Now().UnixNano()))
 	os.MkdirAll(tempDir, 0755)
 	defer os.RemoveAll(tempDir)
 
 	videoPath := filepath.Join(tempDir, "video.mp4")
-	
-	logger.L.Infof("Downloading video for music recognition: %s", fileURL)
-	
-	// Download video
+	logger.L.Infof("Downloading file for music recognition: %s", fileURL)
+
 	resp, err := http.Get(fileURL)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to download video: %w", err)
 	}
 	defer resp.Body.Close()
-
 	if resp.StatusCode != http.StatusOK {
 		return nil, nil, fmt.Errorf("failed to download video: status %d", resp.StatusCode)
 	}
 
-	file, err := os.Create(videoPath)
+	f, err := os.Create(videoPath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to create temp file: %w", err)
 	}
-	defer file.Close()
-
-	_, err = io.Copy(file, resp.Body)
+	_, err = io.Copy(f, resp.Body)
+	f.Close()
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to save video: %w", err)
 	}
-	file.Close()
 
-	logger.L.Infof("Video downloaded successfully: %s", videoPath)
+	return RecognizeSongAndSearch(videoPath)
+}
 
-	// Recognize music using ACRCloud (with AudD fallback)
-	recognizedSong, err := recognizer.RecognizeMusic(videoPath)
+// RecognizeSongAndSearch recognizes the song from a local file (video or audio), then searches YouTube for variants.
+// Used only when the user presses "Qo'shiqni yuklab olish". Returns variants to show and the recognized song info.
+func RecognizeSongAndSearch(filePath string) ([]*SongResult, *SongResult, error) {
+	recognizedSong, err := RecognizeSong(filePath)
 	if err != nil {
-		return nil, nil, fmt.Errorf("music recognition failed: %w", err)
+		return nil, nil, err
 	}
+	return searchYouTubeForRecognizedSong(recognizedSong)
+}
 
-	logger.L.Infof("Music recognized via %s: %s - %s", recognizedSong.Source, recognizedSong.Artist, recognizedSong.Title)
-
-	// Search YouTube for variants using the recognized song
-	// Use format "Artist - Title" which is more specific for YouTube search
-	// This helps match the actual song format on YouTube
+// searchYouTubeForRecognizedSong searches YouTube for the recognized song and filters results.
+func searchYouTubeForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongResult, *SongResult, error) {
 	var searchQuery string
 	if recognizedSong.Artist != "" && recognizedSong.Title != "" {
 		searchQuery = fmt.Sprintf("%s - %s", recognizedSong.Artist, recognizedSong.Title)
