@@ -93,7 +93,7 @@ func RecognizeWithShazam(audioPath string) (*RecognizedSong, error) {
 	if useNodeSignature() {
 		sigURI, sampleMs, err = generateShazamSignatureViaNode(rawPath)
 		if err != nil {
-			logger.L.Infof("Node signature fallback failed: %v; trying Go signature", err)
+			logger.L.Infof("Node signature failed: %v; using Go signature", err)
 			sigURI, sampleMs, err = generateShazamSignature(samples)
 		}
 	} else {
@@ -129,10 +129,14 @@ type shazamResponse struct {
 	Matches []struct{} `json:"matches"`
 }
 
-// useNodeSignature returns true if signature should be generated via node-shazam-api subprocess.
+// useNodeSignature returns true if we should try node-shazam-api for the signature (default: true).
+// Set SHAZAM_USE_NODE_SIGNATURE=0 or false to use Go-only.
 func useNodeSignature() bool {
 	v := strings.ToLower(strings.TrimSpace(os.Getenv("SHAZAM_USE_NODE_SIGNATURE")))
-	return v == "1" || v == "true" || v == "yes"
+	if v == "0" || v == "false" || v == "no" {
+		return false
+	}
+	return true
 }
 
 // generateShazamSignatureViaNode runs node with node-shazam-api to produce the data URI (same input: 16kHz s16le raw file).

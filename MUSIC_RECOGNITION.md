@@ -27,14 +27,13 @@ AUDD_TOKEN=your_audd_token
 ### Built-in Shazam (pure Go, no config)
 The bot tries **Shazam (pure Go)** first. No API key or separate service needed. If Shazam fails or returns no result, it falls back to ACRCloud/AudD when configured.
 
-### Optional: Node.js signature (known-good fallback)
-If the Go fingerprint does not match (API returns 200 but no matches), you can use the same algorithm as [node-shazam-api](https://github.com/asivery/node-shazam-api) by running the signature step in Node:
+### Node.js signature (default)
+Shazam signature is generated via [node-shazam-api](https://github.com/asivery/node-shazam-api) by default (Node is tried first; on failure the bot falls back to the Go signature).
 
-1. Install Node.js and in your project (or a folder in `NODE_PATH`): `npm install node-shazam-api`
-2. Set `SHAZAM_USE_NODE_SIGNATURE=1` (or `true`/`yes`)
-3. The bot will call `node` to generate the signature from the same 16 kHz raw audio; if that fails, it falls back to the Go signature.
+1. Install Node.js and run `npm install node-shazam-api` in a directory on `NODE_PATH` or the process working directory.
+2. The bot will call `node` to build the fingerprint from the 16 kHz raw audio; if that fails (no `node`, missing package), it uses the Go implementation.
 
-This allows comparing Go vs Node on the same file (same 12 s segment, same FFT/peaks/encoder as the reference).
+To use **Go-only** (e.g. no Node in the environment), set `SHAZAM_USE_NODE_SIGNATURE=0` (or `false`/`no`).
 
 ## How It Works
 
