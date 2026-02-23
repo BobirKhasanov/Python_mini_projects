@@ -775,7 +775,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		ParseMode: gotgbot.ParseModeMarkdown,
 	}
 	if durationSec > 0 {
-		opts.Duration = durationSec
+		opts.Duration = int64(durationSec)
 	}
 	msg, err = bot.SendAudio(chatID, audioInput, opts)
 	if err != nil {
