@@ -91,7 +91,12 @@ func PlaylistAddHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return nil
 	}
 
-	_, err = database.Q().InsertUserPlaylist(context.Background(), userID, row.FileID, row.Title, row.Artist)
+	_, err = database.Q().InsertUserPlaylist(context.Background(), database.InsertUserPlaylistParams{
+		UserID: userID,
+		FileID: row.FileID,
+		Title:  row.Title,
+		Artist: row.Artist,
+	})
 	if err != nil {
 		logger.L.Warnf("InsertUserPlaylist: %v", err)
 		_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "❌", ShowAlert: true})
@@ -123,7 +128,10 @@ func PlaylistRemoveHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 	userID := callback.From.Id
 
-	err = database.Q().DeleteUserPlaylistItem(context.Background(), int32(itemID), userID)
+	err = database.Q().DeleteUserPlaylistItem(context.Background(), database.DeleteUserPlaylistItemParams{
+		ID:     int32(itemID),
+		UserID: userID,
+	})
 	if err != nil {
 		logger.L.Warnf("DeleteUserPlaylistItem: %v", err)
 		_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "❌", ShowAlert: true})

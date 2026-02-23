@@ -757,7 +757,8 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	statusMsg.Delete(bot, nil)
 
 	audioInput := gotgbot.InputFileByReader(filepath.Base(audioFile), file)
-	msg, err := bot.SendAudio(chatID, audioInput, &gotgbot.SendAudioOpts{
+	var msg *gotgbot.Message
+	msg, err = bot.SendAudio(chatID, audioInput, &gotgbot.SendAudioOpts{
 		Title:     title,
 		Performer: artist,
 		Caption:   caption,
@@ -773,8 +774,13 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	if msg != nil && msg.Audio != nil && msg.Audio.FileId != "" {
 		shortID := mustShortID()
 		dbCtx := context.Background()
-		if _, err := database.Q().InsertPlaylistPending(dbCtx, shortID, msg.Audio.FileId, title, artist); err != nil {
-			logger.L.Warnf("Failed to insert playlist pending: %v", err)
+		if _, insErr := database.Q().InsertPlaylistPending(dbCtx, database.InsertPlaylistPendingParams{
+			ID:     shortID,
+			FileID: msg.Audio.FileId,
+			Title:  title,
+			Artist: artist,
+		}); insErr != nil {
+			logger.L.Warnf("Failed to insert playlist pending: %v", insErr)
 		} else {
 			addToPlaylistLabel := localizer.T(&i18n.LocalizeConfig{MessageID: localization.AddToPlaylistButton.ID})
 			keyboard := [][]gotgbot.InlineKeyboardButton{

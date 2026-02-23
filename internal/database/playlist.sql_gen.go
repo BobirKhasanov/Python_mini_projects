@@ -17,8 +17,15 @@ VALUES ($1, $2, $3, $4)
 RETURNING id;
 `
 
-func (q *Queries) InsertPlaylistPending(ctx context.Context, id string, fileID string, title string, artist string) (string, error) {
-	row := q.db.QueryRow(ctx, insertPlaylistPending, id, fileID, title, artist)
+type InsertPlaylistPendingParams struct {
+	ID     string
+	FileID string
+	Title  string
+	Artist string
+}
+
+func (q *Queries) InsertPlaylistPending(ctx context.Context, arg InsertPlaylistPendingParams) (string, error) {
+	row := q.db.QueryRow(ctx, insertPlaylistPending, arg.ID, arg.FileID, arg.Title, arg.Artist)
 	var res string
 	err := row.Scan(&res)
 	return res, err
@@ -61,8 +68,15 @@ VALUES ($1, $2, $3, $4)
 RETURNING id;
 `
 
-func (q *Queries) InsertUserPlaylist(ctx context.Context, userID int64, fileID string, title string, artist string) (int32, error) {
-	row := q.db.QueryRow(ctx, insertUserPlaylist, userID, fileID, title, artist)
+type InsertUserPlaylistParams struct {
+	UserID int64
+	FileID string
+	Title  string
+	Artist string
+}
+
+func (q *Queries) InsertUserPlaylist(ctx context.Context, arg InsertUserPlaylistParams) (int32, error) {
+	row := q.db.QueryRow(ctx, insertUserPlaylist, arg.UserID, arg.FileID, arg.Title, arg.Artist)
 	var id int32
 	err := row.Scan(&id)
 	return id, err
@@ -106,7 +120,12 @@ DELETE FROM user_playlist
 WHERE id = $1 AND user_id = $2;
 `
 
-func (q *Queries) DeleteUserPlaylistItem(ctx context.Context, id int32, userID int64) error {
-	_, err := q.db.Exec(ctx, deleteUserPlaylistItem, id, userID)
+type DeleteUserPlaylistItemParams struct {
+	ID     int32
+	UserID int64
+}
+
+func (q *Queries) DeleteUserPlaylistItem(ctx context.Context, arg DeleteUserPlaylistItemParams) error {
+	_, err := q.db.Exec(ctx, deleteUserPlaylistItem, arg.ID, arg.UserID)
 	return err
 }
