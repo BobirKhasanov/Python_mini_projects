@@ -4,7 +4,7 @@ This bot now supports music recognition from downloaded videos, similar to the S
 
 ## Features
 
-1. **Music Recognition**: Recognize songs from video files using ACRCloud, AudD, and/or Shazamio (first success wins)
+1. **Music Recognition**: Recognize songs from video files using ACRCloud, AudD, Shazamio (optional service), and/or **built-in Shazam (pure Go)** — first success wins
 2. **Song Search**: Search for recognized songs on YouTube
 3. **Interactive Buttons**: Videos now include a "🎵 Qo'shiqni aniqlash" (Recognize Song) button
 
@@ -24,12 +24,15 @@ ACRCLOUD_SECRET=your_secret_key
 AUDD_TOKEN=your_audd_token
 ```
 
+### Built-in Shazam (pure Go, no config)
+The bot includes a **pure-Go Shazam client** that talks to Shazam's API directly. No API key or separate service needed. It runs in parallel with ACRCloud/AudD when they are configured.
+
 ### Shazamio (optional, runs in parallel)
-Run the Python service (see `shazamio-service/README.md`), then set:
+To also use the Python Shazamio service, run it (see `shazamio-service/README.md`) and set:
 ```bash
 SHAZAMIO_SERVICE_URL=http://localhost:8765
 ```
-When both ACRCloud/AudD and Shazamio are configured, the bot runs them in parallel and uses the first successful result.
+When multiple recognizers are configured, the bot runs them in parallel and uses the first successful result.
 
 ## How It Works
 

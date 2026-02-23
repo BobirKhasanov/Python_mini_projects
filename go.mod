@@ -26,6 +26,7 @@ require (
 	github.com/u2takey/ffmpeg-go v0.5.0
 	go.uber.org/zap v1.27.0
 	go.uber.org/zap/exp v0.3.0
+	gonum.org/v1/gonum v0.15.0
 	golang.org/x/image v0.30.0
 	golang.org/x/net v0.47.0
 	golang.org/x/text v0.31.0

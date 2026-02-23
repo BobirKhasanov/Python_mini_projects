@@ -170,13 +170,14 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	hasACRCloud := config.Env.ACRCloudHost != "" && config.Env.ACRCloudAccessKey != "" && config.Env.ACRCloudSecret != ""
 	hasAudD := config.Env.AuddToken != ""
 	hasShazamio := config.Env.ShazamioServiceURL != ""
-	hasAnyRecognizer := hasACRCloud || hasAudD || hasShazamio
+	hasShazamGo := true // built-in pure-Go Shazam
+	hasAnyRecognizer := hasACRCloud || hasAudD || hasShazamio || hasShazamGo
 
 	var recognitionErr error
 	if !hasAnyRecognizer {
-		recognitionErr = fmt.Errorf("music recognition not configured (set ACRCloud, AudD, or SHAZAMIO_SERVICE_URL)")
+		recognitionErr = fmt.Errorf("music recognition not configured (set ACRCloud, AudD, SHAZAMIO_SERVICE_URL, or use built-in Shazam)")
 	} else {
-		logger.L.Infof("Starting music recognition for video: %s (ACRCloud=%v, AudD=%v, Shazamio=%v)", publicFileURL, hasACRCloud, hasAudD, hasShazamio)
+		logger.L.Infof("Starting music recognition for video: %s (ACRCloud=%v, AudD=%v, Shazamio=%v, ShazamGo=%v)", publicFileURL, hasACRCloud, hasAudD, hasShazamio, hasShazamGo)
 		results, recognizedSong, recognitionErr = music.RecognizeAndSearchWithACRCloud(publicFileURL)
 		if recognitionErr != nil {
 			logger.L.Warnf("Music recognition failed: %v", recognitionErr)

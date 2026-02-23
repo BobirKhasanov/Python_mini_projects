@@ -30,8 +30,9 @@ func RecognizeSong(filePath string) (*RecognizedSong, error) {
 	recognizer := NewRecognizer()
 	hasACROrAudD := (recognizer.acrCloudHost != "" && recognizer.acrCloudAccessKey != "" && recognizer.acrCloudSecret != "") || recognizer.auddToken != ""
 	hasShazamio := config.Env.ShazamioServiceURL != ""
-	if !hasACROrAudD && !hasShazamio {
-		return nil, fmt.Errorf("music recognition APIs not configured - please set ACRCloud, AudD, or SHAZAMIO_SERVICE_URL")
+	hasShazamGo := true // pure-Go Shazam client, always available
+	if !hasACROrAudD && !hasShazamio && !hasShazamGo {
+		return nil, fmt.Errorf("music recognition APIs not configured - please set ACRCloud, AudD, or use built-in Shazam")
 	}
 
 	ext := strings.ToLower(filepath.Ext(filePath))
@@ -64,43 +65,52 @@ func RecognizeSong(filePath string) (*RecognizedSong, error) {
 func runRecognizers(recognizer *Recognizer, audioPath string) (*RecognizedSong, error) {
 	hasACROrAudD := (recognizer.acrCloudHost != "" && recognizer.acrCloudAccessKey != "" && recognizer.acrCloudSecret != "") || recognizer.auddToken != ""
 	hasShazamio := config.Env.ShazamioServiceURL != ""
+	hasShazamGo := true
+
+	// Run all configured recognizers in parallel, use first success
+	var runners []func() *RecognizedSong
+	if hasACROrAudD {
+		r := recognizer
+		path := audioPath
+		runners = append(runners, func() *RecognizedSong {
+			song, _ := r.RecognizeFromAudio(path)
+			return song
+		})
+	}
+	if hasShazamio {
+		path := audioPath
+		runners = append(runners, func() *RecognizedSong {
+			song, _ := RecognizeWithShazamio(path)
+			return song
+		})
+	}
+	if hasShazamGo {
+		path := audioPath
+		runners = append(runners, func() *RecognizedSong {
+			song, _ := RecognizeWithShazam(path)
+			return song
+		})
+	}
 
 	var recognizedSong *RecognizedSong
-	if hasACROrAudD && hasShazamio {
-		ch := make(chan *RecognizedSong, 2)
-		go func() {
-			song, _ := recognizer.RecognizeFromAudio(audioPath)
-			if song != nil {
-				ch <- song
-			} else {
-				ch <- nil
-			}
-		}()
-		go func() {
-			song, _ := RecognizeWithShazamio(audioPath)
-			if song != nil {
-				ch <- song
-			} else {
-				ch <- nil
-			}
-		}()
-		for i := 0; i < 2; i++ {
-			if song := <-ch; song != nil {
-				recognizedSong = song
-				break
-			}
-		}
-	} else if hasACROrAudD {
-		var err error
-		recognizedSong, err = recognizer.RecognizeFromAudio(audioPath)
-		if err != nil {
-			return nil, err
-		}
+	if len(runners) == 1 {
+		recognizedSong = runners[0]()
 	} else {
-		var err error
-		recognizedSong, err = RecognizeWithShazamio(audioPath)
-		if err != nil {
-			return nil, err
+		ch := make(chan *RecognizedSong, len(runners))
+		for _, run := range runners {
+			go func(fn func() *RecognizedSong) {
+				if s := fn(); s != nil {
+					ch <- s
+				} else {
+					ch <- nil
+				}
+			}(run)
+		}
+		for i := 0; i < len(runners); i++ {
+			song := <-ch
+			if recognizedSong == nil && song != nil {
+				recognizedSong = song
+			}
 		}
 	}
 
