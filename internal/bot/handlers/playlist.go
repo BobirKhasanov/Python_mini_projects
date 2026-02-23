@@ -187,26 +187,27 @@ func PlaylistSendHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "❌", ShowAlert: true})
 		return nil
 	}
-	var row *database.ListUserPlaylistByUserRow
+	var idx int = -1
 	for i := range items {
 		if items[i].ID == int32(itemID) {
-			row = &items[i]
+			idx = i
 			break
 		}
 	}
-	if row == nil {
+	if idx < 0 {
 		_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "❌", ShowAlert: true})
 		return nil
 	}
 
-	caption := fmt.Sprintf("%s — %s", row.Artist, row.Title)
-	_, err = bot.SendAudio(chatID, gotgbot.InputFileByID(row.FileID), &gotgbot.SendAudioOpts{
-		Title:     row.Title,
-		Performer: row.Artist,
+	item := items[idx]
+	caption := fmt.Sprintf("%s — %s", item.Artist, item.Title)
+	_, err = bot.SendAudio(chatID, gotgbot.InputFileByID(item.FileID), &gotgbot.SendAudioOpts{
+		Title:     item.Title,
+		Performer: item.Artist,
 		Caption:   caption,
 	})
 	if err != nil {
-		logger.L.Warnf("SendAudio for playlist item %d: %v", row.ID, err)
+		logger.L.Warnf("SendAudio for playlist item %d: %v", item.ID, err)
 		_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "❌", ShowAlert: true})
 		return nil
 	}
