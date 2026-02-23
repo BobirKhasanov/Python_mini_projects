@@ -22,7 +22,6 @@ Set these in Railway dashboard:
 - `MAX_FILE_SIZE` - Max file size in bytes (default: 1048576000 = 1GB)
 - `MAX_DURATION` - Max video duration (default: "1h")
 - `NOTIFICATION_CHANNEL_ID` - Telegram channel ID to send download notifications (e.g., "3465322588" - will be automatically converted to channel format)
-- `SHAZAMIO_SERVICE_URL` - If you deploy the Shazamio music-recognition service (see below), set this to its public URL (e.g. `https://your-shazamio.up.railway.app`, no trailing slash)
 
 ### 2. Railway Setup Steps
 
@@ -50,18 +49,6 @@ Set these in Railway dashboard:
 5. **Deploy**
    - Railway will automatically deploy on every push to `main` branch
    - Or click "Deploy" to trigger manual deployment
-
-### (Optional) Shazamio music recognition
-
-To use Shazamio alongside ACRCloud/AudD (first successful result wins):
-
-1. In the same Railway project, add a **new service**.
-2. Connect the **same GitHub repo**, then set **Root Directory** to `shazamio-service` (so Railway builds only that folder and uses its Dockerfile).
-3. In the Shazamio service: **Settings** → **Networking** → **Generate domain** to get a URL like `https://xxx.up.railway.app`.
-4. In your **bot service** → **Variables**, add:
-   - `SHAZAMIO_SERVICE_URL` = `https://xxx.up.railway.app` (the URL from step 3, no trailing slash).
-
-The bot will call this URL only for music recognition; the rest of the bot works without it.
 
 ### 3. Dockerfile Configuration
 

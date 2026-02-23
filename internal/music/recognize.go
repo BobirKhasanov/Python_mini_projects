@@ -6,12 +6,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/logger"
 )
 
 // Recognition runs only when the user presses "Qo'shiqni yuklab olish" (music:recognize).
-// Flow: recognize → find variants (YouTube) → show to user → user picks one or more → bot downloads.
+// Flow: try Shazam (Go) first; if it fails, try ACRCloud/AudD. Then find variants (YouTube) → show to user → user picks → bot downloads.
 
 var videoExtensions = map[string]bool{
 	".mp4": true, ".mov": true, ".webm": true, ".mkv": true,
@@ -24,15 +23,13 @@ var audioExtensions = map[string]bool{
 }
 
 // RecognizeSong takes a path to a file (video or audio), recognizes the song, and returns the result or error.
-// Video: FFmpeg extracts audio to a temp file, then recognizers run; temp is deleted.
-// Audio: file is passed to recognizers as-is.
+// Tries Shazam (Go) first; on failure falls back to ACRCloud/AudD if configured.
 func RecognizeSong(filePath string) (*RecognizedSong, error) {
 	recognizer := NewRecognizer()
 	hasACROrAudD := (recognizer.acrCloudHost != "" && recognizer.acrCloudAccessKey != "" && recognizer.acrCloudSecret != "") || recognizer.auddToken != ""
-	hasShazamio := config.Env.ShazamioServiceURL != ""
-	hasShazamGo := true // pure-Go Shazam client, always available
-	if !hasACROrAudD && !hasShazamio && !hasShazamGo {
-		return nil, fmt.Errorf("music recognition APIs not configured - please set ACRCloud, AudD, or use built-in Shazam")
+	hasShazamGo := true
+	if !hasACROrAudD && !hasShazamGo {
+		return nil, fmt.Errorf("music recognition not configured (use built-in Shazam or set ACRCloud/AudD)")
 	}
 
 	ext := strings.ToLower(filepath.Ext(filePath))
@@ -50,7 +47,6 @@ func RecognizeSong(filePath string) (*RecognizedSong, error) {
 	} else if isAudio {
 		audioPath = filePath
 	} else {
-		// Treat unknown as video (e.g. no extension)
 		extracted, err := recognizer.ExtractAudio(filePath)
 		if err != nil {
 			return nil, fmt.Errorf("unsupported file type or failed to extract audio: %w", err)
@@ -62,61 +58,27 @@ func RecognizeSong(filePath string) (*RecognizedSong, error) {
 	return runRecognizers(recognizer, audioPath)
 }
 
+// runRecognizers tries Shazam (Go) first; if it fails, tries ACRCloud/AudD.
 func runRecognizers(recognizer *Recognizer, audioPath string) (*RecognizedSong, error) {
 	hasACROrAudD := (recognizer.acrCloudHost != "" && recognizer.acrCloudAccessKey != "" && recognizer.acrCloudSecret != "") || recognizer.auddToken != ""
-	hasShazamio := config.Env.ShazamioServiceURL != ""
-	hasShazamGo := true
 
-	// Run all configured recognizers in parallel, use first success
-	var runners []func() *RecognizedSong
+	// 1. Try Shazam (Go) first
+	song, err := RecognizeWithShazam(audioPath)
+	if err == nil && song != nil {
+		logger.L.Infof("Music recognized via %s: %s - %s", song.Source, song.Artist, song.Title)
+		return song, nil
+	}
+	logger.L.Debugf("Shazam (Go) recognition failed or no result: %v", err)
+
+	// 2. Fallback to ACRCloud/AudD
 	if hasACROrAudD {
-		r := recognizer
-		path := audioPath
-		runners = append(runners, func() *RecognizedSong {
-			song, _ := r.RecognizeFromAudio(path)
-			return song
-		})
-	}
-	if hasShazamio {
-		path := audioPath
-		runners = append(runners, func() *RecognizedSong {
-			song, _ := RecognizeWithShazamio(path)
-			return song
-		})
-	}
-	if hasShazamGo {
-		path := audioPath
-		runners = append(runners, func() *RecognizedSong {
-			song, _ := RecognizeWithShazam(path)
-			return song
-		})
+		song, err := recognizer.RecognizeFromAudio(audioPath)
+		if err == nil && song != nil {
+			logger.L.Infof("Music recognized via %s: %s - %s", song.Source, song.Artist, song.Title)
+			return song, nil
+		}
+		logger.L.Debugf("ACRCloud/AudD recognition failed: %v", err)
 	}
 
-	var recognizedSong *RecognizedSong
-	if len(runners) == 1 {
-		recognizedSong = runners[0]()
-	} else {
-		ch := make(chan *RecognizedSong, len(runners))
-		for _, run := range runners {
-			go func(fn func() *RecognizedSong) {
-				if s := fn(); s != nil {
-					ch <- s
-				} else {
-					ch <- nil
-				}
-			}(run)
-		}
-		for i := 0; i < len(runners); i++ {
-			song := <-ch
-			if recognizedSong == nil && song != nil {
-				recognizedSong = song
-			}
-		}
-	}
-
-	if recognizedSong == nil {
-		return nil, fmt.Errorf("music recognition failed - no song found in video")
-	}
-	logger.L.Infof("Music recognized via %s: %s - %s", recognizedSong.Source, recognizedSong.Artist, recognizedSong.Title)
-	return recognizedSong, nil
+	return nil, fmt.Errorf("music recognition failed - no song found in video")
 }

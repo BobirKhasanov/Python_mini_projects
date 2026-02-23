@@ -26,7 +26,7 @@ type RecognizedSong struct {
 	Album    string
 	Duration int
 	Year     int
-	Source   string // "acrcloud", "audd", or "shazamio"
+	Source   string // "acrcloud", "audd", or "shazam"
 }
 
 type ACRCloudResponse struct {

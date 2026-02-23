@@ -61,7 +61,6 @@ func loadFromEnv() {
 	parseEnvString("ACRCLOUD_SECRET", &Env.ACRCloudSecret, false)
 	parseEnvString("AUDD_TOKEN", &Env.AuddToken, false)
 	parseEnvString("FASTSAVERAPI_TOKEN", &Env.FastSaverAPIToken, false)
-	parseEnvString("SHAZAMIO_SERVICE_URL", &Env.ShazamioServiceURL, false)
 	
 	// Instagram download APIs
 	parseEnvString("SAVER_API_KEY", &Env.SaverAPIKey, false)
