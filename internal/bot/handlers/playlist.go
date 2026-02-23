@@ -53,8 +53,8 @@ func buildPlaylistPageMessage(loc *localization.Localizer, title string, items [
 	b.WriteString("\n")
 	b.WriteString(escapeHTML(totalMsg))
 
-	// Number buttons for this page (max 8 per row — Telegram limit)
-	const maxButtonsPerRow = 8
+	// Number buttons: 1–5 first row, 6–10 second row (5 per row)
+	const maxButtonsPerRow = 5
 	var numberRows [][]gotgbot.InlineKeyboardButton
 	for i := range pageItems {
 		globalNum := start + i + 1
