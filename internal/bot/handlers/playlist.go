@@ -15,7 +15,7 @@ import (
 	"github.com/nicksnyder/go-i18n/v2/i18n"
 )
 
-// PlaylistHandler handles /playlist command — sends user's playlist (each song with "Remove from playlist").
+// PlaylistHandler handles /playlist — one message with bold title, numbered list, and number buttons to send a song.
 func PlaylistHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	if ctx.EffectiveMessage == nil {
 		return nil
@@ -39,30 +39,49 @@ func PlaylistHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	title := loc.T(&i18n.LocalizeConfig{MessageID: localization.PlaylistTitle.ID})
 	if len(items) == 0 {
 		empty := loc.T(&i18n.LocalizeConfig{MessageID: localization.PlaylistEmpty.ID})
-		_, _ = bot.SendMessage(chatID, "🎵 **"+title+"**\n\n"+empty, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
+		_, _ = bot.SendMessage(chatID, "🎵 <b>"+escapeHTML(title)+"</b>\n\n"+escapeHTML(empty), &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeHTML})
 		return nil
 	}
 
-	removeLabel := loc.T(&i18n.LocalizeConfig{MessageID: localization.RemoveFromPlaylistButton.ID})
-	_, _ = bot.SendMessage(chatID, "🎵 **"+title+"**", &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
-
-	for _, row := range items {
-		caption := fmt.Sprintf("%s — %s", row.Artist, row.Title)
-		keyboard := [][]gotgbot.InlineKeyboardButton{
-			{{Text: removeLabel, CallbackData: fmt.Sprintf("playlist:remove:%d", row.ID)}},
-		}
-		_, err := bot.SendAudio(chatID, gotgbot.InputFileByID(row.FileID), &gotgbot.SendAudioOpts{
-			Title:      row.Title,
-			Performer:  row.Artist,
-			Caption:    caption,
-			ParseMode:  gotgbot.ParseModeMarkdown,
-			ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
-		})
-		if err != nil {
-			logger.L.Warnf("SendAudio for playlist item %d: %v", row.ID, err)
-		}
+	var b strings.Builder
+	b.WriteString("🎵 <b>")
+	b.WriteString(escapeHTML(title))
+	b.WriteString("</b>\n\n")
+	for i, row := range items {
+		b.WriteString(fmt.Sprintf("%d. %s — %s\n", i+1, escapeHTML(row.Artist), escapeHTML(row.Title)))
 	}
+	totalFmt := loc.T(&i18n.LocalizeConfig{MessageID: localization.PlaylistTotalCount.ID})
+	totalMsg := fmt.Sprintf(totalFmt, len(items))
+	b.WriteString("\n")
+	b.WriteString(escapeHTML(totalMsg))
+
+	// Row 1: number buttons 1, 2, 3, ...
+	numberRow := []gotgbot.InlineKeyboardButton{}
+	for i := range items {
+		idx := i + 1
+		numberRow = append(numberRow, gotgbot.InlineKeyboardButton{
+			Text:         strconv.Itoa(idx),
+			CallbackData: fmt.Sprintf("playlist:send:%d", items[i].ID),
+		})
+	}
+	closeLabel := loc.T(&i18n.LocalizeConfig{MessageID: localization.CloseButton.ID})
+	keyboard := [][]gotgbot.InlineKeyboardButton{
+		numberRow,
+		{{Text: "❌ " + closeLabel, CallbackData: "close"}},
+	}
+
+	_, _ = bot.SendMessage(chatID, b.String(), &gotgbot.SendMessageOpts{
+		ParseMode: gotgbot.ParseModeHTML,
+		ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+	})
 	return nil
+}
+
+func escapeHTML(s string) string {
+	s = strings.ReplaceAll(s, "&", "&amp;")
+	s = strings.ReplaceAll(s, "<", "&lt;")
+	s = strings.ReplaceAll(s, ">", "&gt;")
+	return s
 }
 
 // PlaylistAddHandler handles callback "playlist:add:<pending_id>" — add song to user's playlist.
@@ -139,5 +158,58 @@ func PlaylistRemoveHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "✓", ShowAlert: false})
+	return nil
+}
+
+// PlaylistSendHandler handles callback "playlist:send:<user_playlist_id>" — send the chosen song as audio.
+func PlaylistSendHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	callback := ctx.CallbackQuery
+	if callback == nil {
+		return nil
+	}
+	data := callback.Data
+	if !strings.HasPrefix(data, "playlist:send:") {
+		return nil
+	}
+	idStr := strings.TrimPrefix(data, "playlist:send:")
+	itemID, err := strconv.ParseInt(idStr, 10, 32)
+	if err != nil {
+		logger.L.Warnf("Invalid playlist send id: %s", idStr)
+		_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "❌", ShowAlert: true})
+		return nil
+	}
+	userID := callback.From.Id
+	chatID := callback.Message.GetChat().Id
+
+	items, err := database.Q().ListUserPlaylistByUser(context.Background(), userID)
+	if err != nil {
+		logger.L.Errorf("ListUserPlaylistByUser: %v", err)
+		_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "❌", ShowAlert: true})
+		return nil
+	}
+	var row *database.ListUserPlaylistByUserRow
+	for i := range items {
+		if items[i].ID == int32(itemID) {
+			row = &items[i]
+			break
+		}
+	}
+	if row == nil {
+		_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "❌", ShowAlert: true})
+		return nil
+	}
+
+	caption := fmt.Sprintf("%s — %s", row.Artist, row.Title)
+	_, err = bot.SendAudio(chatID, gotgbot.InputFileByID(row.FileID), &gotgbot.SendAudioOpts{
+		Title:     row.Title,
+		Performer: row.Artist,
+		Caption:   caption,
+	})
+	if err != nil {
+		logger.L.Warnf("SendAudio for playlist item %d: %v", row.ID, err)
+		_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "❌", ShowAlert: true})
+		return nil
+	}
+	_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{ShowAlert: false})
 	return nil
 }

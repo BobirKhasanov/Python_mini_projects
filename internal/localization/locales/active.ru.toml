@@ -184,7 +184,7 @@ other = "список экстракторов, поддерживаемых б�
 
 [LanguageSelectionMessage]
 hash = "sha1-1234567890abcdef1234567890abcdef12345678"
-other = "Assalomu alaykum, iltimos tilni tanlang.\nЗдравствуйте, пожалуйста, выберите язык.\nHello, please select a language."
+other = "🌐 Выберите язык"
 
 [WelcomeMessage]
 hash = "sha1-1234567890abcdef1234567890abcdef12345679"
@@ -245,3 +245,6 @@ other = "Добавлено в плейлист"
 [PlaylistTitle]
 hash = "sha1-playlist-title"
 other = "Ваш плейлист"
+
+[PlaylistTotalCount]
+other = "Всего: %d"

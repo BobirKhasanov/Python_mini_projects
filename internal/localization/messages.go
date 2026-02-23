@@ -197,7 +197,7 @@ var (
 	}
 	LanguageSelectionMessage = &i18n.Message{
 		ID:    "LanguageSelectionMessage",
-		Other: "Assalomu alaykum, iltimos tilni tanlang.\nЗдравствуйте, пожалуйста выберите язык.\nHello, please select a language.",
+		Other: "🌐 Choose your language",
 	}
 	WelcomeMessage = &i18n.Message{
 		ID:    "WelcomeMessage",
@@ -258,5 +258,9 @@ var (
 	PlaylistTitle = &i18n.Message{
 		ID:    "PlaylistTitle",
 		Other: "Your playlist",
+	}
+	PlaylistTotalCount = &i18n.Message{
+		ID:    "PlaylistTotalCount",
+		Other: "Total: %d",
 	}
 )
