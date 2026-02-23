@@ -307,6 +307,20 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		botHandlers.CaptionDownloadHandler,
 	))
 
+	// playlist
+	dispatcher.AddHandler(handlers.NewCommand(
+		"playlist",
+		botHandlers.PlaylistHandler,
+	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Prefix("playlist:add:"),
+		botHandlers.PlaylistAddHandler,
+	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Prefix("playlist:remove:"),
+		botHandlers.PlaylistRemoveHandler,
+	))
+
 	// whitelist
 	if len(config.Env.Whitelist) > 0 {
 		dispatcher.AddHandlerToGroup(handlers.NewMessage(

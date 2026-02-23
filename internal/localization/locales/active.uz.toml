@@ -57,4 +57,9 @@ MusicNotFoundServiceUnavailable = "Musiqa aniqlash xizmati vaqtincha ishlamayapt
 MusicNotFoundGeneric = "Qo'shiq varianti topilmadi yoki xatolik yuz berdi.\n\nBoshqa video bilan urinib ko'ring."
 MusicNotFoundNoVariants = "Qo'shiq varianti topilmadi.\n\nBoshqa video bilan urinib ko'ring."
 MusicSearchNotFound = "❌ **Qo'shiq topilmadi**\n\n\"%s\" uchun natijalar topilmadi."
+AddToPlaylistButton = "Pleylistga qo'shish"
+RemoveFromPlaylistButton = "Pleylistdan o'chirish"
+PlaylistEmpty = "Pleylistingiz bo'sh. Musiqa yuklaganingizda \"Pleylistga qo'shish\" tugmasini bosing."
+AddedToPlaylist = "Pleylistga qo'shildi"
+PlaylistTitle = "Sizning pleylistingiz"
 

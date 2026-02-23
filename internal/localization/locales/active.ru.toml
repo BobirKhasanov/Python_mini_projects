@@ -225,3 +225,23 @@ other = "Варианты песни не найдены.\n\nПопробуйт�
 [MusicSearchNotFound]
 hash = "sha1-1234567890abcdef1234567890abcdef12345687"
 other = "❌ **Песня не найдена**\n\nРезультаты для \"%s\" не найдены."
+
+[AddToPlaylistButton]
+hash = "sha1-playlist-add-btn"
+other = "Добавить в плейлист"
+
+[RemoveFromPlaylistButton]
+hash = "sha1-playlist-remove-btn"
+other = "Удалить из плейлиста"
+
+[PlaylistEmpty]
+hash = "sha1-playlist-empty"
+other = "Ваш плейлист пуст. Добавляйте песни кнопкой «Добавить в плейлист» при загрузке музыки."
+
+[AddedToPlaylist]
+hash = "sha1-playlist-added"
+other = "Добавлено в плейлист"
+
+[PlaylistTitle]
+hash = "sha1-playlist-title"
+other = "Ваш плейлист"

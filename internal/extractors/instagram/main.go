@@ -209,7 +209,7 @@ func GetIGramStory(ctx *models.ExtractorContext) (*models.Media, error) {
 }
 
 func GetPostFromIGram(ctx *models.ExtractorContext) (*IGramResponse, error) {
-	igramHostname, _, _ := getIGramConfig()
+	igramHostname := getIGramConfig()
 	contentURL := "https://www.instagram.com/p/" + ctx.ContentID + "/"
 	apiURL := fmt.Sprintf("https://%s/api/convert", igramHostname)
 	payload, err := IGramBodyFromURL(contentURL)
@@ -218,7 +218,7 @@ func GetPostFromIGram(ctx *models.ExtractorContext) (*IGramResponse, error) {
 	}
 
 	headers := map[string]string{
-		"Content-Type": "application/x-www-form-urlencoded",
+		"Content-Type": "application/json",
 	}
 	maps.Copy(headers, igramHeaders)
 
@@ -252,7 +252,7 @@ func GetPostFromIGram(ctx *models.ExtractorContext) (*IGramResponse, error) {
 }
 
 func GetStoryFromIGram(ctx *models.ExtractorContext) (*IGramStoryResponse, error) {
-	igramHostname, _, _ := getIGramConfig()
+	igramHostname := getIGramConfig()
 	apiURL := fmt.Sprintf("https://%s/api/v1/instagram/story", igramHostname)
 	payload, err := IGramBodyFromParams(map[string]string{
 		"url": ctx.ContentURL,

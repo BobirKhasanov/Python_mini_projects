@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/md5"
 	"encoding/base64"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
 	"github.com/govdbot/govd/internal/cache"
 	"github.com/govdbot/govd/internal/config"
+	"github.com/govdbot/govd/internal/database"
 	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/localization"
 	"github.com/govdbot/govd/internal/music"
@@ -753,27 +755,57 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	defer file.Close()
 
 	statusMsg.Delete(bot, nil)
-	
+
 	audioInput := gotgbot.InputFileByReader(filepath.Base(audioFile), file)
-	_, err = bot.SendAudio(chatID, audioInput, &gotgbot.SendAudioOpts{
+	msg, err := bot.SendAudio(chatID, audioInput, &gotgbot.SendAudioOpts{
 		Title:     title,
 		Performer: artist,
 		Caption:   caption,
 		ParseMode: gotgbot.ParseModeMarkdown,
 	})
-	
 	if err != nil {
 		logger.L.Errorf("Failed to send audio: %v", err)
 		bot.SendMessage(chatID, "❌ Qo'shiqni yuborishda xatolik yuz berdi.", nil)
 		return ext.EndGroups
 	}
 
+	// Add "Add to playlist" button: store pending row and edit message with inline keyboard
+	if msg != nil && msg.Audio != nil && msg.Audio.FileId != "" {
+		shortID := mustShortID()
+		dbCtx := context.Background()
+		if _, err := database.Q().InsertPlaylistPending(dbCtx, shortID, msg.Audio.FileId, title, artist); err != nil {
+			logger.L.Warnf("Failed to insert playlist pending: %v", err)
+		} else {
+			addToPlaylistLabel := localizer.T(&i18n.LocalizeConfig{MessageID: localization.AddToPlaylistButton.ID})
+			keyboard := [][]gotgbot.InlineKeyboardButton{
+				{{Text: addToPlaylistLabel, CallbackData: fmt.Sprintf("playlist:add:%s", shortID)}},
+			}
+			_, _, editErr := bot.EditMessageReplyMarkup(&gotgbot.EditMessageReplyMarkupOpts{
+				ChatId:      chatID,
+				MessageId:   msg.MessageId,
+				ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+			})
+			if editErr != nil {
+				logger.L.Warnf("Failed to add playlist button to message: %v", editErr)
+			}
+		}
+	}
+
 	logger.L.Infof("Audio sent successfully to chat %d (Title: %s, Artist: %s)", chatID, title, artist)
-	
+
 	// Increment songs downloaded counter
 	statistics.IncrementSongsDownloaded()
 
 	return ext.EndGroups
+}
+
+// mustShortID returns a short random id for playlist callback_data (≤64 bytes).
+func mustShortID() string {
+	b := make([]byte, 6)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("%d", time.Now().UnixNano()%100000000)
+	}
+	return base64.URLEncoding.EncodeToString(b)[:8]
 }
 
 func sendError(bot *gotgbot.Bot, chatID int64, text string) error {

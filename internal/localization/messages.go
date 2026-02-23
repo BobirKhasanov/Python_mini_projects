@@ -239,4 +239,24 @@ var (
 		ID:    "MusicSearchNotFound",
 		Other: "❌ **Qo'shiq topilmadi**\n\n\"%s\" uchun natijalar topilmadi.",
 	}
+	AddToPlaylistButton = &i18n.Message{
+		ID:    "AddToPlaylistButton",
+		Other: "Add to playlist",
+	}
+	RemoveFromPlaylistButton = &i18n.Message{
+		ID:    "RemoveFromPlaylistButton",
+		Other: "Remove from playlist",
+	}
+	PlaylistEmpty = &i18n.Message{
+		ID:    "PlaylistEmpty",
+		Other: "Your playlist is empty. Add songs using the \"Add to playlist\" button when you download music.",
+	}
+	AddedToPlaylist = &i18n.Message{
+		ID:    "AddedToPlaylist",
+		Other: "Added to playlist",
+	}
+	PlaylistTitle = &i18n.Message{
+		ID:    "PlaylistTitle",
+		Other: "Your playlist",
+	}
 )
