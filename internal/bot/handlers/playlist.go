@@ -241,7 +241,7 @@ func PlaylistPageHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 	userID := callback.From.Id
 	chatID := callback.Message.GetChat().Id
-	messageID := callback.Message.MessageId
+	messageID := callback.Message.GetMessageId()
 
 	language := "uz"
 	if chat, err := util.ChatFromContext(ctx); err == nil && chat != nil && chat.Language != "" && chat.Language != "XX" {
@@ -279,7 +279,7 @@ func PlaylistPageHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		ChatId:      chatID,
 		MessageId:   messageID,
 		ParseMode:   gotgbot.ParseModeHTML,
-		ReplyMarkup: &gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+		ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
 	})
 	if editErr != nil {
 		logger.L.Warnf("EditMessageText playlist page: %v", editErr)
