@@ -3,6 +3,6 @@
   "version": "1.0.0",
   "private": true,
   "dependencies": {
-    "node-shazam-api": "github:asivery/node-shazam-api"
+    "shazam-api": "^0.3.0"
   }
 }

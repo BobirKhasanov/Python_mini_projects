@@ -39,18 +39,16 @@ RUN apk add --no-cache \
         curl \
         tzdata \
         nodejs \
-        npm \
-        git
+        npm
 
 # Install yt-dlp as standalone binary (recommended for Alpine)
 RUN curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && \
     chmod a+rx /usr/local/bin/yt-dlp && \
     yt-dlp --version
 
-# Shazam: Node + node-shazam-api for known-good signature (NODE_PATH set so require() finds it)
+# Shazam: Node + shazam-api (npm package, pre-built dist) for known-good signature
 COPY shazam-node/package.json /app/node_shazam/
-RUN cd /app/node_shazam && npm install && \
-    cd node_modules/node-shazam-api && npm install && npm run build
+RUN cd /app/node_shazam && npm install
 ENV NODE_PATH=/app/node_shazam/node_modules
 
 COPY --from=builder /app/govd ./govd
