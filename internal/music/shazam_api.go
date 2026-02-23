@@ -18,13 +18,13 @@ import (
 )
 
 const shazamSampleRate = 16000
-const shazamMaxSeconds = 8
+const shazamMaxSeconds = 12 // match node-shazam-api: 12s segment
 
-// extractAudioForShazam extracts up to 8s of 16kHz mono s16le raw audio to a temp file. Caller must os.Remove.
+// extractAudioForShazam extracts up to 12s of 16kHz mono s16le raw audio to a temp file. Caller must os.Remove.
 func extractAudioForShazam(inputPath string) (rawPath string, numSamples int, err error) {
 	dir := filepath.Dir(inputPath)
 	rawPath = filepath.Join(dir, "shazam_16k.raw")
-	// FFmpeg: 16kHz, mono, s16le, max 8 seconds; from middle if long
+	// FFmpeg: 16kHz, mono, s16le, max 12 seconds (same as node-shazam-api)
 	args := []string{
 		"-i", inputPath, "-vn", "-ar", "16000", "-ac", "1", "-f", "s16le",
 		"-t", fmt.Sprintf("%d", shazamMaxSeconds), "-y", rawPath,
@@ -61,19 +61,25 @@ func loadS16LESamples(path string) ([]float64, error) {
 
 // RecognizeWithShazam recognizes the song using Shazam's API (pure Go, no external service).
 func RecognizeWithShazam(audioPath string) (*RecognizedSong, error) {
-	// Support both raw 16k s16le and any audio/video (we'll extract)
 	ext := strings.ToLower(filepath.Ext(audioPath))
+	var rawPath string
 	var samples []float64
 	var err error
 	if ext == ".raw" {
+		rawPath = audioPath
 		samples, err = loadS16LESamples(audioPath)
 	} else {
-		rawPath, _, exErr := extractAudioForShazam(audioPath)
-		if exErr != nil {
-			return nil, exErr
+		var numSamples int
+		rawPath, numSamples, err = extractAudioForShazam(audioPath)
+		if err != nil {
+			return nil, err
 		}
 		defer os.Remove(rawPath)
 		samples, err = loadS16LESamples(rawPath)
+		if err != nil {
+			return nil, fmt.Errorf("load samples: %w", err)
+		}
+		_ = numSamples
 	}
 	if err != nil {
 		return nil, fmt.Errorf("load samples: %w", err)
@@ -82,7 +88,17 @@ func RecognizeWithShazam(audioPath string) (*RecognizedSong, error) {
 		return nil, fmt.Errorf("audio too short for Shazam")
 	}
 
-	sigURI, sampleMs, err := generateShazamSignature(samples)
+	var sigURI string
+	var sampleMs int
+	if useNodeSignature() {
+		sigURI, sampleMs, err = generateShazamSignatureViaNode(rawPath)
+		if err != nil {
+			logger.L.Infof("Node signature fallback failed: %v; trying Go signature", err)
+			sigURI, sampleMs, err = generateShazamSignature(samples)
+		}
+	} else {
+		sigURI, sampleMs, err = generateShazamSignature(samples)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -111,6 +127,46 @@ type shazamTrack struct {
 type shazamResponse struct {
 	Track *shazamTrack `json:"track"`
 	Matches []struct{} `json:"matches"`
+}
+
+// useNodeSignature returns true if signature should be generated via node-shazam-api subprocess.
+func useNodeSignature() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("SHAZAM_USE_NODE_SIGNATURE")))
+	return v == "1" || v == "true" || v == "yes"
+}
+
+// generateShazamSignatureViaNode runs node with node-shazam-api to produce the data URI (same input: 16kHz s16le raw file).
+// Requires Node.js and npm install node-shazam-api in a directory on NODE_PATH or cwd.
+func generateShazamSignatureViaNode(rawPath string) (uri string, sampleMs int, err error) {
+	script := `
+const fs = require('fs');
+const path = process.argv[2];
+if (!path) { process.exit(1); }
+const buf = fs.readFileSync(path);
+const samples = [];
+for (let i = 0; i < buf.length; i += 2) samples.push(buf.readInt16LE(i));
+const { SignatureGenerator } = require('node-shazam-api');
+const gen = new SignatureGenerator();
+const msg = gen.getSignature(samples);
+if (!msg) { process.exit(2); }
+const u = msg.encodeToUri();
+const ms = Math.round(msg.numberSamples / msg.sampleRateHz * 1000);
+console.log(JSON.stringify({ uri: u, sampleMs: ms }));
+`
+	cmd := exec.Command("node", "-e", script, rawPath)
+	cmd.Stderr = &bytes.Buffer{}
+	out, runErr := cmd.Output()
+	if runErr != nil {
+		return "", 0, fmt.Errorf("node signature: %w (stderr: %s)", runErr, cmd.Stderr.(*bytes.Buffer).String())
+	}
+	var result struct {
+		URI      string `json:"uri"`
+		SampleMs int    `json:"sampleMs"`
+	}
+	if err := json.Unmarshal(out, &result); err != nil {
+		return "", 0, fmt.Errorf("node signature output: %w", err)
+	}
+	return result.URI, result.SampleMs, nil
 }
 
 func shazamRecognize(signatureURI string, sampleMs int) (*shazamTrack, error) {

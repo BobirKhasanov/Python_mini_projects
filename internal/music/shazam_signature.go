@@ -135,36 +135,36 @@ func doPeakRecognition(sig *shazamSignature, fftOuts, spreadOuts [][]float64, nu
 		return r
 	}
 	idx46 := mod(numSpreadDone-46, numFFTs)
+	idx49 := mod(numSpreadDone-49, numFFTs)
 	fft46 := fftOuts[idx46]
+	fft49 := fftOuts[idx49]
 	for binPos := 1; binPos < len(fft46)-1; binPos++ {
 		m46 := fft46[binPos]
 		if m46 < 1.0/64 {
 			continue
 		}
-		m49 := fft46[binPos-1]
-		m43 := fft46[binPos+1]
-		if m46 < m49 || m46 < m43 {
+		// Node: fftMinus46[binPosition] >= fftMinus49[binPosition - 1]
+		if binPos-1 >= len(fft49) || m46 < fft49[binPos-1] {
 			continue
 		}
+		// Neighbors in fftMinus49 at binPosition + offset (node: fftMinus49[binPosition + neighborOffset])
 		maxNeighbor := 0.0
 		for _, off := range []int{-10, -7, -4, -3, 1, 2, 5, 8} {
 			j := binPos + off
-			if j >= 0 && j < len(fft46) {
-				idx49 := mod(numSpreadDone-49+off, numFFTs)
-				if idx49 >= 0 && idx49 < len(spreadOuts) && binPos-1 < len(spreadOuts[idx49]) {
-					v := spreadOuts[idx49][binPos-1]
-					if v > maxNeighbor {
-						maxNeighbor = v
-					}
+			if j >= 0 && j < len(fft49) {
+				v := fft49[j]
+				if v > maxNeighbor {
+					maxNeighbor = v
 				}
 			}
 		}
 		if m46 <= maxNeighbor {
 			continue
 		}
+		// Node: spreadFFTsOutput.list[pyMod(spreadFFTsOutput.position + otherOffset, bufferSize)]![binPosition - 1]
 		maxOther := maxNeighbor
 		for _, off := range []int{-53, -45, 165, 172, 179, 186, 193, 200, 214, 221, 228, 235, 242, 249} {
-			o := mod(numSpreadDone-46+off, numFFTs)
+			o := mod(numSpreadDone+off, numFFTs)
 			if o >= 0 && o < len(spreadOuts) && binPos-1 < len(spreadOuts[o]) {
 				v := spreadOuts[o][binPos-1]
 				if v > maxOther {
@@ -179,14 +179,14 @@ func doPeakRecognition(sig *shazamSignature, fftOuts, spreadOuts [][]float64, nu
 		fftNumber := numSpreadDone - 46
 		magLog := math.Log(math.Max(1.0/64, m46))*1477.3 + 6144
 		peakMag := uint16(math.Round(magLog)) & 0xFFFF
-		magBefore := math.Log(math.Max(1.0/64, m49))*1477.3 + 6144
-		magAfter := math.Log(math.Max(1.0/64, m43))*1477.3 + 6144
+		magBefore := math.Log(math.Max(1.0/64, fft46[binPos-1]))*1477.3 + 6144
+		magAfter := math.Log(math.Max(1.0/64, fft46[binPos+1]))*1477.3 + 6144
 		peakVar1 := magLog*2 - magBefore - magAfter
 		if peakVar1 <= 0 {
 			continue
 		}
 		peakVar2 := (magAfter - magBefore) * 32 / peakVar1
-		correctedBin := (binPos*64 + int(peakVar2)) & 0xFFFF
+		correctedBin := (binPos*64 + int(math.Round(peakVar2))) & 0xFFFF
 		freqHz := float64(correctedBin) * (float64(sampleRateHz) / 2 / 1024 / 64)
 
 		var band int
