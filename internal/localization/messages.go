@@ -201,7 +201,7 @@ var (
 	}
 	WelcomeMessage = &i18n.Message{
 		ID:    "WelcomeMessage",
-		Other: "🔥 Assalomu alaykum. @savefasterbot ga Xush kelibsiz. Bot orqali quyidagilarni yuklab olishingiz mumkin:\n\n• 9GAG\n• Instagram - post va IGTV\n• Pinterest - suv belgisiz video va rasmlar\n• Reddit\n• SoundCloud\n• Threads\n• TikTok - suv belgisiz video\n• Twitter (X)\n\n🚀 Yuklab olmoqchi bo'lgan videoga havolani yuboring!",
+		Other: "🔥 Assalomu alaykum. @savefasterbot ga Xush kelibsiz. Bot orqali quyidagilarni yuklab olishingiz mumkin:\n\n• 9GAG\n• Instagram - post va IGTV\n• Pinterest - suv belgisiz video va rasmlar\n• Reddit\n• SoundCloud\n• Threads\n• TikTok - suv belgisiz video\n\n🚀 Yuklab olmoqchi bo'lgan videoga havolani yuboring!",
 	}
 	DownloadedViaBotCaption = &i18n.Message{
 		ID:    "DownloadedViaBotCaption",

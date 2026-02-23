@@ -188,7 +188,7 @@ other = "🌐 Выберите язык"
 
 [WelcomeMessage]
 hash = "sha1-1234567890abcdef1234567890abcdef12345679"
-other = "🔥 Здравствуйте. Добро пожаловать в @savefasterbot. С помощью бота вы можете скачать:\n\n• 9GAG\n• Instagram - посты и IGTV\n• Pinterest - видео и изображения без водяного знака\n• Reddit\n• SoundCloud\n• Threads\n• TikTok - видео без водяного знака\n• Twitter (X)\n\n🚀 Отправьте ссылку на видео, которое хотите скачать!"
+other = "🔥 Здравствуйте. Добро пожаловать в @savefasterbot. С помощью бота вы можете скачать:\n\n• 9GAG\n• Instagram - посты и IGTV\n• Pinterest - видео и изображения без водяного знака\n• Reddit\n• SoundCloud\n• Threads\n• TikTok - видео без водяного знака\n\n🚀 Отправьте ссылку на видео, которое хотите скачать!"
 
 [DownloadedViaBotCaption]
 hash = "sha1-1234567890abcdef1234567890abcdef12345680"
