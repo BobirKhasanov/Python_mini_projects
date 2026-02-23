@@ -39,7 +39,8 @@ RUN apk add --no-cache \
         curl \
         tzdata \
         nodejs \
-        npm
+        npm \
+        git
 
 # Install yt-dlp as standalone binary (recommended for Alpine)
 RUN curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && \
