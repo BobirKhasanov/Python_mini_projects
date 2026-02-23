@@ -757,7 +757,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	statusMsg.Delete(bot, nil)
 
 	audioInput := gotgbot.InputFileByReader(filepath.Base(audioFile), file)
-	var msg *gotgbot.Message
 	msg, err = bot.SendAudio(chatID, audioInput, &gotgbot.SendAudioOpts{
 		Title:     title,
 		Performer: artist,
