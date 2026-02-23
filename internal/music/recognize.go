@@ -68,7 +68,7 @@ func runRecognizers(recognizer *Recognizer, audioPath string) (*RecognizedSong, 
 		logger.L.Infof("Music recognized via %s: %s - %s", song.Source, song.Artist, song.Title)
 		return song, nil
 	}
-	logger.L.Debugf("Shazam (Go) recognition failed or no result: %v", err)
+	logger.L.Infof("Shazam (Go) recognition failed or no result, falling back to ACRCloud/AudD: %v", err)
 
 	// 2. Fallback to ACRCloud/AudD
 	if hasACROrAudD {
@@ -77,7 +77,7 @@ func runRecognizers(recognizer *Recognizer, audioPath string) (*RecognizedSong, 
 			logger.L.Infof("Music recognized via %s: %s - %s", song.Source, song.Artist, song.Title)
 			return song, nil
 		}
-		logger.L.Debugf("ACRCloud/AudD recognition failed: %v", err)
+		logger.L.Infof("ACRCloud/AudD recognition failed: %v", err)
 	}
 
 	return nil, fmt.Errorf("music recognition failed - no song found in video")

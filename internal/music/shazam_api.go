@@ -163,6 +163,7 @@ func shazamRecognize(signatureURI string, sampleMs int) (*shazamTrack, error) {
 		return nil, err
 	}
 	if len(out.Matches) == 0 && out.Track == nil {
+		logger.L.Infof("Shazam API returned 200 but no matches (empty matches and no track)")
 		return nil, nil
 	}
 	return out.Track, nil
