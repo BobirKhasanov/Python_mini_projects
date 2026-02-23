@@ -1,12 +1,12 @@
 package instagram
 
 import (
-	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"io"
+	"maps"
 	"math/big"
 	"net/http"
 	"net/url"
@@ -26,26 +26,26 @@ import (
 	"github.com/titanous/json5"
 )
 
-// IGram API constants (match govd for compatibility with igram.world)
-const (
-	igramAPIBase   = "api.igram.world"
-	igramHMACKey   = "75f2d70d3724f98e4a7d1ffd0ba9cfd907f3ae2632ee159980e2c521bff62358"
-	igramStaticTS  = 1771418815381
-	igramDefaultHost = "api-wh.igram.world"
-)
-
 const (
 	graphQLEndpoint = "https://www.instagram.com/graphql/query/"
 	polarisAction   = "PolarisPostActionLoadPostQueryQuery"
 )
 
-// getIGramConfig returns IGram API hostname from env or default (signing uses govd constants).
-func getIGramConfig() (hostname string) {
+// getIGramConfig returns IGram API configuration from env or defaults
+func getIGramConfig() (hostname, key, timestamp string) {
 	hostname = config.Env.IGramHostname
 	if hostname == "" {
-		hostname = igramDefaultHost
+		hostname = "api-wh.igram.world"
 	}
-	return hostname
+	key = config.Env.IGramAPIKey
+	if key == "" {
+		key = "241c28282e4ce419ce73ca61555a5a0c7faf887c5ccf9305c55484f701ba883a"
+	}
+	timestamp = config.Env.IGramTimestamp
+	if timestamp == "" {
+		timestamp = "1766415734394"
+	}
+	return hostname, key, timestamp
 }
 
 var (
@@ -60,7 +60,7 @@ var (
 		"Priority":                  "u=0, i",
 		"Sec-Ch-Ua":                 `"Not_A Brand";v="8", "Chromium";v="131", "Google Chrome";v="131"`,
 		"Sec-Ch-Ua-Mobile":          "?0",
-		"Sec-Ch-Ua-Platform":        `"macOS"`,
+		"Sec-Ch-Ua-Platform":       `"macOS"`,
 		"Sec-Fetch-Dest":            "document",
 		"Sec-Fetch-Mode":            "navigate",
 		"Sec-Fetch-Site":            "none",
@@ -86,7 +86,6 @@ func ParseGQLMedia(ctx *models.ExtractorContext, data *Media) (*models.Media, er
 	switch data.Typename {
 	case "GraphVideo", "XDTGraphVideo":
 		item := media.NewItem()
-		// Add video format
 		item.AddFormats(&models.MediaFormat{
 			FormatID:     "video",
 			Type:         database.MediaTypeVideo,
@@ -97,7 +96,6 @@ func ParseGQLMedia(ctx *models.ExtractorContext, data *Media) (*models.Media, er
 			Width:        data.Dimensions.Width,
 			Height:       data.Dimensions.Height,
 		})
-		// If there's a separate audio stream (for videos with licensed music), add it as a separate audio format
 		if data.AudioURL != "" {
 			item.AddFormats(&models.MediaFormat{
 				FormatID:   "audio",
@@ -116,11 +114,9 @@ func ParseGQLMedia(ctx *models.ExtractorContext, data *Media) (*models.Media, er
 	case "GraphSidecar", "XDTGraphSidecar":
 		if data.EdgeSidecarToChildren != nil && len(data.EdgeSidecarToChildren.Edges) > 0 {
 			edges := data.EdgeSidecarToChildren.Edges
-
 			for i := range edges {
 				item := media.NewItem()
 				node := edges[i].Node
-
 				switch node.Typename {
 				case "GraphVideo", "XDTGraphVideo":
 					item.AddFormats(&models.MediaFormat{
@@ -133,7 +129,6 @@ func ParseGQLMedia(ctx *models.ExtractorContext, data *Media) (*models.Media, er
 						Width:        node.Dimensions.Width,
 						Height:       node.Dimensions.Height,
 					})
-					// If there's a separate audio stream (for videos with licensed music), add it as a separate audio format
 					if node.AudioURL != "" {
 						item.AddFormats(&models.MediaFormat{
 							FormatID:   "audio",
@@ -142,7 +137,6 @@ func ParseGQLMedia(ctx *models.ExtractorContext, data *Media) (*models.Media, er
 							URL:        []string{node.AudioURL},
 						})
 					}
-
 				case "GraphImage", "XDTGraphImage":
 					item.AddFormats(&models.MediaFormat{
 						FormatID: "image",
@@ -163,7 +157,6 @@ func ParseEmbedGQL(body []byte) (*Media, error) {
 		return nil, fmt.Errorf("gql json not found")
 	}
 	jsonData := match[1]
-
 	var data map[string]any
 	if err := json5.Unmarshal(jsonData, &data); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal JSON: %w", err)
@@ -190,108 +183,65 @@ func ParseEmbedGQL(body []byte) (*Media, error) {
 	return ctxJSON.GqlData.ShortcodeMedia, nil
 }
 
-// IGramBodyFromURL builds signed JSON payload for IGram /api/convert (posts/reels). Matches govd.
 func IGramBodyFromURL(contentURL string) (io.Reader, error) {
-	return igramBuildPayload(map[string]string{"target_url": contentURL})
+	_, igramKey, igramTimestamp := getIGramConfig()
+	timestamp := strconv.FormatInt(time.Now().UnixMilli(), 10)
+	hash := sha256.New()
+	_, err := io.WriteString(hash, contentURL+timestamp+igramKey)
+	if err != nil {
+		return nil, fmt.Errorf("error writing to SHA256 hash: %w", err)
+	}
+	secretBytes := hash.Sum(nil)
+	secretString := hex.EncodeToString(secretBytes)
+	secretString = strings.ToLower(secretString)
+	payload := url.Values{}
+	payload.Set("sf_url", contentURL)
+	payload.Set("ts", timestamp)
+	payload.Set("_ts", igramTimestamp)
+	payload.Set("_tsc", "0")
+	payload.Set("_s", secretString)
+	return strings.NewReader(payload.Encode()), nil
 }
 
-// IGramBodyFromParams builds signed JSON payload for IGram story API. Matches govd.
 func IGramBodyFromParams(params map[string]string) (io.Reader, error) {
-	return igramBuildPayload(params)
-}
-
-func getIGramServerTime() int64 {
-	apiURL := fmt.Sprintf("https://%s/msec", igramAPIBase)
-	resp, err := http.Get(apiURL)
-	if err != nil {
-		return time.Now().UnixMilli()
-	}
-	defer resp.Body.Close()
-	var result struct {
-		Msec float64 `json:"msec"`
-	}
-	decoder := sonic.ConfigFastest.NewDecoder(resp.Body)
-	if err := decoder.Decode(&result); err != nil {
-		return time.Now().UnixMilli()
-	}
-	return int64(result.Msec * 1000)
-}
-
-func igramSign(partial map[string]any, ts int64) (string, error) {
-	// govd: JSON.stringify(sorted_partial) + String(ts)
-	jsonBytes, err := sonic.ConfigStd.Marshal(partial)
-	if err != nil {
-		return "", fmt.Errorf("failed to marshal partial payload: %w", err)
-	}
-	data := string(jsonBytes) + strconv.FormatInt(ts, 10)
-	keyBytes, err := hex.DecodeString(igramHMACKey)
-	if err != nil {
-		return "", fmt.Errorf("failed to decode HMAC key: %w", err)
-	}
-	mac := hmac.New(sha256.New, keyBytes)
-	mac.Write([]byte(data))
-	return hex.EncodeToString(mac.Sum(nil)), nil
-}
-
-func igramBuildPayload(urlParams map[string]string) (io.Reader, error) {
-	nowMs := time.Now().UnixMilli()
-	serverMs := getIGramServerTime()
-	drift := serverMs - nowMs
-	var correction int64
-	if drift >= 60000 || drift <= -60000 {
-		correction = drift
-	}
-	ts := nowMs + correction
-
-	partial := map[string]any{
-		"_sc": 0,
-		"_ef": 0,
-		"_df": 0,
-	}
-	for k, v := range urlParams {
-		partial[k] = v
-	}
-	sig, err := igramSign(partial, ts)
-	if err != nil {
-		return nil, err
-	}
-	final := make(map[string]any, len(partial)+5)
-	for k, v := range partial {
-		final[k] = v
-	}
-	final["ts"] = ts
-	final["_ts"] = igramStaticTS
-	final["_tsc"] = correction
-	final["_sv"] = 2
-	final["_s"] = sig
-
-	jsonBytes, err := sonic.ConfigFastest.Marshal(final)
+	_, igramKey, igramTimestamp := getIGramConfig()
+	timestamp := strconv.FormatInt(time.Now().UnixMilli(), 10)
+	paramsStr, err := sonic.ConfigFastest.Marshal(params)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal payload: %w", err)
 	}
-	return strings.NewReader(string(jsonBytes)), nil
+	hash := sha256.New()
+	_, err = io.WriteString(hash, string(paramsStr)+timestamp+igramKey)
+	if err != nil {
+		return nil, fmt.Errorf("error writing to SHA256 hash: %w", err)
+	}
+	secretBytes := hash.Sum(nil)
+	secretString := hex.EncodeToString(secretBytes)
+	secretString = strings.ToLower(secretString)
+	data := map[string]string{
+		"ts":   timestamp,
+		"_ts":  igramTimestamp,
+		"_tsc": "0",
+		"_s":   secretString,
+	}
+	maps.Copy(data, params)
+	parsedData, _ := sonic.ConfigFastest.Marshal(data)
+	return strings.NewReader(string(parsedData)), nil
 }
 
 func ParseIGramResponse(body []byte) (*IGramResponse, error) {
-	// try to unmarshal as a single IGramMedia and then as a slice
 	var media IGramMedia
-
 	if err := sonic.ConfigFastest.Unmarshal(body, &media); err != nil {
-		// try with slice
 		var mediaList []*IGramMedia
 		if err := sonic.ConfigFastest.Unmarshal(body, &mediaList); err != nil {
 			return nil, fmt.Errorf("failed to decode response: %w", err)
 		}
-		return &IGramResponse{
-			Items: mediaList,
-		}, nil
+		return &IGramResponse{Items: mediaList}, nil
 	}
 	if media.Success != nil && !(*media.Success) {
 		return nil, util.ErrUnavailable
 	}
-	return &IGramResponse{
-		Items: []*IGramMedia{&media},
-	}, nil
+	return &IGramResponse{Items: []*IGramMedia{&media}}, nil
 }
 
 func GetCDNURL(contentURL string) (string, error) {
@@ -303,8 +253,7 @@ func GetCDNURL(contentURL string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("can't unescape igram URL: %w", err)
 	}
-	cdnURL := queryParams.Get("uri")
-	return cdnURL, nil
+	return queryParams.Get("uri"), nil
 }
 
 func GetGQLData(ctx *models.ExtractorContext) (*GraphQLData, error) {
@@ -330,8 +279,7 @@ func GetGQLData(ctx *models.ExtractorContext) (*GraphQLData, error) {
 	}
 	formData.Set("variables", string(variablesJSON))
 	formData.Set("server_timestamps", "true")
-	formData.Set("doc_id", "8845758582119845") // GraphQL query document ID for post details
-
+	formData.Set("doc_id", "8845758582119845")
 	for key, value := range webHeaders {
 		graphHeaders[key] = value
 	}
@@ -347,9 +295,7 @@ func GetGQLData(ctx *models.ExtractorContext) (*GraphQLData, error) {
 		return nil, fmt.Errorf("failed to send request: %w", err)
 	}
 	defer resp.Body.Close()
-
 	logger.WriteFile("iggql_api_response", resp)
-
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("invalid response code: %s", resp.Status)
 	}
@@ -420,25 +366,12 @@ func BuildGQLData() (map[string]string, map[string]string, error) {
 		"X-FB-Friendly-Name": polarisAction,
 	}
 	body := map[string]string{
-		"__d":         domain,
-		"__a":         apiVersion,
-		"__s":         session,
-		"__hs":        hiddenState,
-		"__req":       requestID,
-		"__ccg":       clientCapabilityGrade,
-		"__rev":       rolloutHash,
-		"__hsi":       sessionInternalID,
-		"__dyn":       dynamicFlags,
-		"__csr":       clientSessionRnd,
-		"__user":      loggedIn,
-		"__comet_req": cometRequestID,
-		"libav":       appVersion,
-		"dpr":         pixelRatio,
-		"lsd":         sessionData,
-		"jazoest":     jazoest,
-		"__spin_r":    rolloutHash,
-		"__spin_b":    buildType,
-		"__spin_t":    timestamp,
+		"__d": domain, "__a": apiVersion, "__s": session, "__hs": hiddenState,
+		"__req": requestID, "__ccg": clientCapabilityGrade, "__rev": rolloutHash,
+		"__hsi": sessionInternalID, "__dyn": dynamicFlags, "__csr": clientSessionRnd,
+		"__user": loggedIn, "__comet_req": cometRequestID, "libav": appVersion,
+		"dpr": pixelRatio, "lsd": sessionData, "jazoest": jazoest,
+		"__spin_r": rolloutHash, "__spin_b": buildType, "__spin_t": timestamp,
 	}
 	return headers, body, nil
 }
