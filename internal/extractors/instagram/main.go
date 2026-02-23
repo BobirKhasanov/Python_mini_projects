@@ -549,40 +549,88 @@ func GetYtDlpMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 	
 	media := ctx.NewMedia()
 	item := media.NewItem()
-	
-	// Extract video URL
+
+	formats, _ := info["formats"].([]interface{})
+	if formats == nil {
+		formats = []interface{}{}
+	}
+
+	// Helper: vcodec is none/missing (audio-only)
+	isAudioOnly := func(f map[string]interface{}) bool {
+		v, _ := f["vcodec"].(string)
+		return v == "none" || v == ""
+	}
+	// Helper: has video
+	hasVideo := func(f map[string]interface{}) bool {
+		v, _ := f["vcodec"].(string)
+		return v != "" && v != "none"
+	}
+	// Helper: has audio
+	hasAudio := func(f map[string]interface{}) bool {
+		a, _ := f["acodec"].(string)
+		return a != "" && a != "none"
+	}
+
+	// 1) Prefer a combined format (video+audio) for main URL when available
 	var videoURL string
-	if url, ok := info["url"].(string); ok && url != "" {
-		videoURL = url
-	} else if formats, ok := info["formats"].([]interface{}); ok && len(formats) > 0 {
-		// Try to get best video format
-		for _, f := range formats {
-			if format, ok := f.(map[string]interface{}); ok {
-				if vcodec, ok := format["vcodec"].(string); ok && vcodec != "none" {
-					if url, ok := format["url"].(string); ok && url != "" {
-						videoURL = url
-						break
-					}
+	var combinedHeight float64
+	for _, fi := range formats {
+		f, _ := fi.(map[string]interface{})
+		if f == nil {
+			continue
+		}
+		if !hasVideo(f) || !hasAudio(f) {
+			continue
+		}
+		urlStr, _ := f["url"].(string)
+		if urlStr == "" {
+			continue
+		}
+		h, _ := f["height"].(float64)
+		if h > combinedHeight {
+			combinedHeight = h
+			videoURL = urlStr
+		}
+	}
+
+	// 2) If no combined, use top-level url or best video-only format
+	if videoURL == "" {
+		if url, ok := info["url"].(string); ok && url != "" {
+			videoURL = url
+		} else {
+			var bestH float64
+			for _, fi := range formats {
+				f, _ := fi.(map[string]interface{})
+				if f == nil || !hasVideo(f) {
+					continue
+				}
+				urlStr, _ := f["url"].(string)
+				if urlStr == "" {
+					continue
+				}
+				h, _ := f["height"].(float64)
+				if h > bestH {
+					bestH = h
+					videoURL = urlStr
 				}
 			}
 		}
 	}
-	
-	// Extract audio URL (separate stream for videos with licensed music)
+
+	// 3) Extract separate audio URL (vcodec none/missing + acodec present)
 	var audioURL string
-	if formats, ok := info["formats"].([]interface{}); ok {
-		for _, f := range formats {
-			if format, ok := f.(map[string]interface{}); ok {
-				// Look for audio-only format
-				if vcodec, ok := format["vcodec"].(string); ok && vcodec == "none" {
-					if acodec, ok := format["acodec"].(string); ok && acodec != "none" {
-						if url, ok := format["url"].(string); ok && url != "" {
-							audioURL = url
-							break
-						}
-					}
-				}
-			}
+	for _, fi := range formats {
+		f, _ := fi.(map[string]interface{})
+		if f == nil {
+			continue
+		}
+		if !isAudioOnly(f) || !hasAudio(f) {
+			continue
+		}
+		urlStr, _ := f["url"].(string)
+		if urlStr != "" {
+			audioURL = urlStr
+			break
 		}
 	}
 	
@@ -612,29 +660,33 @@ func GetYtDlpMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 		height = int32(h)
 	}
 	
-	// Add video format
+	// Add video format. When we have separate audio, do not set AudioCodec so core always runs merge.
+	hasSeparateAudio := audioURL != ""
 	if videoURL != "" {
-		item.AddFormats(&models.MediaFormat{
+		videoFormat := &models.MediaFormat{
 			FormatID:     "video",
 			Type:         database.MediaTypeVideo,
 			URL:          []string{videoURL},
 			VideoCodec:   database.MediaCodecAvc,
-			AudioCodec:   database.MediaCodecAac,
 			ThumbnailURL: []string{thumbnailURL},
 			Width:        width,
 			Height:       height,
-		})
+		}
+		if !hasSeparateAudio {
+			videoFormat.AudioCodec = database.MediaCodecAac
+		}
+		item.AddFormats(videoFormat)
 	}
-	
-	// Add separate audio format if found (for videos with licensed music)
-	if audioURL != "" {
+
+	// Add separate audio format so merge_audio plugin can merge it into the video
+	if hasSeparateAudio {
 		item.AddFormats(&models.MediaFormat{
 			FormatID:   "audio",
 			Type:       database.MediaTypeAudio,
 			AudioCodec: database.MediaCodecAac,
 			URL:        []string{audioURL},
 		})
-		logger.L.Infof("[instagram] Found separate audio stream via yt-dlp")
+		logger.L.Infof("[instagram] Found separate audio stream via yt-dlp, will merge")
 	}
 	
 	if len(item.Formats) == 0 {
