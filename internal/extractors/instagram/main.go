@@ -144,69 +144,19 @@ var StoriesExtractor = &models.Extractor{
 	Hidden:     true,
 
 	GetFunc: func(ctx *models.ExtractorContext) (*models.ExtractorResponse, error) {
-		// Run both methods in parallel and return the first successful result
-		resultChan := make(chan *models.ExtractorResponse, 2)
-		var wg sync.WaitGroup
-		var once sync.Once
-		var firstSuccess *models.ExtractorResponse
-		var allErrors []error
-		var mu sync.Mutex
-
-		// Method 1: get story from IGram API
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			media, err := GetIGramStory(ctx)
-			if err == nil {
-				once.Do(func() {
-					firstSuccess = &models.ExtractorResponse{Media: media}
-					resultChan <- firstSuccess
-				})
-			} else {
-				mu.Lock()
-				allErrors = append(allErrors, fmt.Errorf("method 1 (IGram): %w", err))
-				mu.Unlock()
-			}
-		}()
-
-		// Method 2: get story using yt-dlp (fallback)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			media, err := GetYtDlpMedia(ctx)
-			if err == nil {
-				once.Do(func() {
-					firstSuccess = &models.ExtractorResponse{Media: media}
-					resultChan <- firstSuccess
-				})
-			} else {
-				mu.Lock()
-				allErrors = append(allErrors, fmt.Errorf("method 2 (yt-dlp): %w", err))
-				mu.Unlock()
-			}
-		}()
-
-		// Wait for first success or all failures
-		done := make(chan struct{})
-		go func() {
-			wg.Wait()
-			close(done)
-		}()
-
-		select {
-		case result := <-resultChan:
-			// One method succeeded, return immediately
-			return result, nil
-		case <-done:
-			// All methods completed, check if any succeeded
-			select {
-			case result := <-resultChan:
-				return result, nil
-			default:
-				// All methods failed
-				return nil, fmt.Errorf("all methods failed: %v", allErrors)
-			}
+		// Method 1: get story from IGram API first
+		media, err := GetIGramStory(ctx)
+		if err == nil {
+			return &models.ExtractorResponse{Media: media}, nil
 		}
+		err1 := fmt.Errorf("method 1 (IGram): %w", err)
+
+		// Method 2: fallback to yt-dlp when others fail
+		media, err = GetYtDlpMedia(ctx)
+		if err == nil {
+			return &models.ExtractorResponse{Media: media}, nil
+		}
+		return nil, fmt.Errorf("all methods failed: [%v, method 2 (yt-dlp): %w]", err1, err)
 	},
 }
 
@@ -541,7 +491,10 @@ func GetYtDlpMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 		logger.L.Warnf("yt-dlp failed for Instagram: %v, output: %s", err, string(output))
 		return nil, fmt.Errorf("yt-dlp failed: %w, output: %s", err, string(output))
 	}
-	
+	output = []byte(strings.TrimSpace(string(output)))
+	if len(output) == 0 {
+		return nil, fmt.Errorf("yt-dlp returned empty output")
+	}
 	var info map[string]interface{}
 	if err := json.Unmarshal(output, &info); err != nil {
 		return nil, fmt.Errorf("failed to parse yt-dlp JSON: %w", err)
