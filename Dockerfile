@@ -37,13 +37,20 @@ RUN apk add --no-cache \
         py3-pip \
         py3-setuptools \
         curl \
-        tzdata
+        tzdata \
+        nodejs \
+        npm
 
 # Install yt-dlp as standalone binary (recommended for Alpine)
-# Always fetch latest version to handle YouTube changes
 RUN curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && \
     chmod a+rx /usr/local/bin/yt-dlp && \
     yt-dlp --version
+
+# Shazam: Node + node-shazam-api for known-good signature (NODE_PATH set so require() finds it)
+COPY shazam-node/package.json /app/node_shazam/
+RUN cd /app/node_shazam && npm install && \
+    cd node_modules/node-shazam-api && npm install && npm run build
+ENV NODE_PATH=/app/node_shazam/node_modules
 
 COPY --from=builder /app/govd ./govd
 

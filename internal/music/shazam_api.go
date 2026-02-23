@@ -149,7 +149,7 @@ if (!path) { process.exit(1); }
 const buf = fs.readFileSync(path);
 const samples = [];
 for (let i = 0; i < buf.length; i += 2) samples.push(buf.readInt16LE(i));
-const { SignatureGenerator } = require('node-shazam-api');
+const { SignatureGenerator } = require('node-shazam-api/dist/algorithm');
 const gen = new SignatureGenerator();
 const msg = gen.getSignature(samples);
 if (!msg) { process.exit(2); }

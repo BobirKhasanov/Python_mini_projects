@@ -30,10 +30,10 @@ The bot tries **Shazam (pure Go)** first. No API key or separate service needed.
 ### Node.js signature (default)
 Shazam signature is generated via [node-shazam-api](https://github.com/asivery/node-shazam-api) by default (Node is tried first; on failure the bot falls back to the Go signature).
 
-1. Install Node.js and run `npm install node-shazam-api` in a directory on `NODE_PATH` or the process working directory.
-2. The bot will call `node` to build the fingerprint from the 16 kHz raw audio; if that fails (no `node`, missing package), it uses the Go implementation.
+- **Docker/Railway**: The Dockerfile installs Node.js and `node-shazam-api` (from GitHub) in `/app/node_shazam` and sets `NODE_PATH`, so the built image has the known-good signature path without extra config.
+- **Local**: Install Node.js and run `npm install` in the repo’s `shazam-node/` directory (or put `node-shazam-api` on `NODE_PATH`). The bot will call `node` to build the fingerprint; if that fails, it uses the Go implementation.
 
-To use **Go-only** (e.g. no Node in the environment), set `SHAZAM_USE_NODE_SIGNATURE=0` (or `false`/`no`).
+To use **Go-only** (no Node), set `SHAZAM_USE_NODE_SIGNATURE=0` (or `false`/`no`).
 
 ## How It Works
 

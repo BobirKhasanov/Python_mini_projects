@@ -1,0 +1,8 @@
+{
+  "name": "shazam-node",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "node-shazam-api": "github:asivery/node-shazam-api"
+  }
+}
