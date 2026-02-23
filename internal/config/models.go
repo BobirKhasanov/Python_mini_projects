@@ -48,6 +48,7 @@ type EnvConfig struct {
 	NotificationChannelID int64
 
 	// Music recognition APIs
+	AcoustIDAPIKey     string // Chromaprint + AcoustID (free); used first when set
 	ACRCloudHost       string
 	ACRCloudAccessKey  string
 	ACRCloudSecret     string

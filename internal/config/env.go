@@ -56,6 +56,7 @@ func loadFromEnv() {
 	parseEnvInt64("NOTIFICATION_CHANNEL_ID", &Env.NotificationChannelID, false)
 	
 	// Music recognition APIs
+	parseEnvString("ACOUSTID_API_KEY", &Env.AcoustIDAPIKey, false)
 	parseEnvString("ACRCLOUD_HOST", &Env.ACRCloudHost, false)
 	parseEnvString("ACRCLOUD_ACCESS_KEY", &Env.ACRCloudAccessKey, false)
 	parseEnvString("ACRCLOUD_SECRET", &Env.ACRCloudSecret, false)

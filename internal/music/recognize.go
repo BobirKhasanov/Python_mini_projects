@@ -10,7 +10,7 @@ import (
 )
 
 // Recognition runs only when the user presses "Qo'shiqni yuklab olish" (music:recognize).
-// Flow: try Shazam (Go) first; if it fails, try ACRCloud/AudD. Then find variants (YouTube) → show to user → user picks → bot downloads.
+// Flow: try AcoustID (if ACOUSTID_API_KEY set) → Shazam → ACRCloud/AudD. Then find variants (YouTube) → show to user → user picks → bot downloads.
 
 var videoExtensions = map[string]bool{
 	".mp4": true, ".mov": true, ".webm": true, ".mkv": true,
@@ -23,13 +23,14 @@ var audioExtensions = map[string]bool{
 }
 
 // RecognizeSong takes a path to a file (video or audio), recognizes the song, and returns the result or error.
-// Tries Shazam (Go) first; on failure falls back to ACRCloud/AudD if configured.
+// Order: AcoustID (if ACOUSTID_API_KEY set) → Shazam (Node/Go) → ACRCloud/AudD.
 func RecognizeSong(filePath string) (*RecognizedSong, error) {
 	recognizer := NewRecognizer()
+	hasAcoustID := recognizer.acoustIDAPIKey != ""
 	hasACROrAudD := (recognizer.acrCloudHost != "" && recognizer.acrCloudAccessKey != "" && recognizer.acrCloudSecret != "") || recognizer.auddToken != ""
-	hasShazamGo := true
-	if !hasACROrAudD && !hasShazamGo {
-		return nil, fmt.Errorf("music recognition not configured (use built-in Shazam or set ACRCloud/AudD)")
+	hasShazam := true
+	if !hasAcoustID && !hasACROrAudD && !hasShazam {
+		return nil, fmt.Errorf("music recognition not configured (set ACOUSTID_API_KEY and/or use Shazam or ACRCloud/AudD)")
 	}
 
 	ext := strings.ToLower(filepath.Ext(filePath))
@@ -58,19 +59,28 @@ func RecognizeSong(filePath string) (*RecognizedSong, error) {
 	return runRecognizers(recognizer, audioPath)
 }
 
-// runRecognizers tries Shazam (Go) first; if it fails, tries ACRCloud/AudD.
+// runRecognizers tries AcoustID first (if configured), then Shazam, then ACRCloud/AudD.
 func runRecognizers(recognizer *Recognizer, audioPath string) (*RecognizedSong, error) {
 	hasACROrAudD := (recognizer.acrCloudHost != "" && recognizer.acrCloudAccessKey != "" && recognizer.acrCloudSecret != "") || recognizer.auddToken != ""
 
-	// 1. Try Shazam (Go) first
+	// 1. Try AcoustID (Chromaprint + AcoustID API) first when configured
+	if recognizer.acoustIDAPIKey != "" {
+		song, err := RecognizeWithAcoustID(audioPath)
+		if err == nil && song != nil {
+			return song, nil
+		}
+		logger.L.Infof("AcoustID recognition failed or no result, trying Shazam: %v", err)
+	}
+
+	// 2. Try Shazam (Node/Go)
 	song, err := RecognizeWithShazam(audioPath)
 	if err == nil && song != nil {
 		logger.L.Infof("Music recognized via %s: %s - %s", song.Source, song.Artist, song.Title)
 		return song, nil
 	}
-	logger.L.Infof("Shazam (Go) recognition failed or no result, falling back to ACRCloud/AudD: %v", err)
+	logger.L.Infof("Shazam recognition failed or no result, falling back to ACRCloud/AudD: %v", err)
 
-	// 2. Fallback to ACRCloud/AudD
+	// 3. Fallback to ACRCloud/AudD
 	if hasACROrAudD {
 		song, err := recognizer.RecognizeFromAudio(audioPath)
 		if err == nil && song != nil {

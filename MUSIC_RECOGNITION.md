@@ -4,7 +4,7 @@ This bot now supports music recognition from downloaded videos, similar to the S
 
 ## Features
 
-1. **Music Recognition**: Recognize songs from video files. The bot tries **built-in Shazam (pure Go)** first; if it fails, falls back to ACRCloud/AudD.
+1. **Music Recognition**: Recognize songs from video files. The bot tries **AcoustID** (Chromaprint + AcoustID API, free) first when configured, then **Shazam** (Node/Go), then ACRCloud/AudD.
 2. **Song Search**: Search for recognized songs on YouTube
 3. **Interactive Buttons**: Videos now include a "🎵 Qo'shiqni aniqlash" (Recognize Song) button
 
@@ -24,8 +24,11 @@ ACRCLOUD_SECRET=your_secret_key
 AUDD_TOKEN=your_audd_token
 ```
 
-### Built-in Shazam (pure Go, no config)
-The bot tries **Shazam (pure Go)** first. No API key or separate service needed. If Shazam fails or returns no result, it falls back to ACRCloud/AudD when configured.
+### AcoustID (Chromaprint + AcoustID API) — first when set
+Set **`ACOUSTID_API_KEY`** (free key from [acoustid.org/new-application](https://acoustid.org/new-application)). The bot uses **fpcalc** (Chromaprint) to fingerprint the audio and the AcoustID API to look up MusicBrainz metadata. Used **first** when configured; no per-request cost. Requires **fpcalc** on PATH (Docker image includes it).
+
+### Built-in Shazam (Node/Go)
+If AcoustID is not configured or returns no match, the bot tries **Shazam** (Node + shazam-api by default, fallback to Go). No Shazam API key needed. If Shazam fails, it falls back to ACRCloud/AudD when configured.
 
 ### Node.js signature (default)
 Shazam signature is generated via [node-shazam-api](https://github.com/asivery/node-shazam-api) by default (Node is tried first; on failure the bot falls back to the Go signature).
@@ -67,7 +70,7 @@ To use **Go-only** (no Node), set `SHAZAM_USE_NODE_SIGNATURE=0` (or `false`/`no`
 
 - `ffmpeg` must be installed on the system for audio extraction
 - Both APIs are optional - the bot will use whichever is configured
-- Recognition order: Shazam (Go) first, then ACRCloud/AudD fallback
+- Recognition order: AcoustID (if key set) → Shazam → ACRCloud/AudD
 
 ## Usage Example
 
@@ -81,7 +84,7 @@ To use **Go-only** (no Node), set `SHAZAM_USE_NODE_SIGNATURE=0` (or `false`/`no`
 
 - **Audio Extraction**: Uses ffmpeg to extract up to 12 seconds of 16 kHz mono s16le for Shazam (same as node-shazam-api); 20 seconds for ACRCloud path.
 - **Shazam pipeline**: 12 s segment → Hanning 2048, step 128 → FFT magnitude → peak recognition (fft-46 vs fft-49 neighbors and spread FFTs) → bands 250–520, 520–1450, 1450–3500, 3500–5500 Hz → binary encoding (CRC32, TLV peaks) → base64 data URI. Aligned with node-shazam-api (algorithm.ts, signature-format.ts).
-- **Recognition**: Tries Shazam (Go) first, then ACRCloud/AudD
+- **Recognition**: Tries AcoustID → Shazam → ACRCloud/AudD
 - **Search**: Currently uses YouTube search (can be extended with yt-dlp)
 - **Buttons**: Added automatically to single video messages
 

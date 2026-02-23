@@ -16,6 +16,9 @@ Set these in Railway dashboard:
 - `DB_USER` - Database user (Railway will provide)
 - `DB_PASSWORD` - Database password (Railway will provide)
 
+**Optional (music recognition):**
+- `ACOUSTID_API_KEY` - Free key from [acoustid.org](https://acoustid.org/new-application); used first for song recognition (Chromaprint + AcoustID)
+
 **Optional:**
 - `LOG_LEVEL` - Logging level (default: "info")
 - `CACHING` - Enable caching (default: "true")

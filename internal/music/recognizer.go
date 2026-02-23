@@ -61,6 +61,7 @@ type AudDResponse struct {
 }
 
 type Recognizer struct {
+	acoustIDAPIKey    string
 	acrCloudHost      string
 	acrCloudAccessKey string
 	acrCloudSecret    string
@@ -70,8 +71,9 @@ type Recognizer struct {
 func NewRecognizer() *Recognizer {
 	// Run self-test on initialization to validate signature generation
 	testACRCloudSignature()
-	
+
 	return &Recognizer{
+		acoustIDAPIKey:    config.Env.AcoustIDAPIKey,
 		acrCloudHost:      config.Env.ACRCloudHost,
 		acrCloudAccessKey: config.Env.ACRCloudAccessKey,
 		acrCloudSecret:    config.Env.ACRCloudSecret,
