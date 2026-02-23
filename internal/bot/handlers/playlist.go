@@ -181,6 +181,12 @@ func PlaylistSendHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	userID := callback.From.Id
 	chatID := callback.Message.GetChat().Id
 
+	language := "uz"
+	if chat, err := util.ChatFromContext(ctx); err == nil && chat != nil && chat.Language != "" && chat.Language != "XX" {
+		language = chat.Language
+	}
+	loc := localization.New(language)
+
 	items, err := database.Q().ListUserPlaylistByUser(context.Background(), userID)
 	if err != nil {
 		logger.L.Errorf("ListUserPlaylistByUser: %v", err)
@@ -201,10 +207,15 @@ func PlaylistSendHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	item := items[idx]
 	caption := fmt.Sprintf("%s — %s", item.Artist, item.Title)
+	removeLabel := loc.T(&i18n.LocalizeConfig{MessageID: localization.RemoveFromPlaylistButton.ID})
+	keyboard := [][]gotgbot.InlineKeyboardButton{
+		{{Text: removeLabel, CallbackData: fmt.Sprintf("playlist:remove:%d", item.ID)}},
+	}
 	_, err = bot.SendAudio(chatID, gotgbot.InputFileByID(item.FileID), &gotgbot.SendAudioOpts{
-		Title:     item.Title,
-		Performer: item.Artist,
-		Caption:   caption,
+		Title:       item.Title,
+		Performer:   item.Artist,
+		Caption:     caption,
+		ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
 	})
 	if err != nil {
 		logger.L.Warnf("SendAudio for playlist item %d: %v", item.ID, err)
