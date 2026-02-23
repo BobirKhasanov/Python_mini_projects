@@ -324,6 +324,10 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		callbackquery.Prefix("playlist:send:"),
 		botHandlers.PlaylistSendHandler,
 	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Prefix("playlist:page:"),
+		botHandlers.PlaylistPageHandler,
+	))
 
 	// whitelist
 	if len(config.Env.Whitelist) > 0 {

@@ -15,7 +15,83 @@ import (
 	"github.com/nicksnyder/go-i18n/v2/i18n"
 )
 
-// PlaylistHandler handles /playlist — one message with bold title, numbered list, and number buttons to send a song.
+const playlistPageSize = 10
+
+// playlistPageItems returns the slice of playlist item indices for the given page (0-based).
+func playlistPageStartEnd(total int, page int) (start, end int) {
+	start = page * playlistPageSize
+	if start >= total {
+		return total, total
+	}
+	end = start + playlistPageSize
+	if end > total {
+		end = total
+	}
+	return start, end
+}
+
+// buildPlaylistPageMessage builds message text and keyboard for a single page of playlist items.
+// items must have at least (end) elements; list numbers are 1-based global (start+1 to end).
+func buildPlaylistPageMessage(loc *localization.Localizer, title string, items []struct {
+	ID     int32
+	Artist string
+	Title  string
+}, total int, page int) (text string, keyboard [][]gotgbot.InlineKeyboardButton) {
+	start, end := playlistPageStartEnd(total, page)
+	pageItems := items[start:end]
+
+	var b strings.Builder
+	b.WriteString("🎵 <b>")
+	b.WriteString(escapeHTML(title))
+	b.WriteString("</b>\n\n")
+	for i, row := range pageItems {
+		globalNum := start + i + 1
+		b.WriteString(fmt.Sprintf("%d. %s — %s\n", globalNum, escapeHTML(row.Artist), escapeHTML(row.Title)))
+	}
+	totalFmt := loc.T(&i18n.LocalizeConfig{MessageID: localization.PlaylistTotalCount.ID})
+	totalMsg := fmt.Sprintf(totalFmt, total)
+	b.WriteString("\n")
+	b.WriteString(escapeHTML(totalMsg))
+
+	// Row 1: number buttons for this page (1-10 or fewer)
+	numberRow := []gotgbot.InlineKeyboardButton{}
+	for i := range pageItems {
+		globalNum := start + i + 1
+		numberRow = append(numberRow, gotgbot.InlineKeyboardButton{
+			Text:         strconv.Itoa(globalNum),
+			CallbackData: fmt.Sprintf("playlist:send:%d", pageItems[i].ID),
+		})
+	}
+	closeLabel := loc.T(&i18n.LocalizeConfig{MessageID: localization.CloseButton.ID})
+
+	keyboard = [][]gotgbot.InlineKeyboardButton{numberRow}
+
+	// Pagination row: < and > buttons
+	totalPages := (total + playlistPageSize - 1) / playlistPageSize
+	if totalPages > 1 {
+		navRow := []gotgbot.InlineKeyboardButton{}
+		if page > 0 {
+			navRow = append(navRow, gotgbot.InlineKeyboardButton{
+				Text:         "◀️",
+				CallbackData: fmt.Sprintf("playlist:page:%d", page-1),
+			})
+		}
+		if page < totalPages-1 {
+			navRow = append(navRow, gotgbot.InlineKeyboardButton{
+				Text:         "▶️",
+				CallbackData: fmt.Sprintf("playlist:page:%d", page+1),
+			})
+		}
+		if len(navRow) > 0 {
+			keyboard = append(keyboard, navRow)
+		}
+	}
+
+	keyboard = append(keyboard, []gotgbot.InlineKeyboardButton{{Text: "❌ " + closeLabel, CallbackData: "close"}})
+	return b.String(), keyboard
+}
+
+// PlaylistHandler handles /playlist — one message with bold title, first page of songs, number buttons, and pagination.
 func PlaylistHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	if ctx.EffectiveMessage == nil {
 		return nil
@@ -43,34 +119,20 @@ func PlaylistHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return nil
 	}
 
-	var b strings.Builder
-	b.WriteString("🎵 <b>")
-	b.WriteString(escapeHTML(title))
-	b.WriteString("</b>\n\n")
-	for i, row := range items {
-		b.WriteString(fmt.Sprintf("%d. %s — %s\n", i+1, escapeHTML(row.Artist), escapeHTML(row.Title)))
-	}
-	totalFmt := loc.T(&i18n.LocalizeConfig{MessageID: localization.PlaylistTotalCount.ID})
-	totalMsg := fmt.Sprintf(totalFmt, len(items))
-	b.WriteString("\n")
-	b.WriteString(escapeHTML(totalMsg))
-
-	// Row 1: number buttons 1, 2, 3, ...
-	numberRow := []gotgbot.InlineKeyboardButton{}
+	// Convert to minimal struct for helper (avoid referencing generated type in buildPlaylistPageMessage)
+	flat := make([]struct {
+		ID     int32
+		Artist string
+		Title  string
+	}, len(items))
 	for i := range items {
-		idx := i + 1
-		numberRow = append(numberRow, gotgbot.InlineKeyboardButton{
-			Text:         strconv.Itoa(idx),
-			CallbackData: fmt.Sprintf("playlist:send:%d", items[i].ID),
-		})
-	}
-	closeLabel := loc.T(&i18n.LocalizeConfig{MessageID: localization.CloseButton.ID})
-	keyboard := [][]gotgbot.InlineKeyboardButton{
-		numberRow,
-		{{Text: "❌ " + closeLabel, CallbackData: "close"}},
+		flat[i].ID = items[i].ID
+		flat[i].Artist = items[i].Artist
+		flat[i].Title = items[i].Title
 	}
 
-	_, _ = bot.SendMessage(chatID, b.String(), &gotgbot.SendMessageOpts{
+	text, keyboard := buildPlaylistPageMessage(loc, title, flat, len(items), 0)
+	_, _ = bot.SendMessage(chatID, text, &gotgbot.SendMessageOpts{
 		ParseMode: gotgbot.ParseModeHTML,
 		ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
 	})
@@ -158,6 +220,71 @@ func PlaylistRemoveHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "✓", ShowAlert: false})
+	return nil
+}
+
+// PlaylistPageHandler handles callback "playlist:page:<page>" — switch to another page of the playlist.
+func PlaylistPageHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	callback := ctx.CallbackQuery
+	if callback == nil || callback.Message == nil {
+		return nil
+	}
+	data := callback.Data
+	if !strings.HasPrefix(data, "playlist:page:") {
+		return nil
+	}
+	pageStr := strings.TrimPrefix(data, "playlist:page:")
+	page, err := strconv.Atoi(pageStr)
+	if err != nil || page < 0 {
+		_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{ShowAlert: false})
+		return nil
+	}
+	userID := callback.From.Id
+	chatID := callback.Message.GetChat().Id
+	messageID := callback.Message.MessageId
+
+	language := "uz"
+	if chat, err := util.ChatFromContext(ctx); err == nil && chat != nil && chat.Language != "" && chat.Language != "XX" {
+		language = chat.Language
+	}
+	loc := localization.New(language)
+
+	items, err := database.Q().ListUserPlaylistByUser(context.Background(), userID)
+	if err != nil {
+		logger.L.Errorf("ListUserPlaylistByUser: %v", err)
+		_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "❌", ShowAlert: true})
+		return nil
+	}
+	total := len(items)
+	start, end := playlistPageStartEnd(total, page)
+	if start >= end {
+		_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{ShowAlert: false})
+		return nil
+	}
+
+	flat := make([]struct {
+		ID     int32
+		Artist string
+		Title  string
+	}, len(items))
+	for i := range items {
+		flat[i].ID = items[i].ID
+		flat[i].Artist = items[i].Artist
+		flat[i].Title = items[i].Title
+	}
+	title := loc.T(&i18n.LocalizeConfig{MessageID: localization.PlaylistTitle.ID})
+	text, keyboard := buildPlaylistPageMessage(loc, title, flat, total, page)
+
+	_, _, editErr := bot.EditMessageText(text, &gotgbot.EditMessageTextOpts{
+		ChatId:      chatID,
+		MessageId:   messageID,
+		ParseMode:   gotgbot.ParseModeHTML,
+		ReplyMarkup: &gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+	})
+	if editErr != nil {
+		logger.L.Warnf("EditMessageText playlist page: %v", editErr)
+	}
+	_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{ShowAlert: false})
 	return nil
 }
 
