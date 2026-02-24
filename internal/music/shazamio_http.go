@@ -61,7 +61,7 @@ func RecognizeWithShazamioHTTP(audioPath string) (*RecognizedSong, error) {
 	req.Header.Set("Content-Type", w.FormDataContentType())
 	req.ContentLength = int64(body.Len())
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("shazamio service request: %w", err)
