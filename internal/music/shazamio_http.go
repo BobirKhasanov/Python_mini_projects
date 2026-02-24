@@ -89,7 +89,4 @@ func RecognizeWithShazamioHTTP(audioPath string) (*RecognizedSong, error) {
 		Year:     out.Year,
 		Source:   "shazamio",
 	}, nil
-</think>
-Fixing the Go client: building the multipart request and Content-Type header correctly.
-<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>
-StrReplace
+}
