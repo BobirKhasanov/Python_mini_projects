@@ -145,6 +145,93 @@ func getMusicRecognizer() *music.Recognizer {
 	return musicRecognizer
 }
 
+// runMusicRecognitionAsync runs recognition in the background and edits the status message with result or error.
+func runMusicRecognitionAsync(bot *gotgbot.Bot, chatID int64, statusMsg *gotgbot.Message, publicFileURL, language string) {
+	results, recognizedSong, recognitionErr := music.RecognizeAndSearchWithACRCloud(publicFileURL)
+	if recognitionErr != nil {
+		logger.L.Warnf("Music recognition failed: %v", recognitionErr)
+	}
+	if recognitionErr != nil || len(results) == 0 {
+		localizer := localization.New(language)
+		title := localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundTitle.ID})
+		var body string
+		if recognitionErr != nil {
+			if strings.Contains(recognitionErr.Error(), "timeout") {
+				body = localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundTimeout.ID})
+			} else if strings.Contains(recognitionErr.Error(), "502") || strings.Contains(recognitionErr.Error(), "temporarily unavailable") {
+				body = localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundServiceUnavailable.ID})
+			} else {
+				body = localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundGeneric.ID})
+			}
+		} else {
+			body = localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundNoVariants.ID})
+		}
+		errorMsg := title + "\n\n" + body
+		_, _, editErr := statusMsg.EditText(bot, errorMsg, &gotgbot.EditMessageTextOpts{ParseMode: gotgbot.ParseModeMarkdown})
+		if editErr != nil {
+			bot.SendMessage(chatID, errorMsg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
+		}
+		return
+	}
+	statistics.IncrementSongRecognitionSuccess()
+	filteredResults := make([]*music.SongResult, 0, len(results))
+	for _, result := range results {
+		if !isLongHourSong(result.Duration) {
+			filteredResults = append(filteredResults, result)
+		}
+	}
+	results = filteredResults
+	if len(results) > 5 {
+		results = results[:5]
+	}
+	var resultLines []string
+	for i, result := range results {
+		line := ""
+		if result.Artist != "" {
+			line = fmt.Sprintf("%s - %s", result.Artist, result.Title)
+		} else {
+			line = result.Title
+		}
+		if result.Duration != "" {
+			line += fmt.Sprintf(" <b>%s</b>", result.Duration)
+		}
+		resultLines = append(resultLines, fmt.Sprintf("%d. %s", i+1, line))
+	}
+	resultText := ""
+	if recognizedSong != nil && recognizedSong.Artist != "" && recognizedSong.Title != "" {
+		resultText = fmt.Sprintf("🎵<b>%s — %s</b>\n\n", recognizedSong.Artist, recognizedSong.Title)
+	} else if recognizedSong != nil && recognizedSong.Title != "" {
+		resultText = fmt.Sprintf("🎵<b>%s</b>\n\n", recognizedSong.Title)
+	} else {
+		resultText = "🎵<b>Topilgan qo'shiqlar:</b>\n\n"
+	}
+	resultText += strings.Join(resultLines, "\n")
+	var keyboardButtons []gotgbot.InlineKeyboardButton
+	for i, result := range results {
+		hash := fmt.Sprintf("%x", md5.Sum([]byte(result.URL)))
+		storeURLCache(hash, result.URL)
+		if recognizedSong != nil {
+			storeMusicMetaCache(hash, recognizedSong.Artist, recognizedSong.Title)
+		}
+		keyboardButtons = append(keyboardButtons, gotgbot.InlineKeyboardButton{
+			Text:         fmt.Sprintf("%d", i+1),
+			CallbackData: fmt.Sprintf("music:download:%s", hash),
+		})
+	}
+	var keyboard [][]gotgbot.InlineKeyboardButton
+	if len(keyboardButtons) > 0 {
+		keyboard = [][]gotgbot.InlineKeyboardButton{keyboardButtons}
+	}
+	statusMsg.Delete(bot, nil)
+	_, err := bot.SendMessage(chatID, resultText, &gotgbot.SendMessageOpts{
+		ParseMode:   gotgbot.ParseModeHTML,
+		ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+	})
+	if err != nil {
+		logger.L.Errorf("Failed to send song variants: %v", err)
+	}
+}
+
 // MusicRecognitionHandler handles music recognition from video messages
 func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	logger.L.Infof("MusicRecognitionHandler called with callback data: %s", func() string {
@@ -222,170 +309,30 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	publicFileURL := fmt.Sprintf("https://api.telegram.org/file/bot%s/%s", config.Env.BotToken, videoFile.FilePath)
 	logger.L.Infof("Using public file URL for recognition: %s", publicFileURL)
 
-	// Music recognition: Shazamio first, then ACRCloud/AudD
-	var results []*music.SongResult
-	var recognizedSong *music.SongResult
-
 	hasShazamio := config.Env.ShazamioServiceURL != ""
 	hasACRCloud := config.Env.ACRCloudHost != "" && config.Env.ACRCloudAccessKey != "" && config.Env.ACRCloudSecret != ""
 	hasAudD := config.Env.AuddToken != ""
 	hasAnyRecognizer := hasShazamio || hasACRCloud || hasAudD
 
-	var recognitionErr error
-	if !hasAnyRecognizer {
-		recognitionErr = fmt.Errorf("music recognition not configured (set SHAZAMIO_SERVICE_URL and/or ACRCloud/AudD credentials)")
-	} else {
-		logger.L.Infof("Starting music recognition for video: %s (Shazamio=%v, ACRCloud=%v, AudD=%v)", publicFileURL, hasShazamio, hasACRCloud, hasAudD)
-		results, recognizedSong, recognitionErr = music.RecognizeAndSearchWithACRCloud(publicFileURL)
-		if recognitionErr != nil {
-			logger.L.Warnf("Music recognition failed: %v", recognitionErr)
-		}
+	language := "uz"
+	if chat, chatErr := util.ChatFromContext(ctx); chatErr == nil && chat != nil && chat.Language != "" && chat.Language != "XX" {
+		language = chat.Language
 	}
 
-	if recognitionErr != nil || len(results) == 0 {
-		logger.L.Warnf("Music recognition failed: %v", recognitionErr)
-		
-		// Get chat to use correct language
-		chat, err := util.ChatFromContext(ctx)
-		if err != nil {
-			logger.L.Warnf("Failed to get chat from context: %v", err)
-			chat = nil
-		}
-		
-		// Use localized error messages based on chat language
-		language := "uz" // Default to Uzbek
-		if chat != nil && chat.Language != "" && chat.Language != "XX" {
-			language = chat.Language
-		}
+	if !hasAnyRecognizer {
 		localizer := localization.New(language)
-		
-		title := localizer.T(&i18n.LocalizeConfig{
-			MessageID: localization.MusicNotFoundTitle.ID,
-		})
-		
-		var body string
-		if recognitionErr != nil {
-			if strings.Contains(recognitionErr.Error(), "timeout") {
-				body = localizer.T(&i18n.LocalizeConfig{
-					MessageID: localization.MusicNotFoundTimeout.ID,
-				})
-			} else if strings.Contains(recognitionErr.Error(), "502") || strings.Contains(recognitionErr.Error(), "temporarily unavailable") {
-				body = localizer.T(&i18n.LocalizeConfig{
-					MessageID: localization.MusicNotFoundServiceUnavailable.ID,
-				})
-			} else {
-				body = localizer.T(&i18n.LocalizeConfig{
-					MessageID: localization.MusicNotFoundGeneric.ID,
-				})
-			}
-		} else {
-			body = localizer.T(&i18n.LocalizeConfig{
-				MessageID: localization.MusicNotFoundNoVariants.ID,
-			})
-		}
-		
+		title := localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundTitle.ID})
+		body := localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundGeneric.ID})
 		errorMsg := title + "\n\n" + body
-		
-		// Edit status message with error (don't delete it)
-		_, _, editErr := statusMsg.EditText(bot, errorMsg, &gotgbot.EditMessageTextOpts{
-			ParseMode: gotgbot.ParseModeMarkdown,
-		})
+		_, _, editErr := statusMsg.EditText(bot, errorMsg, &gotgbot.EditMessageTextOpts{ParseMode: gotgbot.ParseModeMarkdown})
 		if editErr != nil {
-			bot.SendMessage(chatID, errorMsg, &gotgbot.SendMessageOpts{
-				ParseMode: gotgbot.ParseModeMarkdown,
-			})
+			bot.SendMessage(chatID, errorMsg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
 		}
 		return ext.EndGroups
 	}
 
-	// Increment successful recognition counter
-	statistics.IncrementSongRecognitionSuccess()
-
-	// Filter out songs with duration >= 1 hour (long hour songs)
-	filteredResults := make([]*music.SongResult, 0, len(results))
-	for _, result := range results {
-		// Parse duration to check if it's >= 1 hour
-		if isLongHourSong(result.Duration) {
-			continue
-		}
-		filteredResults = append(filteredResults, result)
-	}
-	results = filteredResults
-
-	// Limit to 5 results
-	if len(results) > 5 {
-		results = results[:5]
-	}
-
-	// Format results like: "Artist - Title <b>Duration</b>"
-	var resultLines []string
-	for i, result := range results {
-		line := ""
-		if result.Artist != "" {
-			line = fmt.Sprintf("%s - %s", result.Artist, result.Title)
-		} else {
-			line = result.Title
-		}
-		if result.Duration != "" {
-			line += fmt.Sprintf(" <b>%s</b>", result.Duration)
-		}
-		resultLines = append(resultLines, fmt.Sprintf("%d. %s", i+1, line))
-	}
-
-	// Build result text with recognized song as header
-	resultText := ""
-	if recognizedSong != nil && recognizedSong.Artist != "" && recognizedSong.Title != "" {
-		resultText = fmt.Sprintf("🎵<b>%s — %s</b>\n\n", recognizedSong.Artist, recognizedSong.Title)
-	} else if recognizedSong != nil && recognizedSong.Title != "" {
-		resultText = fmt.Sprintf("🎵<b>%s</b>\n\n", recognizedSong.Title)
-	} else {
-		resultText = "🎵<b>Topilgan qo'shiqlar:</b>\n\n"
-	}
-	resultText += strings.Join(resultLines, "\n")
-
-	// Create keyboard with numbered buttons (1–5) in ONE horizontal row
-	// Telegram callback_data has 64 byte limit, so we use MD5 hash for URLs
-	// Show download buttons for ALL songs
-	var keyboardButtons []gotgbot.InlineKeyboardButton
-	for i, result := range results {
-		// MD5 hash keeps callback_data under 64 bytes
-		hash := fmt.Sprintf("%x", md5.Sum([]byte(result.URL)))
-		callbackData := fmt.Sprintf("music:download:%s", hash)
-
-		// Store URL mapping
-		storeURLCache(hash, result.URL)
-		// Store recognized song metadata as fallback when yt-dlp returns empty artist/title
-		if recognizedSong != nil {
-			storeMusicMetaCache(hash, recognizedSong.Artist, recognizedSong.Title)
-		}
-		
-		logger.L.Debugf("Stored URL in cache: hash=%s, url=%s, callbackData length=%d", 
-			hash, result.URL, len(callbackData))
-		
-		keyboardButtons = append(keyboardButtons, gotgbot.InlineKeyboardButton{
-			Text:         fmt.Sprintf("%d", i+1),
-			CallbackData: callbackData,
-		})
-	}
-	
-	// ONE ROW = ONE LINE
-	var keyboard [][]gotgbot.InlineKeyboardButton
-	if len(keyboardButtons) > 0 {
-		keyboard = [][]gotgbot.InlineKeyboardButton{
-			keyboardButtons,
-		}
-	}
-
-	// Delete the status message and send song variants
-	statusMsg.Delete(bot, nil)
-	_, err = bot.SendMessage(chatID, resultText, &gotgbot.SendMessageOpts{
-		ParseMode:   gotgbot.ParseModeHTML,
-		ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
-	})
-	if err != nil {
-		logger.L.Errorf("Failed to send song variants: %v", err)
-	}
-
+	logger.L.Infof("Starting async music recognition for video: %s (Shazamio=%v, ACRCloud=%v, AudD=%v)", publicFileURL, hasShazamio, hasACRCloud, hasAudD)
+	go runMusicRecognitionAsync(bot, chatID, statusMsg, publicFileURL, language)
 	return ext.EndGroups
 }
 
