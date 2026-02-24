@@ -1,37 +1,24 @@
 # Shazamio recognition service
 
-Optional Python microservice for music recognition. The Go bot calls this when `SHAZAMIO_SERVICE_URL` is set. It runs in parallel with ACRCloud/AudD; the bot uses the first successful result.
+HTTP service for music recognition using [Shazamio](https://github.com/dotX12/ShazamIO) (Python). The Go bot calls it when `SHAZAMIO_SERVICE_URL` is set.
 
-## Running on Railway (same project as the bot)
+## Endpoints
 
-The bot runs on Railway, so deploy this as a **second service** in the same project:
+- `GET /health` — health check
+- `POST /recognize` — multipart form with field `file` (audio file). Returns JSON: `{ "title", "artist", "album", "duration", "year", "source": "shazamio" }`
 
-1. In your Railway project, click **New** → **Git Repo** (or **Empty Service** if you already have the repo).
-2. If adding from the same repo: select the same repo, then set **Root Directory** to `shazamio-service` (so only this folder is built).
-3. Railway will use the Dockerfile in this folder. Add a **public domain** in the Shazamio service: Settings → Networking → Generate domain (e.g. `your-shazamio.up.railway.app`).
-4. In your **Go bot service** → Variables, add:
-   ```bash
-   SHAZAMIO_SERVICE_URL=https://your-shazamio.up.railway.app
-   ```
-   Use the exact URL Railway shows (with `https://`). No trailing slash.
-
-Services in the same project can also use **private networking**: if the Shazamio service name is `shazamio`, set `SHAZAMIO_SERVICE_URL=http://shazamio:PORT` where PORT is the internal port (Railway sets `PORT`; internal hostname is the service name). Prefer the public HTTPS URL if both services are in the same project.
-
-## Local setup
+## Run locally
 
 ```bash
-cd shazamio-service
 pip install -r requirements.txt
-uvicorn main:app --host 0.0.0.0 --port 8765
+uvicorn main:app --reload --port 8000
 ```
 
-For the Go bot locally, set:
+## Deploy on Railway
 
-```bash
-SHAZAMIO_SERVICE_URL=http://localhost:8765
-```
+1. In your Railway project, add a **new service**.
+2. Connect the same repo; set **Root Directory** to `shazamio-service` (or build context so the Dockerfile at `shazamio-service/Dockerfile` is used).
+3. Railway will detect the Dockerfile and deploy. It assigns a public URL (e.g. `https://shazamio-xxx.railway.app`).
+4. In the **Go bot** service, set env var **`SHAZAMIO_SERVICE_URL`** to that URL (e.g. `https://shazamio-xxx.railway.app`).
 
-## API
-
-- **POST /recognize** — multipart form with `audio` file (WAV, MP3, etc.). Returns `{ "artist": "...", "title": "..." }` or 404/500.
-- **GET /health** — health check.
+No API key required; the service is called from your bot only.

@@ -27,10 +27,11 @@ var audioExtensions = map[string]bool{
 func RecognizeSong(filePath string) (*RecognizedSong, error) {
 	recognizer := NewRecognizer()
 	hasAcoustID := recognizer.acoustIDAPIKey != ""
+	hasShazamio := recognizer.shazamioServiceURL != ""
 	hasACROrAudD := (recognizer.acrCloudHost != "" && recognizer.acrCloudAccessKey != "" && recognizer.acrCloudSecret != "") || recognizer.auddToken != ""
 	hasShazam := true
-	if !hasAcoustID && !hasACROrAudD && !hasShazam {
-		return nil, fmt.Errorf("music recognition not configured (set ACOUSTID_API_KEY and/or use Shazam or ACRCloud/AudD)")
+	if !hasAcoustID && !hasShazamio && !hasACROrAudD && !hasShazam {
+		return nil, fmt.Errorf("music recognition not configured (set SHAZAMIO_SERVICE_URL, ACOUSTID_API_KEY and/or ACRCloud/AudD)")
 	}
 
 	ext := strings.ToLower(filepath.Ext(filePath))
@@ -59,7 +60,7 @@ func RecognizeSong(filePath string) (*RecognizedSong, error) {
 	return runRecognizers(recognizer, audioPath)
 }
 
-// runRecognizers tries AcoustID first (if configured), then Shazam, then ACRCloud/AudD.
+// runRecognizers tries AcoustID first (if configured), then Shazamio HTTP (if configured), then Shazam, then ACRCloud/AudD.
 func runRecognizers(recognizer *Recognizer, audioPath string) (*RecognizedSong, error) {
 	hasACROrAudD := (recognizer.acrCloudHost != "" && recognizer.acrCloudAccessKey != "" && recognizer.acrCloudSecret != "") || recognizer.auddToken != ""
 
@@ -69,10 +70,20 @@ func runRecognizers(recognizer *Recognizer, audioPath string) (*RecognizedSong, 
 		if err == nil && song != nil {
 			return song, nil
 		}
-		logger.L.Infof("AcoustID recognition failed or no result, trying Shazam: %v", err)
+		logger.L.Infof("AcoustID recognition failed or no result, trying next: %v", err)
 	}
 
-	// 2. Try Shazam (Node/Go)
+	// 2. Try Shazamio HTTP service when configured
+	if recognizer.shazamioServiceURL != "" {
+		song, err := RecognizeWithShazamioHTTP(audioPath)
+		if err == nil && song != nil {
+			logger.L.Infof("Music recognized via %s: %s - %s", song.Source, song.Artist, song.Title)
+			return song, nil
+		}
+		logger.L.Infof("Shazamio HTTP recognition failed or no result, trying Shazam: %v", err)
+	}
+
+	// 3. Try Shazam (Node/Go)
 	song, err := RecognizeWithShazam(audioPath)
 	if err == nil && song != nil {
 		logger.L.Infof("Music recognized via %s: %s - %s", song.Source, song.Artist, song.Title)
@@ -80,7 +91,7 @@ func runRecognizers(recognizer *Recognizer, audioPath string) (*RecognizedSong, 
 	}
 	logger.L.Infof("Shazam recognition failed or no result, falling back to ACRCloud/AudD: %v", err)
 
-	// 3. Fallback to ACRCloud/AudD
+	// 4. Fallback to ACRCloud/AudD
 	if hasACROrAudD {
 		song, err := recognizer.RecognizeFromAudio(audioPath)
 		if err == nil && song != nil {

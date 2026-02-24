@@ -61,11 +61,12 @@ type AudDResponse struct {
 }
 
 type Recognizer struct {
-	acoustIDAPIKey    string
-	acrCloudHost      string
-	acrCloudAccessKey string
-	acrCloudSecret    string
-	auddToken         string
+	shazamioServiceURL string
+	acoustIDAPIKey     string
+	acrCloudHost       string
+	acrCloudAccessKey  string
+	acrCloudSecret     string
+	auddToken          string
 }
 
 func NewRecognizer() *Recognizer {
@@ -73,11 +74,12 @@ func NewRecognizer() *Recognizer {
 	testACRCloudSignature()
 
 	return &Recognizer{
-		acoustIDAPIKey:    config.Env.AcoustIDAPIKey,
-		acrCloudHost:      config.Env.ACRCloudHost,
-		acrCloudAccessKey: config.Env.ACRCloudAccessKey,
-		acrCloudSecret:    config.Env.ACRCloudSecret,
-		auddToken:         config.Env.AuddToken,
+		shazamioServiceURL: config.Env.ShazamioServiceURL,
+		acoustIDAPIKey:     config.Env.AcoustIDAPIKey,
+		acrCloudHost:       config.Env.ACRCloudHost,
+		acrCloudAccessKey:  config.Env.ACRCloudAccessKey,
+		acrCloudSecret:     config.Env.ACRCloudSecret,
+		auddToken:          config.Env.AuddToken,
 	}
 }
 
