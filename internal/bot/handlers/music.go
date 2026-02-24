@@ -536,6 +536,12 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	videoID := extractYouTubeVideoID(songURL)
 	cacheDir := filepath.Join(os.TempDir(), "music_cache")
 	os.MkdirAll(cacheDir, 0755)
+
+	// Unique ID per download so concurrent clicks don't share/overwrite the same temp file
+	uniqueID := videoID
+	if uniqueID == "" {
+		uniqueID = fmt.Sprintf("%x", md5.Sum([]byte(songURL)))[:16]
+	}
 	
 	var audioFile string
 	var artist, title string 
@@ -549,7 +555,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 	
 	if audioFile == "" {
-		tempDir := filepath.Join(os.TempDir(), fmt.Sprintf("music_download_%d", chatID))
+		tempDir := filepath.Join(os.TempDir(), fmt.Sprintf("music_download_%d_%s", chatID, uniqueID))
 		os.MkdirAll(tempDir, 0755)
 		defer os.RemoveAll(tempDir)
 
