@@ -33,7 +33,12 @@ import (
 var urlCache = make(map[string]string)
 var urlCacheMutex sync.RWMutex
 
+// Fallback in-memory cache for recognized song metadata (artist|title) per variant hash
+var musicMetaCache = make(map[string]string)
+var musicMetaCacheMutex sync.RWMutex
+
 const urlCacheTTL = 24 * time.Hour // Cache URLs for 24 hours
+const musicMetaCachePrefix = "music_meta:"
 
 func storeURLCache(key, url string) {
 	ctx := context.Background()
@@ -74,6 +79,57 @@ func getURLCache(key string) (string, bool) {
 	defer urlCacheMutex.RUnlock()
 	url, ok := urlCache[key]
 	return url, ok
+}
+
+func storeMusicMetaCache(hash, artist, title string) {
+	if hash == "" {
+		return
+	}
+	val := artist + "|" + title
+	ctx := context.Background()
+	key := musicMetaCachePrefix + hash
+	if cache.IsRedisAvailable() {
+		if err := cache.Set(ctx, key, val, urlCacheTTL); err != nil {
+			musicMetaCacheMutex.Lock()
+			musicMetaCache[hash] = val
+			musicMetaCacheMutex.Unlock()
+		}
+		return
+	}
+	musicMetaCacheMutex.Lock()
+	musicMetaCache[hash] = val
+	musicMetaCacheMutex.Unlock()
+}
+
+func getMusicMetaCache(hash string) (artist, title string, ok bool) {
+	if hash == "" {
+		return "", "", false
+	}
+	ctx := context.Background()
+	key := musicMetaCachePrefix + hash
+	if cache.IsRedisAvailable() {
+		val, err := cache.Get(ctx, key)
+		if err == nil && val != "" {
+			parts := strings.SplitN(val, "|", 2)
+			if len(parts) >= 2 {
+				return strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]), true
+			}
+			if len(parts) == 1 && parts[0] != "" {
+				return "", strings.TrimSpace(parts[0]), true
+			}
+		}
+	}
+	musicMetaCacheMutex.RLock()
+	val := musicMetaCache[hash]
+	musicMetaCacheMutex.RUnlock()
+	if val == "" {
+		return "", "", false
+	}
+	parts := strings.SplitN(val, "|", 2)
+	if len(parts) >= 2 {
+		return strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]), true
+	}
+	return "", strings.TrimSpace(parts[0]), true
 }
 
 var (
@@ -298,6 +354,10 @@ func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 		// Store URL mapping
 		storeURLCache(hash, result.URL)
+		// Store recognized song metadata as fallback when yt-dlp returns empty artist/title
+		if recognizedSong != nil {
+			storeMusicMetaCache(hash, recognizedSong.Artist, recognizedSong.Title)
+		}
 		
 		logger.L.Debugf("Stored URL in cache: hash=%s, url=%s, callbackData length=%d", 
 			hash, result.URL, len(callbackData))
@@ -704,6 +764,19 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 	} else {
 		logger.L.Warnf("Failed to extract metadata: %v, output: %s", err, string(output))
+	}
+
+	// Use recognized song metadata as fallback when yt-dlp didn't provide artist/title
+	if fallbackArtist, fallbackTitle, hasMeta := getMusicMetaCache(encodedData); hasMeta {
+		if artist == "" && fallbackArtist != "" {
+			artist = fallbackArtist
+		}
+		if title == "" && fallbackTitle != "" {
+			title = fallbackTitle
+		}
+		if artist != "" || title != "" {
+			logger.L.Debugf("Using fallback metadata: artist=%q, title=%q", artist, title)
+		}
 	}
 
 	if durationSec == 0 && audioFile != "" {
