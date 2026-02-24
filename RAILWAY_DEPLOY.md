@@ -17,7 +17,8 @@ Set these in Railway dashboard:
 - `DB_PASSWORD` - Database password (Railway will provide)
 
 **Optional (music recognition):**
-- `ACOUSTID_API_KEY` - Free key from [acoustid.org](https://acoustid.org/new-application); used first for song recognition (Chromaprint + AcoustID)
+- `SHAZAMIO_SERVICE_URL` - URL of the Shazamio HTTP service (used first for song recognition)
+- ACRCloud and/or AudD credentials - fallback recognition (see MUSIC_RECOGNITION.md)
 
 **Optional:**
 - `LOG_LEVEL` - Logging level (default: "info")

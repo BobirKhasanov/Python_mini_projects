@@ -57,7 +57,6 @@ func loadFromEnv() {
 	
 	// Music recognition APIs
 	parseEnvString("SHAZAMIO_SERVICE_URL", &Env.ShazamioServiceURL, false)
-	parseEnvString("ACOUSTID_API_KEY", &Env.AcoustIDAPIKey, false)
 	parseEnvString("ACRCLOUD_HOST", &Env.ACRCloudHost, false)
 	parseEnvString("ACRCLOUD_ACCESS_KEY", &Env.ACRCloudAccessKey, false)
 	parseEnvString("ACRCLOUD_SECRET", &Env.ACRCloudSecret, false)

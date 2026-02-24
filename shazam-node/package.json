@@ -1,8 +1,0 @@
-{
-  "name": "shazam-node",
-  "version": "1.0.0",
-  "private": true,
-  "dependencies": {
-    "shazam-api": "^0.3.0"
-  }
-}

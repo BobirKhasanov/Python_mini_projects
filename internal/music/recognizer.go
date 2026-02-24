@@ -26,7 +26,7 @@ type RecognizedSong struct {
 	Album    string
 	Duration int
 	Year     int
-	Source   string // "acrcloud", "audd", or "shazam"
+	Source   string // "shazamio", "acrcloud", or "audd"
 }
 
 type ACRCloudResponse struct {
@@ -62,7 +62,6 @@ type AudDResponse struct {
 
 type Recognizer struct {
 	shazamioServiceURL string
-	acoustIDAPIKey     string
 	acrCloudHost       string
 	acrCloudAccessKey  string
 	acrCloudSecret     string
@@ -75,7 +74,6 @@ func NewRecognizer() *Recognizer {
 
 	return &Recognizer{
 		shazamioServiceURL: config.Env.ShazamioServiceURL,
-		acoustIDAPIKey:     config.Env.AcoustIDAPIKey,
 		acrCloudHost:       config.Env.ACRCloudHost,
 		acrCloudAccessKey:  config.Env.ACRCloudAccessKey,
 		acrCloudSecret:     config.Env.ACRCloudSecret,
