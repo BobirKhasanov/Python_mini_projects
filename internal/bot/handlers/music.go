@@ -439,10 +439,12 @@ func MusicSearchHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		if i >= 5 {
 			break
 		}
+		hash := fmt.Sprintf("%x", md5.Sum([]byte(result.URL)))
+		storeURLCache(hash, result.URL)
 		keyboard = append(keyboard, []gotgbot.InlineKeyboardButton{
 			{
 				Text:         fmt.Sprintf("%d. %s", i+1, result.Title),
-				CallbackData: fmt.Sprintf("music:download:%s", result.URL),
+				CallbackData: fmt.Sprintf("music:download:%s", hash),
 			},
 		})
 	}
