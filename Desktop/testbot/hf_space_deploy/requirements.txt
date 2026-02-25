@@ -1,0 +1,6 @@
+python-telegram-bot==21.7
+yt-dlp>=2024.1.0
+shazamio>=0.8.0
+python-dotenv>=1.0.0
+aiohttp>=3.9.0
+aiofiles>=23.2.0
