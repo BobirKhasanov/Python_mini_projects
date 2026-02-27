@@ -3,11 +3,13 @@ package handlers
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
 	"github.com/govdbot/govd/internal/database"
+	"github.com/govdbot/govd/internal/extractors"
 	"github.com/govdbot/govd/internal/statistics"
 	"github.com/govdbot/govd/internal/util"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -134,47 +136,37 @@ func formatStatsMessage(period string) (string, error) {
 	// Get current time in Riga/Latvia timezone
 	nowInRiga := time.Now().In(rigaLocation)
 	
+	ctx := context.Background()
+
 	// Get stats for all time periods
-	statsAll, err := database.Q().GetStats(
-		context.Background(),
-		pgtype.Timestamptz{
-			Time:  time.Now().Add(-100 * 365 * 24 * time.Hour),
-			Valid: true,
-		},
-	)
+	statsAll, err := database.Q().GetStats(ctx, pgtype.Timestamptz{
+		Time:  time.Now().Add(-100 * 365 * 24 * time.Hour),
+		Valid: true,
+	})
 	if err != nil {
 		return "", err
 	}
 
 	// Calculate "Today" - start of today in Riga timezone
 	todayStart := time.Date(nowInRiga.Year(), nowInRiga.Month(), nowInRiga.Day(), 0, 0, 0, 0, rigaLocation)
-	statsToday, _ := database.Q().GetStats(
-		context.Background(),
-		pgtype.Timestamptz{
-			Time:  todayStart,
-			Valid: true,
-		},
-	)
+	statsToday, _ := database.Q().GetStats(ctx, pgtype.Timestamptz{
+		Time:  todayStart,
+		Valid: true,
+	})
 
 	// Calculate "Last Week" - 7 days ago from now in Riga timezone
 	weekAgo := nowInRiga.Add(-7 * 24 * time.Hour)
-	statsWeek, _ := database.Q().GetStats(
-		context.Background(),
-		pgtype.Timestamptz{
-			Time:  weekAgo,
-			Valid: true,
-		},
-	)
+	statsWeek, _ := database.Q().GetStats(ctx, pgtype.Timestamptz{
+		Time:  weekAgo,
+		Valid: true,
+	})
 
 	// Calculate "Last Month" - 30 days ago from now in Riga timezone
 	monthAgo := nowInRiga.Add(-30 * 24 * time.Hour)
-	statsMonth, _ := database.Q().GetStats(
-		context.Background(),
-		pgtype.Timestamptz{
-			Time:  monthAgo,
-			Valid: true,
-		},
-	)
+	statsMonth, _ := database.Q().GetStats(ctx, pgtype.Timestamptz{
+		Time:  monthAgo,
+		Valid: true,
+	})
 
 	totalUsers := statsAll.TotalPrivateChats + statsAll.TotalGroupChats
 	todayUsers := statsToday.TotalPrivateChats + statsToday.TotalGroupChats
@@ -191,6 +183,27 @@ func formatStatsMessage(period string) (string, error) {
 
 	// Get auto-send ad statistics
 	autosendStats := statistics.GetAutoSendAdStatistics()
+
+	// Get downloads by extractor/source (all time)
+	downloadsBySource, _ := database.Q().GetDownloadStatsBySource(ctx, pgtype.Timestamptz{
+		Time:  time.Now().Add(-100 * 365 * 24 * time.Hour),
+		Valid: true,
+	})
+
+	var sourceLines []string
+	const maxSources = 10
+	for i, row := range downloadsBySource {
+		if i >= maxSources {
+			break
+		}
+		name := formatExtractorDisplayName(row.ExtractorID)
+		sourceLines = append(sourceLines, fmt.Sprintf("  • %s: %d", name, row.TotalDownloads))
+	}
+
+	sourceBlock := ""
+	if len(sourceLines) > 0 {
+		sourceBlock = "\n\n📱 <b>Platforma bo'yicha yuklab olishlar:</b>\n" + strings.Join(sourceLines, "\n")
+	}
 
 	message := fmt.Sprintf(`👥 <b>Jami Foydalanuvchilar:</b> %d
   • Foydalanuvchilar: %d
@@ -216,7 +229,7 @@ func formatStatsMessage(period string) (string, error) {
   • Bugun yuborilgan: %d
   • Ohirgi haftada yuborilgan: %d
   • Ohirgi oyda yuborilgan: %d
-  • Muvaffaqiyatsiz yuborishlar: %d`,
+  • Muvaffaqiyatsiz yuborishlar: %d%s`,
 		totalUsers,
 		statsAll.TotalPrivateChats,
 		statsAll.TotalGroupChats,
@@ -237,9 +250,24 @@ func formatStatsMessage(period string) (string, error) {
 		autosendStats.AdsSentWeek,
 		autosendStats.AdsSentMonth,
 		autosendStats.AdsFailed,
+		sourceBlock,
 	)
 
 	return message, nil
+}
+
+// formatExtractorDisplayName maps an extractor ID to a human-readable display name.
+func formatExtractorDisplayName(id string) string {
+	for _, e := range extractors.Extractors {
+		if e.ID == id {
+			if e.DisplayName != "" {
+				return e.DisplayName
+			}
+			break
+		}
+	}
+	// Fallback to ID if no extractor found
+	return id
 }
 
 func getStatsPeriodKeyboard() gotgbot.InlineKeyboardMarkup {
