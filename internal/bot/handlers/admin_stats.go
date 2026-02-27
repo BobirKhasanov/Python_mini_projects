@@ -2,7 +2,9 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -205,13 +207,19 @@ func formatStatsMessage(period string) (string, error) {
 		sourceBlock = "\n\n📱 <b>Platforma bo'yicha yuklab olishlar:</b>\n" + strings.Join(sourceLines, "\n")
 	}
 
+	byLang := buildUsersByLanguage(statsAll.PrivateChatsByLanguage, statsAll.GroupChatsByLanguage)
+	langLine := ""
+	if byLang != "" {
+		langLine = "\n  • Til bo'yicha: " + byLang
+	}
+
 	message := fmt.Sprintf(`👥 <b>Jami Foydalanuvchilar:</b> %d
   • Foydalanuvchilar: %d
   • Guruhlar: %d
   • Bugun: %d
   • Ohirgi Xafta: %d
   • Ohirgi oy: %d
-  • Jami: %d
+  • Jami: %d%s
 
 📥 <b>Yuklab Olishlar:</b> %d
 💾 <b>Jami Hajm:</b> %.2f GB
@@ -237,6 +245,7 @@ func formatStatsMessage(period string) (string, error) {
 		weekUsers,
 		monthUsers,
 		totalUsers,
+		langLine,
 		statsAll.TotalDownloads,
 		sizeGB,
 		musicStats.AnalyzeSongPresses,
@@ -254,6 +263,49 @@ func formatStatsMessage(period string) (string, error) {
 	)
 
 	return message, nil
+}
+
+// buildUsersByLanguage merges private and group chats by language from GetStats JSONB and returns a string like "uz 500, ru 100".
+func buildUsersByLanguage(privateJSON, groupJSON []byte) string {
+	parse := func(b []byte) map[string]int64 {
+		if len(b) == 0 {
+			return nil
+		}
+		var m map[string]interface{}
+		if err := json.Unmarshal(b, &m); err != nil {
+			return nil
+		}
+		out := make(map[string]int64)
+		for k, v := range m {
+			switch n := v.(type) {
+			case float64:
+				out[k] = int64(n)
+			case int64:
+				out[k] = n
+			}
+		}
+		return out
+	}
+	combined := make(map[string]int64)
+	for lang, c := range parse(privateJSON) {
+		combined[lang] += c
+	}
+	for lang, c := range parse(groupJSON) {
+		combined[lang] += c
+	}
+	if len(combined) == 0 {
+		return ""
+	}
+	langs := make([]string, 0, len(combined))
+	for k := range combined {
+		langs = append(langs, k)
+	}
+	sort.Strings(langs)
+	var parts []string
+	for _, lang := range langs {
+		parts = append(parts, fmt.Sprintf("%s %d", lang, combined[lang]))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // formatExtractorDisplayName maps an extractor ID to a human-readable display name.
