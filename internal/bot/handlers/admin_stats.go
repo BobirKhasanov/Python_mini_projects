@@ -309,6 +309,10 @@ func buildUsersByLanguage(privateJSON, groupJSON []byte) string {
 	sort.Strings(langs)
 	var parts []string
 	for _, lang := range langs {
+		// Exclude empty/unknown language (XX or blank)
+		if lang == "" || strings.EqualFold(lang, "xx") {
+			continue
+		}
 		parts = append(parts, fmt.Sprintf("%s %d", lang, combined[lang]))
 	}
 	return strings.Join(parts, ", ")
