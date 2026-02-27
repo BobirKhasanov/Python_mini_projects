@@ -7,6 +7,7 @@ SELECT
     caption,
     buttons,
     is_active,
+    target_languages,
     created_at,
     updated_at
 FROM auto_send_ads
@@ -21,6 +22,7 @@ SET
     caption = $4,
     buttons = $5,
     is_active = $6,
+    target_languages = $7,
     updated_at = NOW()
 WHERE id = 1;
 
@@ -40,5 +42,6 @@ SET
     caption = NULL,
     buttons = NULL,
     is_active = false,
+    target_languages = '',
     updated_at = NOW()
 WHERE id = 1;

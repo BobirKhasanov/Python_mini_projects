@@ -62,19 +62,18 @@ func HandleDownloadTask(
 	}()
 
 	// Send auto-send ad if active (after successful media download)
-	if len(sentMessages) > 0 {
+	if len(sentMessages) > 0 && extractorCtx.Chat != nil {
+		chatID := sentMessages[0].Chat.Id
+		chatLang := extractorCtx.Chat.Language
 		go func() {
-			// Get chat ID from the first sent message
-			chatID := sentMessages[0].Chat.Id
-			logger.L.Debugf("Attempting to send auto-send ad to chat %d after successful media download", chatID)
-			if autoSendErr := SendAutoSendAd(bot, chatID); autoSendErr != nil {
-				// Log error but don't fail the download
+			logger.L.Debugf("Attempting to send auto-send ad to chat %d (lang=%s) after successful media download", chatID, chatLang)
+			if autoSendErr := SendAutoSendAd(bot, chatID, chatLang); autoSendErr != nil {
 				logger.L.Warnf("failed to send auto-send ad to chat %d: %v", chatID, autoSendErr)
 			} else {
 				logger.L.Debugf("Auto-send ad sent successfully to chat %d", chatID)
 			}
 		}()
-	} else {
+	} else if len(sentMessages) == 0 {
 		logger.L.Debugf("No messages sent, skipping auto-send ad (sentMessages length: %d)", len(sentMessages))
 	}
 

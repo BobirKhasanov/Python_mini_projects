@@ -20,6 +20,7 @@ SET
     caption = NULL,
     buttons = NULL,
     is_active = false,
+    target_languages = '',
     updated_at = NOW()
 WHERE id = 1
 `
@@ -38,6 +39,7 @@ SELECT
     caption,
     buttons,
     is_active,
+    target_languages,
     created_at,
     updated_at
 FROM auto_send_ads
@@ -45,15 +47,16 @@ WHERE id = 1
 `
 
 type GetAutoSendAdRow struct {
-	ID          int64
-	TextContent pgtype.Text
-	MediaType   pgtype.Text
-	MediaFileID pgtype.Text
-	Caption     pgtype.Text
-	Buttons     []byte
-	IsActive    bool
-	CreatedAt   pgtype.Timestamptz
-	UpdatedAt   pgtype.Timestamptz
+	ID               int64
+	TextContent      pgtype.Text
+	MediaType        pgtype.Text
+	MediaFileID      pgtype.Text
+	Caption          pgtype.Text
+	Buttons          []byte
+	IsActive         bool
+	TargetLanguages  string
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
 }
 
 func (q *Queries) GetAutoSendAd(ctx context.Context) (GetAutoSendAdRow, error) {
@@ -67,6 +70,7 @@ func (q *Queries) GetAutoSendAd(ctx context.Context) (GetAutoSendAdRow, error) {
 		&i.Caption,
 		&i.Buttons,
 		&i.IsActive,
+		&i.TargetLanguages,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -95,17 +99,19 @@ SET
     caption = $4,
     buttons = $5,
     is_active = $6,
+    target_languages = $7,
     updated_at = NOW()
 WHERE id = 1
 `
 
 type UpdateAutoSendAdParams struct {
-	TextContent pgtype.Text
-	MediaType   pgtype.Text
-	MediaFileID pgtype.Text
-	Caption     pgtype.Text
-	Buttons     []byte
-	IsActive    bool
+	TextContent     pgtype.Text
+	MediaType       pgtype.Text
+	MediaFileID     pgtype.Text
+	Caption         pgtype.Text
+	Buttons         []byte
+	IsActive        bool
+	TargetLanguages string
 }
 
 func (q *Queries) UpdateAutoSendAd(ctx context.Context, arg UpdateAutoSendAdParams) error {
@@ -116,6 +122,7 @@ func (q *Queries) UpdateAutoSendAd(ctx context.Context, arg UpdateAutoSendAdPara
 		arg.Caption,
 		arg.Buttons,
 		arg.IsActive,
+		arg.TargetLanguages,
 	)
 	return err
 }

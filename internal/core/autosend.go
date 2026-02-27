@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/govdbot/govd/internal/database"
@@ -11,8 +12,9 @@ import (
 	"github.com/govdbot/govd/internal/statistics"
 )
 
-// SendAutoSendAd sends the auto-send ad to a chat if it's active
-func SendAutoSendAd(bot *gotgbot.Bot, chatID int64) error {
+// SendAutoSendAd sends the auto-send ad to a chat if it's active and chat language matches target audience.
+// chatLanguage is the chat's chosen language (e.g. "uz", "ru", "en"). If empty, treated as no match unless target is all.
+func SendAutoSendAd(bot *gotgbot.Bot, chatID int64, chatLanguage string) error {
 	ad, err := database.Q().GetAutoSendAd(context.Background())
 	if err != nil {
 		logger.L.Warnf("Failed to get auto-send ad: %v", err)
@@ -22,6 +24,22 @@ func SendAutoSendAd(bot *gotgbot.Bot, chatID int64) error {
 	if !ad.IsActive {
 		logger.L.Debugf("Auto-send ad is not active, skipping send to chat %d", chatID)
 		return nil // Ad is not active, don't send
+	}
+
+	// Audience filter: empty target_languages = all; otherwise only send if chat language is in the list
+	if ad.TargetLanguages != "" {
+		targets := strings.Split(ad.TargetLanguages, ",")
+		var matched bool
+		for _, t := range targets {
+			if strings.TrimSpace(t) == chatLanguage {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			logger.L.Debugf("Auto-send ad target audience does not include language %q, skipping chat %d", chatLanguage, chatID)
+			return nil
+		}
 	}
 
 	// Check if ad has content

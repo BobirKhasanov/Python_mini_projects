@@ -17,8 +17,9 @@ import (
 
 // AutoSendAdState tracks admin's auto-send ad creation/editing state
 type AutoSendAdState struct {
-	IsSetting bool
-	IsEditing bool
+	IsSetting      bool
+	IsEditing      bool
+	PendingAudience []string // selected language codes for new ad; nil or empty = all
 }
 
 var autoSendAdStates = make(map[int64]*AutoSendAdState)
@@ -68,6 +69,11 @@ func AdminAutoSendAdHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			adInfo += fmt.Sprintf("🔘 Tugmalar: %d ta\n", len(buttonRows))
 		}
 	}
+	if ad.TargetLanguages != "" {
+		adInfo += fmt.Sprintf("👥 Auditoriya: %s\n", strings.ReplaceAll(ad.TargetLanguages, ",", ", "))
+	} else {
+		adInfo += "👥 Auditoriya: Hammasi\n"
+	}
 
 	if adInfo == "" {
 		adInfo = "❌ Avtomatik reklama o'rnatilmagan"
@@ -94,16 +100,82 @@ Kerakli amalni tanlang:`, statusText, adInfo)
 	return nil
 }
 
-// AdminAutoSendAdSetHandler handles setting new auto-send ad
+// AdminAutoSendAdSetHandler handles setting new auto-send ad; first step is audience selection
 func AdminAutoSendAdSetHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	ok := util.IsBotAdmin(ctx)
 	if !ok {
 		return ext.EndGroups
 	}
-
 	if ctx.CallbackQuery == nil {
 		return ext.EndGroups
 	}
+
+	text := `📢 <b>Yangi Avtomatik Reklama O'rnatish</b>
+
+Avval auditoriyani tanlang (til bo'yicha), keyin reklamani yuboring.`
+
+	ctx.CallbackQuery.Answer(bot, nil)
+	ctx.EffectiveMessage.EditText(
+		bot, text,
+		&gotgbot.EditMessageTextOpts{
+			ReplyMarkup: getAutoSendAudienceKeyboard(),
+			ParseMode:   gotgbot.ParseModeHTML,
+		},
+	)
+
+	adminID := ctx.EffectiveUser.Id
+	autoSendAdMutex.Lock()
+	autoSendAdStates[adminID] = &AutoSendAdState{
+		IsSetting:       true,
+		IsEditing:       false,
+		PendingAudience: nil,
+	}
+	autoSendAdMutex.Unlock()
+	return nil
+}
+
+// AdminAutoSendAdAudienceHandler sets audience for new auto-send ad and shows "send your ad" screen
+func AdminAutoSendAdAudienceHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	ok := util.IsBotAdmin(ctx)
+	if !ok {
+		return ext.EndGroups
+	}
+	if ctx.CallbackQuery == nil {
+		return ext.EndGroups
+	}
+	data := ctx.CallbackQuery.Data
+	const prefix = "admin:autosend:audience:"
+	if !strings.HasPrefix(data, prefix) {
+		return ext.EndGroups
+	}
+	audience := strings.TrimPrefix(data, prefix)
+
+	adminID := ctx.EffectiveUser.Id
+	autoSendAdMutex.Lock()
+	state, exists := autoSendAdStates[adminID]
+	if !exists || !state.IsSetting {
+		autoSendAdMutex.Unlock()
+		return ext.EndGroups
+	}
+	switch audience {
+	case "all":
+		state.PendingAudience = nil
+	case "uz":
+		state.PendingAudience = []string{"uz"}
+	case "ru":
+		state.PendingAudience = []string{"ru"}
+	case "en":
+		state.PendingAudience = []string{"en"}
+	case "uz_ru":
+		state.PendingAudience = []string{"uz", "ru"}
+	case "uz_en":
+		state.PendingAudience = []string{"uz", "en"}
+	case "ru_en":
+		state.PendingAudience = []string{"ru", "en"}
+	default:
+		state.PendingAudience = nil
+	}
+	autoSendAdMutex.Unlock()
 
 	text := `📢 <b>Yangi Avtomatik Reklama O'rnatish</b>
 
@@ -117,24 +189,13 @@ Avtomatik yuboriladigan reklamani yuboring:
 • Rasm + caption
 • Rasm + caption + tugmalar
 
-<b>Qanday ishlaydi:</b>
-1. Reklamani yuboring (matn, rasm yoki video)
-2. Agar kerak bo'lsa, caption va tugmalarni qo'shing
-3. Reklama saqlanadi va faollashtirilgandan keyin har bir media yuklab olishdan keyin avtomatik yuboriladi
-
-<b>Bekor qilish:</b> /cancel buyrug'ini yuboring`
+<b>Bekor qilish:</b> /cancel`
 
 	keyboard := gotgbot.InlineKeyboardMarkup{
 		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
-			{
-				{
-					Text:         "⬅️ Orqaga",
-					CallbackData: "admin:autosend",
-				},
-			},
+			{{Text: "⬅️ Orqaga", CallbackData: "admin:autosend"}},
 		},
 	}
-
 	ctx.CallbackQuery.Answer(bot, nil)
 	ctx.EffectiveMessage.EditText(
 		bot, text,
@@ -143,18 +204,26 @@ Avtomatik yuboriladigan reklamani yuboring:
 			ParseMode:   gotgbot.ParseModeHTML,
 		},
 	)
-
-	// Store that admin is setting auto-send ad
-	adminID := ctx.EffectiveUser.Id
-	autoSendAdMutex.Lock()
-	autoSendAdStates[adminID] = &AutoSendAdState{
-		IsSetting: true,
-		IsEditing: false,
-	}
-	autoSendAdMutex.Unlock()
-	logger.L.Infof("Set auto-send ad state for admin %d: IsSetting=true, IsEditing=false", adminID)
-
 	return nil
+}
+
+func getAutoSendAudienceKeyboard() gotgbot.InlineKeyboardMarkup {
+	return gotgbot.InlineKeyboardMarkup{
+		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
+			{{Text: "🌐 Hammasi", CallbackData: "admin:autosend:audience:all"}},
+			{
+				{Text: "🇺🇿 UZ", CallbackData: "admin:autosend:audience:uz"},
+				{Text: "🇷🇺 RU", CallbackData: "admin:autosend:audience:ru"},
+				{Text: "🇬🇧 EN", CallbackData: "admin:autosend:audience:en"},
+			},
+			{
+				{Text: "UZ + RU", CallbackData: "admin:autosend:audience:uz_ru"},
+				{Text: "UZ + EN", CallbackData: "admin:autosend:audience:uz_en"},
+				{Text: "RU + EN", CallbackData: "admin:autosend:audience:ru_en"},
+			},
+			{{Text: "⬅️ Orqaga", CallbackData: "admin:autosend"}},
+		},
+	}
 }
 
 // AdminAutoSendAdEditHandler handles editing existing auto-send ad
@@ -535,16 +604,27 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 			return "none"
 		}(), len(buttonsJSON) > 0)
 
-	// Update auto-send ad
+	targetLanguages := ""
+	if state.IsSetting && state.PendingAudience != nil && len(state.PendingAudience) > 0 {
+		targetLanguages = strings.Join(state.PendingAudience, ",")
+	}
+	if state.IsEditing {
+		ad, adErr := database.Q().GetAutoSendAd(context.Background())
+		if adErr == nil {
+			targetLanguages = ad.TargetLanguages
+		}
+	}
+
 	err := database.Q().UpdateAutoSendAd(
 		context.Background(),
 		database.UpdateAutoSendAdParams{
-			TextContent:  textContent,
-			MediaType:    mediaType,
-			MediaFileID:  mediaFileID,
-			Caption:      caption,
-			Buttons:      buttonsJSON,
-			IsActive:     false, // Don't auto-activate, admin must enable manually
+			TextContent:     textContent,
+			MediaType:       mediaType,
+			MediaFileID:     mediaFileID,
+			Caption:         caption,
+			Buttons:         buttonsJSON,
+			IsActive:        false,
+			TargetLanguages: targetLanguages,
 		},
 	)
 	if err != nil {

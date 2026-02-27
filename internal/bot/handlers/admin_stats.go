@@ -183,8 +183,14 @@ func formatStatsMessage(period string) (string, error) {
 		successRate = float64(musicStats.SongRecognitionSuccess) / float64(musicStats.AnalyzeSongPresses) * 100
 	}
 
-	// Get auto-send ad statistics
+	// Get auto-send ad statistics (show 0 when no autosend ad is configured)
 	autosendStats := statistics.GetAutoSendAdStatistics()
+	ad, _ := database.Q().GetAutoSendAd(ctx)
+	hasAutosendAd := ad.IsActive && ((ad.TextContent.Valid && ad.TextContent.String != "") ||
+		(ad.MediaType.Valid && ad.MediaType.String != "none" && ad.MediaFileID.Valid && ad.MediaFileID.String != ""))
+	if !hasAutosendAd {
+		autosendStats = statistics.AutoSendAdStatistics{}
+	}
 
 	// Get downloads by extractor/source (all time)
 	downloadsBySource, _ := database.Q().GetDownloadStatsBySource(ctx, pgtype.Timestamptz{

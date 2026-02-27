@@ -15,12 +15,15 @@ import (
 
 // BroadcastState stores the broadcast state for each admin
 type BroadcastState struct {
+	// Audience: nil or empty = all; else e.g. ["uz"], ["ru"], ["uz","ru"]
+	TargetLanguages []string
+
 	// Draft fields - updated by HandleBroadcastInput
 	DraftText      string
 	DraftMediaType string // "photo", "video", "document", or ""
 	DraftMediaFileID string
 	DraftButtons   []BroadcastButton
-	
+
 	// Final fields - committed from Draft when Preview is pressed
 	Text           string
 	MediaType      string // "photo", "video", "document", or ""
@@ -47,12 +50,12 @@ func AdminBroadcastHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Initialize broadcast state only if it doesn't exist
 	adminID := ctx.EffectiveUser.Id
-		broadcastMutex.Lock()
+	broadcastMutex.Lock()
 	_, exists := broadcastStates[adminID]
 	if !exists {
 		broadcastStates[adminID] = &BroadcastState{
+			TargetLanguages:  nil,
 			DraftText:        "",
 			DraftMediaType:   "",
 			DraftMediaFileID: "",
@@ -62,16 +65,14 @@ func AdminBroadcastHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			MediaFileID:      "",
 			Buttons:          []BroadcastButton{},
 		}
-		}
-		broadcastMutex.Unlock()
+	}
+	broadcastMutex.Unlock()
 
 	text := `📢 <b>Reklama Yuborish</b>
 
-Barcha foydalanuvchilarga yuboriladigan xabarni yuboring.
+Avval auditoriyani tanlang (til bo'yicha), keyin xabarni yuboring.`
 
-Yuborilgan xabar (matn, media, tugmalar) barcha foydalanuvchilarga yuboriladi.`
-
-	keyboard := getBroadcastMainKeyboard()
+	keyboard := getBroadcastAudienceKeyboard()
 
 	ctx.CallbackQuery.Answer(bot, nil)
 	ctx.EffectiveMessage.EditText(
@@ -79,6 +80,82 @@ Yuborilgan xabar (matn, media, tugmalar) barcha foydalanuvchilarga yuboriladi.`
 		&gotgbot.EditMessageTextOpts{
 			ReplyMarkup: keyboard,
 			ParseMode:  gotgbot.ParseModeHTML,
+		},
+	)
+	return nil
+}
+
+// AdminBroadcastAudienceHandler sets audience (language) and shows the broadcast compose screen
+func AdminBroadcastAudienceHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	ok := util.IsBotAdmin(ctx)
+	if !ok {
+		return ext.EndGroups
+	}
+	if ctx.CallbackQuery == nil {
+		return ext.EndGroups
+	}
+	data := ctx.CallbackQuery.Data
+	const prefix = "admin:broadcast:audience:"
+	if !strings.HasPrefix(data, prefix) {
+		return ext.EndGroups
+	}
+	audience := strings.TrimPrefix(data, prefix)
+
+	adminID := ctx.EffectiveUser.Id
+	broadcastMutex.Lock()
+	state, exists := broadcastStates[adminID]
+	if !exists {
+		state = &BroadcastState{
+			TargetLanguages:  nil,
+			DraftText:        "",
+			DraftMediaType:   "",
+			DraftMediaFileID: "",
+			DraftButtons:     []BroadcastButton{},
+			Text:             "",
+			MediaType:        "",
+			MediaFileID:      "",
+			Buttons:          []BroadcastButton{},
+		}
+		broadcastStates[adminID] = state
+	}
+	switch audience {
+	case "all":
+		state.TargetLanguages = nil
+	case "uz":
+		state.TargetLanguages = []string{"uz"}
+	case "ru":
+		state.TargetLanguages = []string{"ru"}
+	case "en":
+		state.TargetLanguages = []string{"en"}
+	case "uz_ru":
+		state.TargetLanguages = []string{"uz", "ru"}
+	case "uz_en":
+		state.TargetLanguages = []string{"uz", "en"}
+	case "ru_en":
+		state.TargetLanguages = []string{"ru", "en"}
+	default:
+		state.TargetLanguages = nil
+	}
+	targetCopy := make([]string, len(state.TargetLanguages))
+	copy(targetCopy, state.TargetLanguages)
+	broadcastMutex.Unlock()
+
+	audienceLabel := "Barcha foydalanuvchilar"
+	if len(targetCopy) > 0 {
+		audienceLabel = strings.Join(targetCopy, ", ") + " tillari"
+	}
+	text := fmt.Sprintf(`📢 <b>Reklama Yuborish</b>
+
+<b>Auditoriya:</b> %s
+
+Xabarni yuboring (matn, media, tugmalar). Yuborilgan xabar tanlangan auditoriyaga yuboriladi.`, audienceLabel)
+
+	ctx.CallbackQuery.Answer(bot, nil)
+	ctx.EffectiveMessage.EditText(
+		bot, text,
+		&gotgbot.EditMessageTextOpts{
+			ReplyMarkup: getBroadcastMainKeyboard(),
+			ParseMode:   gotgbot.ParseModeHTML,
 		},
 	)
 	return nil
@@ -433,8 +510,15 @@ func AdminBroadcastConfirmHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return nil
 	}
 
-	// Get all private chats
-	chats, err := getAllPrivateChats(context.Background())
+	// Get private chats (filter by audience language if set)
+	var langs []string
+	broadcastMutex.RLock()
+	if state.TargetLanguages != nil {
+		langs = make([]string, len(state.TargetLanguages))
+		copy(langs, state.TargetLanguages)
+	}
+	broadcastMutex.RUnlock()
+	chats, err := getPrivateChatsByLanguages(context.Background(), langs)
 	if err != nil {
 		ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
 			Text:      fmt.Sprintf("Error getting users: %v", err),
@@ -720,13 +804,37 @@ func splitButtonInput(text string) []string {
 	return nil
 }
 
-func getAllPrivateChats(ctx context.Context) ([]int64, error) {
-	rows, err := database.Conn().Query(ctx, "SELECT chat_id FROM chat WHERE type = 'private'")
+// getPrivateChatsByLanguages returns private chat IDs. If langs is nil or empty, returns all; otherwise only chats with settings.language in langs.
+func getPrivateChatsByLanguages(ctx context.Context, langs []string) ([]int64, error) {
+	if len(langs) == 0 {
+		rows, err := database.Conn().Query(ctx, "SELECT chat_id FROM chat WHERE type = 'private'")
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var chatIDs []int64
+		for rows.Next() {
+			var chatID int64
+			if err := rows.Scan(&chatID); err != nil {
+				continue
+			}
+			chatIDs = append(chatIDs, chatID)
+		}
+		return chatIDs, rows.Err()
+	}
+	// Build IN clause to avoid pgx array type issues
+	placeholders := make([]string, len(langs))
+	args := make([]interface{}, len(langs))
+	for i := range langs {
+		placeholders[i] = fmt.Sprintf("$%d", i+1)
+		args[i] = langs[i]
+	}
+	query := "SELECT c.chat_id FROM chat c JOIN settings s ON s.chat_id = c.chat_id WHERE c.type = 'private' AND s.language IN (" + strings.Join(placeholders, ",") + ")"
+	rows, err := database.Conn().Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-
 	var chatIDs []int64
 	for rows.Next() {
 		var chatID int64
@@ -736,6 +844,32 @@ func getAllPrivateChats(ctx context.Context) ([]int64, error) {
 		chatIDs = append(chatIDs, chatID)
 	}
 	return chatIDs, rows.Err()
+}
+
+func getBroadcastAudienceKeyboard() gotgbot.InlineKeyboardMarkup {
+	return gotgbot.InlineKeyboardMarkup{
+		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
+			{
+				{Text: "🌐 Hammasi", CallbackData: "admin:broadcast:audience:all"},
+			},
+			{
+				{Text: "🇺🇿 UZ", CallbackData: "admin:broadcast:audience:uz"},
+				{Text: "🇷🇺 RU", CallbackData: "admin:broadcast:audience:ru"},
+				{Text: "🇬🇧 EN", CallbackData: "admin:broadcast:audience:en"},
+			},
+			{
+				{Text: "UZ + RU", CallbackData: "admin:broadcast:audience:uz_ru"},
+				{Text: "UZ + EN", CallbackData: "admin:broadcast:audience:uz_en"},
+				{Text: "RU + EN", CallbackData: "admin:broadcast:audience:ru_en"},
+			},
+			{
+				{
+					Text:         "⬅️ Admin Panelga Qaytish",
+					CallbackData: "admin:panel",
+				},
+			},
+		},
+	}
 }
 
 func getBroadcastMainKeyboard() gotgbot.InlineKeyboardMarkup {
