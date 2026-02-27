@@ -129,3 +129,32 @@ func (q *Queries) DeleteUserPlaylistItem(ctx context.Context, arg DeleteUserPlay
 	_, err := q.db.Exec(ctx, deleteUserPlaylistItem, arg.ID, arg.UserID)
 	return err
 }
+
+const getPlaylistStatsByUser = `-- name: GetPlaylistStatsByUser :many
+SELECT user_id, COUNT(*)::BIGINT AS song_count
+FROM user_playlist
+GROUP BY user_id
+ORDER BY song_count DESC;
+`
+
+type GetPlaylistStatsByUserRow struct {
+	UserID    int64
+	SongCount int64
+}
+
+func (q *Queries) GetPlaylistStatsByUser(ctx context.Context) ([]GetPlaylistStatsByUserRow, error) {
+	rows, err := q.db.Query(ctx, getPlaylistStatsByUser)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetPlaylistStatsByUserRow
+	for rows.Next() {
+		var i GetPlaylistStatsByUserRow
+		if err := rows.Scan(&i.UserID, &i.SongCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	return items, rows.Err()
+}

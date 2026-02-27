@@ -54,8 +54,9 @@ Kerakli bo'limni tanlang:`,
 
 	keyboard := getAdminMainKeyboard()
 
-	// Stop stats auto-update when returning to admin panel
+	// Stop stats and playlist stats auto-update when returning to admin panel
 	stopStatsAutoUpdate()
+	stopPlaylistStatsAutoUpdate()
 
 	if ctx.Message != nil {
 		ctx.EffectiveMessage.Reply(
@@ -586,6 +587,12 @@ func getAdminMainKeyboard() gotgbot.InlineKeyboardMarkup {
 				{
 					Text:         "📊 Statistika",
 					CallbackData: "admin:stats",
+				},
+			},
+			{
+				{
+					Text:         "📋 Playlist statistikasi",
+					CallbackData: "admin:playlist_stats",
 				},
 			},
 			{

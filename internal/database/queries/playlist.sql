@@ -26,3 +26,9 @@ ORDER BY created_at DESC;
 -- name: DeleteUserPlaylistItem :exec
 DELETE FROM user_playlist
 WHERE id = $1 AND user_id = $2;
+
+-- name: GetPlaylistStatsByUser :many
+SELECT user_id, COUNT(*)::BIGINT AS song_count
+FROM user_playlist
+GROUP BY user_id
+ORDER BY song_count DESC;
