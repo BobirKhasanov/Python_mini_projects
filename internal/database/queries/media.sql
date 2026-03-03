@@ -94,3 +94,7 @@ SELECT
     height,
     bitrate
 FROM media_format WHERE item_id = @item_id;
+
+-- name: DeleteExpiredMedia :exec
+DELETE FROM media
+WHERE created_at < NOW() - INTERVAL '1 year';

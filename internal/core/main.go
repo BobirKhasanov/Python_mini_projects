@@ -1,6 +1,10 @@
 package core
 
 import (
+	"context"
+	"sync"
+	"time"
+
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
 	"github.com/govdbot/govd/internal/config"
@@ -10,6 +14,13 @@ import (
 	"github.com/govdbot/govd/internal/models"
 	"github.com/govdbot/govd/internal/util"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
+)
+
+var (
+	cacheCleanupMu    sync.Mutex
+	lastCacheCleanup  time.Time
+	cacheCleanupEvery = 24 * time.Hour
+	cacheTTL          = 365 * 24 * time.Hour // 1 year
 )
 
 func HandleDownloadTask(
@@ -85,6 +96,7 @@ func HandleDownloadTask(
 // to prevent duplicate downloads
 func executeDownload(extractorCtx *models.ExtractorContext, isInline bool) (*models.TaskResult, error) {
 	if config.Env.Caching {
+		maybeCleanupExpiredMedia()
 		task, err := taskFromDatabase(extractorCtx)
 		if err == nil {
 			if isInline && len(task.Media.Items) > 1 {
@@ -186,4 +198,31 @@ func validateFormat(fmt *models.MediaFormat) error {
 		return util.ErrDurationTooLong
 	}
 	return nil
+}
+
+func maybeCleanupExpiredMedia() {
+	cacheCleanupMu.Lock()
+	defer cacheCleanupMu.Unlock()
+
+	if !config.Env.Caching {
+		return
+	}
+
+	now := time.Now()
+	if !lastCacheCleanup.IsZero() && now.Sub(lastCacheCleanup) < cacheCleanupEvery {
+		return
+	}
+
+	lastCacheCleanup = now
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+
+		if err := database.Q().DeleteExpiredMedia(ctx); err != nil {
+			logger.L.Warnf("failed to delete expired cached media: %v", err)
+		} else {
+			logger.L.Debugf("expired cached media cleanup completed")
+		}
+	}()
 }
