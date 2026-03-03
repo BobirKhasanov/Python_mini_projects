@@ -187,15 +187,23 @@ func IncrementCaptionButtonPresses(ctx context.Context) {
 	musicStats.mu.Unlock()
 }
 
-// dailyResetScheduler resets statistics daily at midnight
+// dailyResetScheduler resets statistics daily at midnight Latvian (Europe/Riga) time
 func dailyResetScheduler() {
+	rigaLocation, err := time.LoadLocation("Europe/Riga")
+	if err != nil {
+		logger.L.Warnf("Failed to load Europe/Riga timezone for music stats reset, using UTC: %v", err)
+		rigaLocation = time.UTC
+	}
 	for {
 		now := time.Now()
-		// Calculate next midnight
-		nextMidnight := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
+		nowInRiga := now.In(rigaLocation)
+		// Next midnight in Riga
+		nextMidnight := time.Date(nowInRiga.Year(), nowInRiga.Month(), nowInRiga.Day()+1, 0, 0, 0, 0, rigaLocation)
 		durationUntilMidnight := nextMidnight.Sub(now)
-		
-		logger.L.Infof("Music statistics will reset at midnight (in %v)", durationUntilMidnight)
+		if durationUntilMidnight <= 0 {
+			durationUntilMidnight += 24 * time.Hour
+		}
+		logger.L.Infof("Music statistics will reset at midnight Riga (in %v)", durationUntilMidnight)
 		
 		// Wait until midnight
 		time.Sleep(durationUntilMidnight)
@@ -205,7 +213,7 @@ func dailyResetScheduler() {
 		if err := database.Q().ResetMusicStatistics(ctx); err != nil {
 			logger.L.Errorf("Failed to reset music statistics: %v", err)
 		} else {
-			logger.L.Infof("Music statistics reset at midnight")
+			logger.L.Infof("Music statistics reset at midnight (Riga)")
 			
 			// Reload stats after reset
 			loadMusicStats()
