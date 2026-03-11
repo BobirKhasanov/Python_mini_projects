@@ -96,14 +96,6 @@ func ParseGQLMedia(ctx *models.ExtractorContext, data *Media) (*models.Media, er
 			Width:        data.Dimensions.Width,
 			Height:       data.Dimensions.Height,
 		})
-		if data.AudioURL != "" {
-			item.AddFormats(&models.MediaFormat{
-				FormatID:   "audio",
-				Type:       database.MediaTypeAudio,
-				AudioCodec: database.MediaCodecAac,
-				URL:        []string{data.AudioURL},
-			})
-		}
 	case "GraphImage", "XDTGraphImage":
 		item := media.NewItem()
 		item.AddFormats(&models.MediaFormat{
@@ -129,14 +121,6 @@ func ParseGQLMedia(ctx *models.ExtractorContext, data *Media) (*models.Media, er
 						Width:        node.Dimensions.Width,
 						Height:       node.Dimensions.Height,
 					})
-					if node.AudioURL != "" {
-						item.AddFormats(&models.MediaFormat{
-							FormatID:   "audio",
-							Type:       database.MediaTypeAudio,
-							AudioCodec: database.MediaCodecAac,
-							URL:        []string{node.AudioURL},
-						})
-					}
 				case "GraphImage", "XDTGraphImage":
 					item.AddFormats(&models.MediaFormat{
 						FormatID: "image",
