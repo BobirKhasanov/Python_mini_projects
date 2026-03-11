@@ -19,6 +19,10 @@ var (
 		ID:    "ErrorMessage",
 		Other: "an error occurred, please try again later",
 	}
+	ErrorVideoTooLarge50MB = &i18n.Message{
+		ID:    "ErrorVideoTooLarge50MB",
+		Other: "The video you want to save is larger than 50 MB. Therefore, this video is not available for download.",
+	}
 	AddedToGroupMessage = &i18n.Message{
 		ID:    "AddedToGroupMessage",
 		Other: "thank you for adding me! use /settings command to configure the bot for this group",

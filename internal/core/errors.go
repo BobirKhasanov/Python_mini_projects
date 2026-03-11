@@ -49,6 +49,17 @@ func HandleError(
 		return
 	}
 
+	// Special case: Telegram rejected media as too large (Request Entity Too Large / 413)
+	if isTelegramEntityTooLarge(err) {
+		sendErrorMessage(
+			b, ctx, "",
+			localizer.T(&i18n.LocalizeConfig{
+				MessageID: localization.ErrorVideoTooLarge50MB.ID,
+			}),
+		)
+		return
+	}
+
 	errorID := util.HashedError(err)
 
 	extractorCtx.Errorf("unexpected error: [%s] %v", errorID, err)
@@ -75,6 +86,13 @@ func isChatWriteForbidden(err error) bool {
 
 func isPermissionDenied(err error) bool {
 	return strings.Contains(err.Error(), "not enough rights")
+}
+
+func isTelegramEntityTooLarge(err error) bool {
+	errStr := strings.ToLower(err.Error())
+	return strings.Contains(errStr, "request entity too large") ||
+		strings.Contains(errStr, "entity too large") ||
+		strings.Contains(errStr, "413")
 }
 
 func asBotError(err error) *util.Error {
