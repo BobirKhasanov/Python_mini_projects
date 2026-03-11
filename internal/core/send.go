@@ -87,11 +87,11 @@ func SendFormats(
 
 	var sentMessages []gotgbot.Message
 
-	// TikTok and Pinterest: use govd-style sending (media group only, chunk by 10, no 50MB cap) so large videos work
+	// TikTok and Pinterest: use govd-style sending for multi-item media groups (chunk by 10, no 50MB cap)
 	useGovdStyle := extractorCtx.Extractor.ID == "tiktok" || extractorCtx.Extractor.ID == "pinterest"
 
-	// If single video, send with music recognition button (works for both cached and new videos) — skip for TikTok/Pinterest
-	if !useGovdStyle && len(formats) == 1 && formats[0].Format.Type == database.MediaTypeVideo {
+	// If single video, always send with music recognition + caption buttons (for all extractors)
+	if len(formats) == 1 && formats[0].Format.Type == database.MediaTypeVideo {
 		format := formats[0]
 		
 		util.SendMediaAction(bot, chatID, format.Format.Type)
