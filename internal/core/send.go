@@ -87,8 +87,11 @@ func SendFormats(
 
 	var sentMessages []gotgbot.Message
 
-	// If single video, send with music recognition button (works for both cached and new videos)
-	if len(formats) == 1 && formats[0].Format.Type == database.MediaTypeVideo {
+	// TikTok and Pinterest: use govd-style sending (media group only, chunk by 10, no 50MB cap) so large videos work
+	useGovdStyle := extractorCtx.Extractor.ID == "tiktok" || extractorCtx.Extractor.ID == "pinterest"
+
+	// If single video, send with music recognition button (works for both cached and new videos) — skip for TikTok/Pinterest
+	if !useGovdStyle && len(formats) == 1 && formats[0].Format.Type == database.MediaTypeVideo {
 		format := formats[0]
 		
 		util.SendMediaAction(bot, chatID, format.Format.Type)
@@ -230,64 +233,86 @@ func SendFormats(
 
 		sentMessages = append(sentMessages, *msg)
 	} else {
-		// Multiple media items - send as media group
-		// Telegram allows up to 10 items per media group
-		// Split into batches respecting the 10-item limit and 50MB size limit
-		const batchSize = 10 // Telegram's maximum items per media group
-		const maxBatchSizeBytes = 48 * 1024 * 1024 // 48 MB (safety margin below 50MB limit)
-		
 		localizer := localization.New(chat.Language)
 		carouselCaption := localizer.T(&i18n.LocalizeConfig{
 			MessageID: localization.DownloadedViaBotCaption.ID,
 		})
-		
-		var batches [][]*models.DownloadedFormat
-		var currentBatch []*models.DownloadedFormat
-		var currentBatchSize int64
 
-		for _, f := range formats {
-			// Get file size
-			var fileSize int64
-			if f.FilePath != "" {
-				if info, err := os.Stat(f.FilePath); err == nil {
-					fileSize = info.Size()
+		if useGovdStyle {
+			// govd-style: chunk by 10 only, no 50MB limit — for TikTok/Pinterest large videos
+			mediaGroupChunks := slices.Collect(slices.Chunk(formats, 10))
+			for _, chunk := range mediaGroupChunks {
+				var inputMediaList []gotgbot.InputMedia
+				for i, f := range chunk {
+					var caption string
+					if i == 0 {
+						caption = carouselCaption
+					}
+					inputMedia, err := f.Format.GetInputMedia(
+						f.FilePath, f.ThumbnailFilePath,
+						caption, options.IsSpoiler,
+					)
+					if err != nil {
+						return nil, fmt.Errorf("failed to get input media: %w", err)
+					}
+					inputMediaList = append(inputMediaList, inputMedia)
+				}
+				util.SendMediaAction(bot, chatID, chunk[0].Format.Type)
+				msgs, err := bot.SendMediaGroup(chatID, inputMediaList, messageOptions)
+				if err != nil {
+					return nil, fmt.Errorf("failed to send media group: %w", err)
+				}
+				if options.Delete && ctx.Message != nil {
+					go func(messages []gotgbot.Message) {
+						for _, m := range messages {
+							m.Delete(bot, nil)
+						}
+					}(msgs)
+				}
+				sentMessages = append(sentMessages, msgs...)
+			}
+		} else {
+			// Multiple media items - send as media group with 10-item and 50MB batch limits
+			const batchSize = 10
+			const maxBatchSizeBytes = 48 * 1024 * 1024 // 48 MB (safety margin below 50MB limit)
+
+			var batches [][]*models.DownloadedFormat
+			var currentBatch []*models.DownloadedFormat
+			var currentBatchSize int64
+
+			for _, f := range formats {
+				var fileSize int64
+				if f.FilePath != "" {
+					if info, err := os.Stat(f.FilePath); err == nil {
+						fileSize = info.Size()
+					} else if f.Format != nil {
+						fileSize = f.Format.FileSize
+					}
 				} else if f.Format != nil {
-					// Fallback to format file size if available
 					fileSize = f.Format.FileSize
 				}
-			} else if f.Format != nil {
-				fileSize = f.Format.FileSize
+
+				if currentBatchSize+fileSize > maxBatchSizeBytes && len(currentBatch) > 0 {
+					batches = append(batches, currentBatch)
+					currentBatch = []*models.DownloadedFormat{f}
+					currentBatchSize = fileSize
+				} else if len(currentBatch) >= batchSize {
+					batches = append(batches, currentBatch)
+					currentBatch = []*models.DownloadedFormat{f}
+					currentBatchSize = fileSize
+				} else {
+					currentBatch = append(currentBatch, f)
+					currentBatchSize += fileSize
+				}
+			}
+			if len(currentBatch) > 0 {
+				batches = append(batches, currentBatch)
+			}
+			if len(batches) == 0 {
+				batches = slices.Collect(slices.Chunk(formats, batchSize))
 			}
 
-			// Check if adding this file would exceed size limit
-			if currentBatchSize+fileSize > maxBatchSizeBytes && len(currentBatch) > 0 {
-				// Start a new batch due to size
-				batches = append(batches, currentBatch)
-				currentBatch = []*models.DownloadedFormat{f}
-				currentBatchSize = fileSize
-			} else if len(currentBatch) >= batchSize {
-				// Start a new batch due to count (up to 10 items per batch, Telegram's limit)
-				batches = append(batches, currentBatch)
-				currentBatch = []*models.DownloadedFormat{f}
-				currentBatchSize = fileSize
-			} else {
-				// Add to current batch
-				currentBatch = append(currentBatch, f)
-				currentBatchSize += fileSize
-			}
-		}
-
-		// Add the last batch if it has items
-		if len(currentBatch) > 0 {
-			batches = append(batches, currentBatch)
-		}
-
-		// If no batches created (shouldn't happen), fall back to count-based chunking
-		if len(batches) == 0 {
-			batches = slices.Collect(slices.Chunk(formats, batchSize))
-		}
-
-		for _, chunk := range batches {
+			for _, chunk := range batches {
 			var inputMediaList []gotgbot.InputMedia
 			for i, f := range chunk {
 				var caption string
@@ -382,6 +407,7 @@ func SendFormats(
 			}
 
 			sentMessages = append(sentMessages, msgs...)
+			}
 		}
 	}
 	if len(sentMessages) == 0 {
