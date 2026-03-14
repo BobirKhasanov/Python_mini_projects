@@ -668,7 +668,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		audioPath := filepath.Join(tempDir, "audio.%(ext)s")
 		logger.L.Infof("Downloading audio from: %s", songURL)
 
-		// Single client + optional cookies (same as 66a9268); prefer 128k for faster/smaller
+		// Same as 66a9268: single android client, optional cookies
 		bypass := buildYtDlpBypassArgs()
 		runYtDlp := func(extraArgs ...string) ([]byte, error) {
 			args := append(append([]string{}, bypass...), extraArgs...)
@@ -676,11 +676,11 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			return exec.Command("yt-dlp", args...).CombinedOutput()
 		}
 		output, err := runYtDlp(
-			"-f", "bestaudio[abr<=128]/bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio/best",
+			"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
 			"--no-playlist", "--embed-metadata", "--no-warnings",
 		)
 		if err != nil {
-			logger.L.Warnf("yt-dlp direct download failed, trying with conversion (128k): %v", err)
+			logger.L.Warnf("yt-dlp direct download failed, trying with conversion: %v, output: %s", err, string(output))
 			output, err = runYtDlp(
 				"-f", "bestaudio/best", "-x",
 				"--audio-format", "m4a", "--audio-quality", "128K",
