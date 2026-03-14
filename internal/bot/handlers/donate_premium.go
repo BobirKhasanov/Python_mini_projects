@@ -187,6 +187,13 @@ func SuccessfulPaymentHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	payment := ctx.Message.SuccessfulPayment
 	payload := payment.InvoicePayload
 	chatID := ctx.EffectiveChat.Id
+	userID := chatID
+	if ctx.Message.From != nil {
+		userID = ctx.Message.From.Id
+	} else if ctx.EffectiveUser != nil {
+		userID = ctx.EffectiveUser.Id
+	}
+	amountStars := int32(payment.TotalAmount)
 
 	chat, _ := util.ChatFromContext(ctx)
 	lang := "en"
@@ -200,7 +207,7 @@ func SuccessfulPaymentHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		// payload is "premium:<chat_id>"
 		until := time.Now().Add(premiumDuration)
 		err := database.Q().SetPremiumUntil(context.Background(), database.SetPremiumUntilParams{
-			ChatID: chatID,
+			ChatID:       chatID,
 			PremiumUntil: pgtype.Timestamptz{Time: until, Valid: true},
 		})
 		if err != nil {
@@ -208,9 +215,23 @@ func SuccessfulPaymentHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			_, _ = bot.SendMessage(chatID, localization.ErrorMessage.Other, nil)
 			return nil
 		}
+		_, _ = database.Q().InsertPaymentLog(context.Background(), database.InsertPaymentLogParams{
+			ChatID:       chatID,
+			UserID:       userID,
+			Type:         "premium",
+			AmountStars:  amountStars,
+			PremiumStart: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+			PremiumEnd:   pgtype.Timestamptz{Time: until, Valid: true},
+		})
 		msg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.ThankYouPremium.ID})
 		_, _ = bot.SendMessage(chatID, msg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeHTML})
 	case strings.HasPrefix(payload, payloadPrefixDonate):
+		_, _ = database.Q().InsertPaymentLog(context.Background(), database.InsertPaymentLogParams{
+			ChatID:      chatID,
+			UserID:      userID,
+			Type:        "donate",
+			AmountStars: amountStars,
+		})
 		msg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.ThankYouDonate.ID})
 		_, _ = bot.SendMessage(chatID, msg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeHTML})
 	default:

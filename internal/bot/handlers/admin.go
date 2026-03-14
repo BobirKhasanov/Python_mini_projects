@@ -597,6 +597,12 @@ func getAdminMainKeyboard() gotgbot.InlineKeyboardMarkup {
 			},
 			{
 				{
+					Text:         "💝 To'lovlar (Donations / Premium)",
+					CallbackData: "admin:payments",
+				},
+			},
+			{
+				{
 					Text:         "📢 Reklama Yuborish",
 					CallbackData: "admin:broadcast",
 				},
