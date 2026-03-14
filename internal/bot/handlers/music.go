@@ -672,30 +672,19 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		runYtDlp := func(extraArgs ...string) ([]byte, error) {
 			args := append(append([]string{}, bypass...), extraArgs...)
 			args = append(args, "-o", audioPath, songURL)
-			out, err := exec.Command("yt-dlp", args...).CombinedOutput()
-			if err != nil {
-				logger.L.Warnf("yt-dlp attempt failed: %v\noutput: %s", err, string(out))
-			}
-			return out, err
+			return exec.Command("yt-dlp", args...).CombinedOutput()
 		}
 
-		// Try 1: audio-only, extract to mp3 (avoids ffmpeg m4a conversion; web_creator uses its own headers)
 		output, err := runYtDlp(
-			"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio/best",
-			"-x", "--audio-format", "mp3", "--audio-quality", "128K",
+			"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
+			"--no-playlist", "--embed-metadata", "--no-warnings",
 		)
 		if err != nil {
-			// Try 2: download best audio container as-is (no -x; useful if ffmpeg missing)
+			logger.L.Warnf("yt-dlp direct download failed, trying with conversion: %v, output: %s", err, string(output))
 			output, err = runYtDlp(
-				"-f", "bestaudio[ext=m4a]/bestaudio/best",
-			)
-		}
-		if err != nil {
-			// Try 3: last resort — mweb client, any format, extract to mp3
-			output, err = runYtDlp(
-				"--extractor-args", "youtube:player_client=mweb",
-				"-f", "best",
-				"-x", "--audio-format", "mp3",
+				"-f", "bestaudio/best", "-x",
+				"--audio-format", "m4a", "--audio-quality", "128K",
+				"--no-playlist", "--embed-metadata", "--no-warnings",
 			)
 		}
 		if err != nil {
@@ -929,20 +918,12 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	return ext.EndGroups
 }
 
-// buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass. No UA/Referer — web_creator sends its own; overriding can cause 403.
+// buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass (single client, same as 329eec3).
 func buildYtDlpBypassArgs() []string {
-	extractorArgs := "youtube:player_client=web_creator,tv_embedded"
-	if config.Env.YTDLPPotBgutilBaseURL != "" {
-		extractorArgs += ";getpot_bgutil_baseurl=" + config.Env.YTDLPPotBgutilBaseURL
-	}
 	args := []string{
-		"--extractor-args", extractorArgs,
-		"--retries", "3",
-		"--fragment-retries", "3",
-		"--no-part",
-		"--no-playlist",
-		"--embed-metadata",
-		"--no-warnings",
+		"--extractor-args", "youtube:player_client=android",
+		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+		"--add-header", "Referer:https://www.youtube.com/",
 	}
 	if config.Env.YouTubeCookies != "" {
 		args = append(args, "--cookies", config.Env.YouTubeCookies)
