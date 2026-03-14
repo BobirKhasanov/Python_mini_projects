@@ -248,3 +248,27 @@ other = "Ваш плейлист"
 
 [PlaylistTotalCount]
 other = "Всего: %d"
+
+[PremiumTitle]
+other = "⭐ Премиум подписка"
+[PremiumBenefit1]
+other = "✅ Без рекламы в боте"
+[PremiumBenefit2]
+other = "✅ Без обязательных подписок"
+[PremiumBenefit3]
+other = "✅ Без рассылок и уведомлений"
+[PremiumEnjoy]
+other = "Удобно пользуйтесь ботом!"
+[PremiumButton]
+other = "⭐ 99 - 1 месяц"
+[ThankYouPremium]
+other = "Спасибо! Теперь вы премиум пользователь. Реклама показываться не будет."
+[AlreadyPremium]
+other = "У вас уже есть активная премиум подписка."
+
+[DonateMessage]
+other = "Поддержите разработку бота с помощью Telegram Stars. Спасибо!"
+[DonateButton]
+other = "⭐ Пожертвовать"
+[ThankYouDonate]
+other = "Спасибо за ваше пожертвование!"

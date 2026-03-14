@@ -7,6 +7,8 @@ package database
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const addDisabledExtractor = `-- name: AddDisabledExtractor :exec
@@ -115,5 +117,36 @@ WHERE chat_id = $1
 
 func (q *Queries) ToggleChatSilentMode(ctx context.Context, chatID int64) error {
 	_, err := q.db.Exec(ctx, toggleChatSilentMode, chatID)
+	return err
+}
+
+const getPremiumUntil = `-- name: GetPremiumUntil :one
+SELECT premium_until FROM settings WHERE chat_id = $1
+`
+
+type GetPremiumUntilRow struct {
+	PremiumUntil pgtype.Timestamptz
+}
+
+func (q *Queries) GetPremiumUntil(ctx context.Context, chatID int64) (GetPremiumUntilRow, error) {
+	row := q.db.QueryRow(ctx, getPremiumUntil, chatID)
+	var i GetPremiumUntilRow
+	err := row.Scan(&i.PremiumUntil)
+	return i, err
+}
+
+const setPremiumUntil = `-- name: SetPremiumUntil :exec
+UPDATE settings
+SET premium_until = $1, updated_at = CURRENT_TIMESTAMP
+WHERE chat_id = $2
+`
+
+type SetPremiumUntilParams struct {
+	PremiumUntil pgtype.Timestamptz
+	ChatID       int64
+}
+
+func (q *Queries) SetPremiumUntil(ctx context.Context, arg SetPremiumUntilParams) error {
+	_, err := q.db.Exec(ctx, setPremiumUntil, arg.PremiumUntil, arg.ChatID)
 	return err
 }

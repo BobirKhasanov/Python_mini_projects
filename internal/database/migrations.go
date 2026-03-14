@@ -27,14 +27,17 @@ func openDB() (*sql.DB, error) {
 }
 
 func runMigrations() {
-	db, err := openDB()
-	if err != nil {
-		logger.L.Fatalf("failed to open database: %v", err)
-	}
-	defer db.Close()
-
-	err = goose.Up(db, "migrations")
-	if err != nil {
+	if err := RunMigrations(); err != nil {
 		logger.L.Fatalf("failed to run migrations: %v", err)
 	}
+}
+
+// RunMigrations applies all pending migrations. Can be called from a dedicated migrate command.
+func RunMigrations() error {
+	db, err := openDB()
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	return goose.Up(db, "migrations")
 }

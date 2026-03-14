@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/govdbot/govd/internal/database"
@@ -24,6 +25,13 @@ func SendAutoSendAd(bot *gotgbot.Bot, chatID int64, chatLanguage string) error {
 	if !ad.IsActive {
 		logger.L.Debugf("Auto-send ad is not active, skipping send to chat %d", chatID)
 		return nil // Ad is not active, don't send
+	}
+
+	// Skip ads for premium users
+	premiumRow, err := database.Q().GetPremiumUntil(context.Background(), chatID)
+	if err == nil && premiumRow.PremiumUntil.Valid && premiumRow.PremiumUntil.Time.After(time.Now()) {
+		logger.L.Debugf("Chat %d is premium, skipping auto-send ad", chatID)
+		return nil
 	}
 
 	// Audience filter: empty target_languages = all; otherwise only send if chat language is in the list

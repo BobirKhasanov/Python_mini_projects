@@ -267,4 +267,52 @@ var (
 		ID:    "PlaylistTotalCount",
 		Other: "Total: %d",
 	}
+
+	// Premium
+	PremiumTitle = &i18n.Message{
+		ID:    "PremiumTitle",
+		Other: "⭐ Premium subscription",
+	}
+	PremiumBenefit1 = &i18n.Message{
+		ID:    "PremiumBenefit1",
+		Other: "✅ No ads in the bot",
+	}
+	PremiumBenefit2 = &i18n.Message{
+		ID:    "PremiumBenefit2",
+		Other: "✅ No mandatory subscriptions",
+	}
+	PremiumBenefit3 = &i18n.Message{
+		ID:    "PremiumBenefit3",
+		Other: "✅ No broadcast messages and notifications",
+	}
+	PremiumEnjoy = &i18n.Message{
+		ID:    "PremiumEnjoy",
+		Other: "Use the bot conveniently!",
+	}
+	PremiumButton = &i18n.Message{
+		ID:    "PremiumButton",
+		Other: "⭐ 99 - 1 month",
+	}
+	ThankYouPremium = &i18n.Message{
+		ID:    "ThankYouPremium",
+		Other: "Thank you! You are now a premium user. Ads will not be shown.",
+	}
+	AlreadyPremium = &i18n.Message{
+		ID:    "AlreadyPremium",
+		Other: "You already have an active premium subscription.",
+	}
+
+	// Donate
+	DonateMessage = &i18n.Message{
+		ID:    "DonateMessage",
+		Other: "Support the bot development with Telegram Stars. Thank you!",
+	}
+	DonateButton = &i18n.Message{
+		ID:    "DonateButton",
+		Other: "⭐ Donate",
+	}
+	ThankYouDonate = &i18n.Message{
+		ID:    "ThankYouDonate",
+		Other: "Thank you for your donation!",
+	}
 )

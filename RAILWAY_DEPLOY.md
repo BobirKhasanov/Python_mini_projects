@@ -20,6 +20,9 @@ Set these in Railway dashboard:
 - `SHAZAMIO_SERVICE_URL` - URL of the Shazamio HTTP service (used first for song recognition)
 - ACRCloud and/or AudD credentials - fallback recognition (see MUSIC_RECOGNITION.md)
 
+**Donate & Premium (Telegram Stars):**
+- Enable **Payments** for your bot in @BotFather (Bot Settings → Payments) so `/donate` and `/premium` (99 Stars) work. Without this, invoice requests will fail.
+
 **Optional:**
 - `LOG_LEVEL` - Logging level (default: "info")
 - `CACHING` - Enable caching (default: "true")
@@ -64,7 +67,7 @@ The Dockerfile is already configured for Railway:
 
 ### 4. Database Migrations
 
-Migrations will run automatically on startup if configured in the code.
+Migrations run automatically on every deploy: when the bot starts, `database.Init()` runs all pending migrations (including the `premium_until` column for /premium). No extra step needed on Railway.
 
 ### 5. Verify Deployment
 
@@ -73,6 +76,7 @@ After deployment:
 2. Test the bot by sending `/start` command
 3. Verify database connection in logs
 4. Test downloading media from supported platforms
+5. If you enabled Payments in @BotFather, test `/premium` and `/donate` (Telegram Stars)
 
 ## 🔧 Troubleshooting
 

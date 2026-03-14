@@ -38,3 +38,11 @@ WHERE chat_id = @chat_id;
 UPDATE settings
 SET delete_links = NOT delete_links, updated_at = CURRENT_TIMESTAMP
 WHERE chat_id = @chat_id;
+
+-- name: GetPremiumUntil :one
+SELECT premium_until FROM settings WHERE chat_id = @chat_id;
+
+-- name: SetPremiumUntil :exec
+UPDATE settings
+SET premium_until = @premium_until, updated_at = CURRENT_TIMESTAMP
+WHERE chat_id = @chat_id;

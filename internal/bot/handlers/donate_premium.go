@@ -1,0 +1,169 @@
+package handlers
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/PaulSonOfLars/gotgbot/v2"
+	"github.com/PaulSonOfLars/gotgbot/v2/ext"
+	"github.com/govdbot/govd/internal/database"
+	"github.com/govdbot/govd/internal/localization"
+	"github.com/govdbot/govd/internal/logger"
+	"github.com/govdbot/govd/internal/util"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/nicksnyder/go-i18n/v2/i18n"
+)
+
+const (
+	premiumStarsAmount = 99
+	donateStarsAmount  = 50
+	premiumDuration    = 30 * 24 * time.Hour
+	payloadPrefixPremium = "premium:"
+	payloadPrefixDonate  = "donate:"
+)
+
+// PremiumHandler handles /premium — shows premium benefits and sends invoice for 99 Stars.
+func PremiumHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	if ctx.EffectiveChat == nil || ctx.EffectiveChat.Type != gotgbot.ChatTypePrivate {
+		return nil
+	}
+	chat, err := util.ChatFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	chatID := chat.ChatID
+	localizer := localization.New(chat.Language)
+
+	// Check if already premium
+	premiumRow, err := database.Q().GetPremiumUntil(context.Background(), chatID)
+	if err == nil && premiumRow.PremiumUntil.Valid && premiumRow.PremiumUntil.Time.After(time.Now()) {
+		msg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.AlreadyPremium.ID})
+		_, _ = bot.SendMessage(chatID, msg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeHTML})
+		return nil
+	}
+
+	title := localizer.T(&i18n.LocalizeConfig{MessageID: localization.PremiumTitle.ID})
+	b1 := localizer.T(&i18n.LocalizeConfig{MessageID: localization.PremiumBenefit1.ID})
+	b2 := localizer.T(&i18n.LocalizeConfig{MessageID: localization.PremiumBenefit2.ID})
+	b3 := localizer.T(&i18n.LocalizeConfig{MessageID: localization.PremiumBenefit3.ID})
+	enjoy := localizer.T(&i18n.LocalizeConfig{MessageID: localization.PremiumEnjoy.ID})
+
+	text := fmt.Sprintf("%s\n\n%s\n%s\n%s\n\n%s", title, b1, b2, b3, enjoy)
+	_, err = bot.SendMessage(chatID, text, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeHTML})
+	if err != nil {
+		logger.L.Warnf("failed to send premium message: %v", err)
+		return err
+	}
+
+	// Send invoice (Telegram Stars — currency XTR, no provider_token)
+	payload := payloadPrefixPremium + strconv.FormatInt(chatID, 10)
+	buttonLabel := localizer.T(&i18n.LocalizeConfig{MessageID: localization.PremiumButton.ID})
+	if err := sendStarsInvoice(bot, chatID, "Premium 1 month", "99 Stars — 1 month", payload, premiumStarsAmount, buttonLabel); err != nil {
+		logger.L.Warnf("failed to send premium invoice: %v", err)
+		_, _ = bot.SendMessage(chatID, localizer.T(&i18n.LocalizeConfig{MessageID: localization.ErrorMessage.ID}), nil)
+		return err
+	}
+	return nil
+}
+
+// DonateHandler handles /donate — shows donate message and sends invoice for Stars.
+func DonateHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	if ctx.EffectiveChat == nil || ctx.EffectiveChat.Type != gotgbot.ChatTypePrivate {
+		return nil
+	}
+	chat, err := util.ChatFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	chatID := chat.ChatID
+	localizer := localization.New(chat.Language)
+
+	msg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.DonateMessage.ID})
+	_, err = bot.SendMessage(chatID, msg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeHTML})
+	if err != nil {
+		return err
+	}
+
+	payload := payloadPrefixDonate + strconv.FormatInt(chatID, 10)
+	buttonLabel := localizer.T(&i18n.LocalizeConfig{MessageID: localization.DonateButton.ID})
+	if err := sendStarsInvoice(bot, chatID, "Donate", "Support with Telegram Stars", payload, donateStarsAmount, buttonLabel); err != nil {
+		logger.L.Warnf("failed to send donate invoice: %v", err)
+		_, _ = bot.SendMessage(chatID, localizer.T(&i18n.LocalizeConfig{MessageID: localization.ErrorMessage.ID}), nil)
+		return err
+	}
+	return nil
+}
+
+// sendStarsInvoice sends an invoice for Telegram Stars (XTR). provider_token is omitted for Stars.
+func sendStarsInvoice(bot *gotgbot.Bot, chatID int64, title, description, payload string, amount int, label string) error {
+	params := map[string]any{
+		"chat_id":     chatID,
+		"title":       title,
+		"description": description,
+		"payload":     payload,
+		"currency":    "XTR",
+		"prices":      []map[string]any{{"label": label, "amount": amount}},
+	}
+	_, err := bot.Request("sendInvoice", params, nil)
+	return err
+}
+
+// PreCheckoutHandler answers pre-checkout queries (required for payments to complete).
+func PreCheckoutHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	if ctx.PreCheckoutQuery == nil {
+		return nil
+	}
+	_, err := bot.AnswerPreCheckoutQuery(ctx.PreCheckoutQuery.Id, &gotgbot.AnswerPreCheckoutQueryOpts{Ok: true})
+	if err != nil {
+		logger.L.Warnf("answer pre-checkout failed: %v", err)
+	}
+	return err
+}
+
+// SuccessfulPaymentFilter returns true when the message contains a successful payment.
+func SuccessfulPaymentFilter(msg *gotgbot.Message) bool {
+	return msg != nil && msg.SuccessfulPayment != nil
+}
+
+// SuccessfulPaymentHandler handles message with successful_payment (premium or donate).
+func SuccessfulPaymentHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	if ctx.Message == nil || ctx.Message.SuccessfulPayment == nil {
+		return nil
+	}
+	payment := ctx.Message.SuccessfulPayment
+	payload := payment.InvoicePayload
+	chatID := ctx.EffectiveChat.Id
+
+	chat, _ := util.ChatFromContext(ctx)
+	lang := "en"
+	if chat != nil && chat.Language != "" && chat.Language != "XX" {
+		lang = chat.Language
+	}
+	localizer := localization.New(lang)
+
+	switch {
+	case strings.HasPrefix(payload, payloadPrefixPremium):
+		// payload is "premium:<chat_id>"
+		until := time.Now().Add(premiumDuration)
+		err := database.Q().SetPremiumUntil(context.Background(), database.SetPremiumUntilParams{
+			ChatID: chatID,
+			PremiumUntil: pgtype.Timestamptz{Time: until, Valid: true},
+		})
+		if err != nil {
+			logger.L.Warnf("set premium_until failed: %v", err)
+			_, _ = bot.SendMessage(chatID, localization.ErrorMessage.Other, nil)
+			return nil
+		}
+		msg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.ThankYouPremium.ID})
+		_, _ = bot.SendMessage(chatID, msg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeHTML})
+	case strings.HasPrefix(payload, payloadPrefixDonate):
+		msg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.ThankYouDonate.ID})
+		_, _ = bot.SendMessage(chatID, msg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeHTML})
+	default:
+		logger.L.Debugf("unknown payment payload: %s", payload)
+	}
+	return nil
+}

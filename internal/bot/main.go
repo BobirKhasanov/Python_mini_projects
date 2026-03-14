@@ -26,6 +26,7 @@ var allowedUpdates = []string{
 	"inline_query",
 	"chosen_inline_result",
 	"my_chat_member",
+	"pre_checkout_query",
 }
 
 func Start() {
@@ -199,6 +200,24 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 	dispatcher.AddHandler(handlers.NewCallback(
 		callbackquery.Prefix("stats"),
 		botHandlers.StatsCallbackHandler,
+	))
+
+	// donate & premium (Telegram Stars)
+	dispatcher.AddHandler(handlers.NewCommand(
+		"donate",
+		botHandlers.DonateHandler,
+	))
+	dispatcher.AddHandler(handlers.NewCommand(
+		"premium",
+		botHandlers.PremiumHandler,
+	))
+	dispatcher.AddHandler(handlers.NewPreCheckoutQuery(
+		nil,
+		botHandlers.PreCheckoutHandler,
+	))
+	dispatcher.AddHandler(handlers.NewMessage(
+		botHandlers.SuccessfulPaymentFilter,
+		botHandlers.SuccessfulPaymentHandler,
 	))
 
 	// admin panel - register with high priority to run before whitelist

@@ -64,3 +64,16 @@ AddedToPlaylist = "Pleylistga qo'shildi"
 PlaylistTitle = "Sizning pleylistingiz"
 PlaylistTotalCount = "Jami: %d ta"
 
+PremiumTitle = "⭐ Premium obuna"
+PremiumBenefit1 = "✅ Botda reklama yo'q"
+PremiumBenefit2 = "✅ Majburiy obunalar yo'q"
+PremiumBenefit3 = "✅ Xabar tarqatish va bildirishnomalar yo'q"
+PremiumEnjoy = "Botdan qulay foydalaning!"
+PremiumButton = "⭐ 99 - 1 oy"
+ThankYouPremium = "Rahmat! Endi siz premium foydalanuvchisiz. Reklamalar ko'rsatilmaydi."
+AlreadyPremium = "Sizda allaqachon faol premium obuna mavjud."
+
+DonateMessage = "Telegram Stars orqali bot rivojlantirishini qo'llab-quvvatlang. Rahmat!"
+DonateButton = "⭐ Xayriya"
+ThankYouDonate = "Xayriyangiz uchun rahmat!"
+
