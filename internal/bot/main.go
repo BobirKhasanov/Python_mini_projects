@@ -246,7 +246,7 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		botHandlers.AdminPlaylistStatsHandler,
 	), -20) // Higher priority than whitelist
 
-	// Payments (Donations / Premium stats)
+	// Payments (Donations / Premium stats — current month only)
 	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:payments"),
 		botHandlers.AdminPaymentsHandler,
@@ -258,14 +258,6 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:payments:premium"),
 		botHandlers.AdminPaymentsPremiumHandler,
-	), -20)
-	dispatcher.AddHandlerToGroup(handlers.NewCallback(
-		callbackquery.Prefix("admin:payments:donate:"),
-		botHandlers.AdminPaymentsDonateMonthHandler,
-	), -20)
-	dispatcher.AddHandlerToGroup(handlers.NewCallback(
-		callbackquery.Prefix("admin:payments:premium:"),
-		botHandlers.AdminPaymentsPremiumMonthHandler,
 	), -20)
 	
 	// Refresh

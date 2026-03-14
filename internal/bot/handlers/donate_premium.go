@@ -19,10 +19,27 @@ import (
 
 const (
 	premiumStarsAmount   = 99
-	premiumDuration      = 30 * 24 * time.Hour
+	premiumDurationDays  = 30
 	payloadPrefixPremium = "premium:"
 	payloadPrefixDonate  = "donate:"
 )
+
+var tashkent *time.Location
+
+func init() {
+	var err error
+	tashkent, err = time.LoadLocation("Asia/Tashkent")
+	if err != nil {
+		tashkent = time.UTC
+	}
+}
+
+// premiumUntilTashkent returns the premium expiry instant: midnight Tashkent on the day that is premiumDurationDays from now (Uzbekistan/Tashkent time).
+func premiumUntilTashkent() time.Time {
+	nowInTashkent := time.Now().In(tashkent)
+	expiryDate := nowInTashkent.AddDate(0, 0, premiumDurationDays)
+	return time.Date(expiryDate.Year(), expiryDate.Month(), expiryDate.Day(), 0, 0, 0, 0, tashkent)
+}
 
 // donateAmounts are the preset Star amounts for donate buttons (1, 5, 10, ..., 100).
 var donateAmounts = []int{1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100}
@@ -39,7 +56,7 @@ func PremiumHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	chatID := chat.ChatID
 	localizer := localization.New(chat.Language)
 
-	// Check if already premium
+	// Check if already premium (premium_until stored as UTC)
 	premiumUntil, err := database.Q().GetPremiumUntil(context.Background(), chatID)
 	if err == nil && premiumUntil.Valid && premiumUntil.Time.After(time.Now()) {
 		msg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.AlreadyPremium.ID})
@@ -204,8 +221,9 @@ func SuccessfulPaymentHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	switch {
 	case strings.HasPrefix(payload, payloadPrefixPremium):
-		// payload is "premium:<chat_id>"
-		until := time.Now().Add(premiumDuration)
+		// payload is "premium:<chat_id>"; expiry and renewal in Uzbekistan (Tashkent) time
+		nowTashkent := time.Now().In(tashkent)
+		until := premiumUntilTashkent()
 		err := database.Q().SetPremiumUntil(context.Background(), database.SetPremiumUntilParams{
 			ChatID:       chatID,
 			PremiumUntil: pgtype.Timestamptz{Time: until, Valid: true},
@@ -220,7 +238,7 @@ func SuccessfulPaymentHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			UserID:       userID,
 			Type:         "premium",
 			AmountStars:  amountStars,
-			PremiumStart: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+			PremiumStart: pgtype.Timestamptz{Time: nowTashkent, Valid: true},
 			PremiumEnd:   pgtype.Timestamptz{Time: until, Valid: true},
 		})
 		msg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.ThankYouPremium.ID})
