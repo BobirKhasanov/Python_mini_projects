@@ -39,11 +39,12 @@ RUN apk add --no-cache \
         curl \
         tzdata
 
-# Install yt-dlp as standalone binary (recommended for Alpine)
-RUN curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && \
-    chmod a+rx /usr/local/bin/yt-dlp && \
-    yt-dlp --version
+# Install yt-dlp to /app so it can self-update (yt-dlp -U) at container start
+RUN curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /app/yt-dlp && \
+    chmod a+rx /app/yt-dlp
 
 COPY --from=builder /app/govd ./govd
+
+ENV PATH="/app:${PATH}"
 
 ENTRYPOINT ["./govd"]

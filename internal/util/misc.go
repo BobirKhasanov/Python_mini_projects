@@ -1,6 +1,7 @@
 package util
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -135,9 +136,10 @@ func UpdateYtDlp() error {
 		logger.L.Debugf("Current yt-dlp version: %s", oldVersion)
 	}
 	
-	// Use yt-dlp's built-in update command (-U or --update)
-	// This is the official way to update and gets the absolute latest version
-	cmd := exec.Command(ytdlpPath, "-U")
+	// Use yt-dlp's built-in update command (-U or --update); timeout so startup doesn't hang
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, ytdlpPath, "-U")
 	output, err := cmd.CombinedOutput()
 	
 	if err != nil {
