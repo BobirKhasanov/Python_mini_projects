@@ -38,8 +38,8 @@ func PremiumHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	localizer := localization.New(chat.Language)
 
 	// Check if already premium
-	premiumRow, err := database.Q().GetPremiumUntil(context.Background(), chatID)
-	if err == nil && premiumRow.PremiumUntil.Valid && premiumRow.PremiumUntil.Time.After(time.Now()) {
+	premiumUntil, err := database.Q().GetPremiumUntil(context.Background(), chatID)
+	if err == nil && premiumUntil.Valid && premiumUntil.Time.After(time.Now()) {
 		msg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.AlreadyPremium.ID})
 		_, _ = bot.SendMessage(chatID, msg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeHTML})
 		return nil

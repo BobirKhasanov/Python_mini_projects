@@ -124,14 +124,10 @@ const getPremiumUntil = `-- name: GetPremiumUntil :one
 SELECT premium_until FROM settings WHERE chat_id = $1
 `
 
-type GetPremiumUntilRow struct {
-	PremiumUntil pgtype.Timestamptz
-}
-
-func (q *Queries) GetPremiumUntil(ctx context.Context, chatID int64) (GetPremiumUntilRow, error) {
+func (q *Queries) GetPremiumUntil(ctx context.Context, chatID int64) (pgtype.Timestamptz, error) {
 	row := q.db.QueryRow(ctx, getPremiumUntil, chatID)
-	var i GetPremiumUntilRow
-	err := row.Scan(&i.PremiumUntil)
+	var i pgtype.Timestamptz
+	err := row.Scan(&i)
 	return i, err
 }
 

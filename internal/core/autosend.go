@@ -28,8 +28,8 @@ func SendAutoSendAd(bot *gotgbot.Bot, chatID int64, chatLanguage string) error {
 	}
 
 	// Skip ads for premium users
-	premiumRow, err := database.Q().GetPremiumUntil(context.Background(), chatID)
-	if err == nil && premiumRow.PremiumUntil.Valid && premiumRow.PremiumUntil.Time.After(time.Now()) {
+	premiumUntil, err := database.Q().GetPremiumUntil(context.Background(), chatID)
+	if err == nil && premiumUntil.Valid && premiumUntil.Time.After(time.Now()) {
 		logger.L.Debugf("Chat %d is premium, skipping auto-send ad", chatID)
 		return nil
 	}
