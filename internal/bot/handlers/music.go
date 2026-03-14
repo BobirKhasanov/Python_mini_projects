@@ -39,6 +39,7 @@ var musicMetaCacheMutex sync.RWMutex
 
 const urlCacheTTL = 24 * time.Hour // Cache URLs for 24 hours
 const musicMetaCachePrefix = "music_meta:"
+const musicFileIDCachePrefix = "music_file_id:" // Telegram file_id cache for sent audio
 
 func storeURLCache(key, url string) {
 	ctx := context.Background()
@@ -130,6 +131,48 @@ func getMusicMetaCache(hash string) (artist, title string, ok bool) {
 		return strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]), true
 	}
 	return "", strings.TrimSpace(parts[0]), true
+}
+
+// Fallback in-memory cache for Telegram audio file_id (used when Redis is not available)
+var musicFileIDCache = make(map[string]string)
+var musicFileIDCacheMutex sync.RWMutex
+
+func storeMusicFileIDCache(key, fileID string) {
+	if key == "" || fileID == "" {
+		return
+	}
+	ctx := context.Background()
+	fullKey := musicFileIDCachePrefix + key
+	if cache.IsRedisAvailable() {
+		if err := cache.Set(ctx, fullKey, fileID, urlCacheTTL); err != nil {
+			logger.L.Warnf("Failed to store music file_id in Redis, using in-memory cache: %v", err)
+			musicFileIDCacheMutex.Lock()
+			musicFileIDCache[key] = fileID
+			musicFileIDCacheMutex.Unlock()
+		}
+		return
+	}
+	musicFileIDCacheMutex.Lock()
+	musicFileIDCache[key] = fileID
+	musicFileIDCacheMutex.Unlock()
+}
+
+func getMusicFileIDCache(key string) (string, bool) {
+	if key == "" {
+		return "", false
+	}
+	ctx := context.Background()
+	fullKey := musicFileIDCachePrefix + key
+	if cache.IsRedisAvailable() {
+		fileID, err := cache.Get(ctx, fullKey)
+		if err == nil && fileID != "" {
+			return fileID, true
+		}
+	}
+	musicFileIDCacheMutex.RLock()
+	fileID := musicFileIDCache[key]
+	musicFileIDCacheMutex.RUnlock()
+	return fileID, fileID != ""
 }
 
 var (
@@ -520,6 +563,62 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	
 	logger.L.Infof("Final song URL: %s", songURL)
 
+	songCacheKey := fmt.Sprintf("%x", md5.Sum([]byte(songURL)))
+	if cachedFileID, ok := getMusicFileIDCache(songCacheKey); ok {
+		_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "📥"})
+		msg := ctx.EffectiveMessage
+		if msg == nil {
+			return ext.EndGroups
+		}
+		chatID := msg.GetChat().Id
+		chat, _ := util.ChatFromContext(ctx)
+		language := "uz"
+		if chat != nil && chat.Language != "" && chat.Language != "XX" {
+			language = chat.Language
+		}
+		localizer := localization.New(language)
+		caption := localizer.T(&i18n.LocalizeConfig{MessageID: localization.DownloadedViaBotCaption.ID})
+		artist, title, _ := getMusicMetaCache(encodedData)
+		if title == "" {
+			title = "Qo'shiq"
+		}
+		opts := &gotgbot.SendAudioOpts{
+			Title:     title,
+			Performer: artist,
+			Caption:   caption,
+			ParseMode: gotgbot.ParseModeMarkdown,
+		}
+		sentMsg, err := bot.SendAudio(chatID, gotgbot.InputFileByID(cachedFileID), opts)
+		if err != nil {
+			logger.L.Warnf("Failed to send cached audio by file_id: %v", err)
+			// Fall through to download path below by not returning
+		} else {
+			if sentMsg != nil && sentMsg.Audio != nil && sentMsg.Audio.FileId != "" {
+				shortID := mustShortID()
+				dbCtx := context.Background()
+				if _, insErr := database.Q().InsertPlaylistPending(dbCtx, database.InsertPlaylistPendingParams{
+					ID:     shortID,
+					FileID: sentMsg.Audio.FileId,
+					Title:  title,
+					Artist: artist,
+				}); insErr == nil {
+					addToPlaylistLabel := localizer.T(&i18n.LocalizeConfig{MessageID: localization.AddToPlaylistButton.ID})
+					keyboard := [][]gotgbot.InlineKeyboardButton{
+						{{Text: addToPlaylistLabel, CallbackData: fmt.Sprintf("playlist:add:%s", shortID)}},
+					}
+					_, _, _ = bot.EditMessageReplyMarkup(&gotgbot.EditMessageReplyMarkupOpts{
+						ChatId:      chatID,
+						MessageId:   sentMsg.MessageId,
+						ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+					})
+				}
+			}
+			statistics.IncrementSongsDownloaded()
+			logger.L.Infof("Audio sent from cache (file_id) to chat %d", chatID)
+			return ext.EndGroups
+		}
+	}
+
 	_, err := callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
 		Text: "📥 Yuklanmoqda...",
 	})
@@ -778,6 +877,10 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Errorf("Failed to send audio: %v", err)
 		bot.SendMessage(chatID, "❌ Qo'shiqni yuborishda xatolik yuz berdi.", nil)
 		return ext.EndGroups
+	}
+
+	if msg != nil && msg.Audio != nil && msg.Audio.FileId != "" {
+		storeMusicFileIDCache(songCacheKey, msg.Audio.FileId)
 	}
 
 	// Add "Add to playlist" button: store pending row and edit message with inline keyboard
