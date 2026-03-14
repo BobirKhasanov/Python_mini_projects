@@ -126,11 +126,11 @@ func DonateAmountHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	amountStr := strings.TrimPrefix(data, prefix)
 	amount, err := strconv.Atoi(amountStr)
 	if err != nil || amount < 1 || amount > 100 {
-		_ = ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "Invalid amount"})
+		_, _ = ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "Invalid amount"})
 		return nil
 	}
 	chatID := ctx.EffectiveChat.Id
-	_ = ctx.CallbackQuery.Answer(bot, nil)
+	_, _ = ctx.CallbackQuery.Answer(bot, nil)
 
 	payload := payloadPrefixDonate + strconv.FormatInt(chatID, 10)
 	label := fmt.Sprintf("⭐ %d", amount)
