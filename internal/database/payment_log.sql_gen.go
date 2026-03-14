@@ -24,7 +24,7 @@ type InsertPaymentLogParams struct {
 	AmountStars  int32
 	PremiumStart pgtype.Timestamptz
 	PremiumEnd   pgtype.Timestamptz
-	DonorName    string
+	DonorName    pgtype.Text
 }
 
 type InsertPaymentLogRow struct {

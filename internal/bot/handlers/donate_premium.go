@@ -268,7 +268,7 @@ func SuccessfulPaymentHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			AmountStars:  amountStars,
 			PremiumStart: pgtype.Timestamptz{Time: nowTashkent, Valid: true},
 			PremiumEnd:   pgtype.Timestamptz{Time: until, Valid: true},
-			DonorName:    "",
+			DonorName:    pgtype.Text{},
 		})
 		msg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.ThankYouPremium.ID})
 		_, _ = bot.SendMessage(chatID, msg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeHTML})
@@ -279,7 +279,7 @@ func SuccessfulPaymentHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			UserID:      userID,
 			Type:        "donate",
 			AmountStars: amountStars,
-			DonorName:   donorName,
+			DonorName:   pgtype.Text{String: donorName, Valid: donorName != ""},
 		})
 		msg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.ThankYouDonate.ID})
 		_, _ = bot.SendMessage(chatID, msg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeHTML})
