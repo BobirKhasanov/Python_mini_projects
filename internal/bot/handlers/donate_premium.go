@@ -18,12 +18,14 @@ import (
 )
 
 const (
-	premiumStarsAmount = 99
-	donateStarsAmount  = 50
-	premiumDuration    = 30 * 24 * time.Hour
+	premiumStarsAmount   = 99
+	premiumDuration      = 30 * 24 * time.Hour
 	payloadPrefixPremium = "premium:"
 	payloadPrefixDonate  = "donate:"
 )
+
+// donateAmounts are the preset Star amounts for donate buttons (1, 5, 10, ..., 100).
+var donateAmounts = []int{1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100}
 
 // PremiumHandler handles /premium — shows premium benefits and sends invoice for 99 Stars.
 func PremiumHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
@@ -69,7 +71,7 @@ func PremiumHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	return nil
 }
 
-// DonateHandler handles /donate — shows donate message and sends invoice for Stars.
+// DonateHandler handles /donate — shows donate message and amount buttons (1, 5, 10, ..., 100 Stars).
 func DonateHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	if ctx.EffectiveChat == nil || ctx.EffectiveChat.Type != gotgbot.ChatTypePrivate {
 		return nil
@@ -82,15 +84,64 @@ func DonateHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	localizer := localization.New(chat.Language)
 
 	msg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.DonateMessage.ID})
-	_, err = bot.SendMessage(chatID, msg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeHTML})
-	if err != nil {
-		return err
+	keyboard := buildDonateAmountKeyboard()
+	_, err = bot.SendMessage(chatID, msg, &gotgbot.SendMessageOpts{
+		ParseMode:   gotgbot.ParseModeHTML,
+		ReplyMarkup: keyboard,
+	})
+	return err
+}
+
+// buildDonateAmountKeyboard returns inline buttons for donate amounts (1, 5, 10, ..., 100), 5 per row.
+func buildDonateAmountKeyboard() gotgbot.InlineKeyboardMarkup {
+	const perRow = 5
+	var rows [][]gotgbot.InlineKeyboardButton
+	var row []gotgbot.InlineKeyboardButton
+	for _, amount := range donateAmounts {
+		row = append(row, gotgbot.InlineKeyboardButton{
+			Text:         fmt.Sprintf("⭐ %d", amount),
+			CallbackData: "donate:" + strconv.Itoa(amount),
+		})
+		if len(row) == perRow {
+			rows = append(rows, row)
+			row = nil
+		}
 	}
+	if len(row) > 0 {
+		rows = append(rows, row)
+	}
+	return gotgbot.InlineKeyboardMarkup{InlineKeyboard: rows}
+}
+
+// DonateAmountHandler handles callback "donate:AMOUNT" — sends invoice for the chosen Stars amount.
+func DonateAmountHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	if ctx.CallbackQuery == nil || ctx.EffectiveChat == nil {
+		return nil
+	}
+	data := ctx.CallbackQuery.Data
+	prefix := payloadPrefixDonate
+	if !strings.HasPrefix(data, prefix) {
+		return nil
+	}
+	amountStr := strings.TrimPrefix(data, prefix)
+	amount, err := strconv.Atoi(amountStr)
+	if err != nil || amount < 1 || amount > 100 {
+		_ = ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "Invalid amount"})
+		return nil
+	}
+	chatID := ctx.EffectiveChat.Id
+	_ = ctx.CallbackQuery.Answer(bot, nil)
 
 	payload := payloadPrefixDonate + strconv.FormatInt(chatID, 10)
-	buttonLabel := localizer.T(&i18n.LocalizeConfig{MessageID: localization.DonateButton.ID})
-	if err := sendStarsInvoice(bot, chatID, "Donate", "Support with Telegram Stars", payload, donateStarsAmount, buttonLabel); err != nil {
+	label := fmt.Sprintf("⭐ %d", amount)
+	if err := sendStarsInvoice(bot, chatID, "Donate", fmt.Sprintf("%d Stars — support the bot", amount), payload, amount, label); err != nil {
 		logger.L.Warnf("failed to send donate invoice: %v", err)
+		chat, _ := util.ChatFromContext(ctx)
+		lang := "en"
+		if chat != nil && chat.Language != "" && chat.Language != "XX" {
+			lang = chat.Language
+		}
+		localizer := localization.New(lang)
 		_, _ = bot.SendMessage(chatID, localizer.T(&i18n.LocalizeConfig{MessageID: localization.ErrorMessage.ID}), nil)
 		return err
 	}

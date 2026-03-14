@@ -207,6 +207,10 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		"donate",
 		botHandlers.DonateHandler,
 	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Prefix("donate:"),
+		botHandlers.DonateAmountHandler,
+	))
 	dispatcher.AddHandler(handlers.NewCommand(
 		"premium",
 		botHandlers.PremiumHandler,
