@@ -12,9 +12,9 @@ import (
 )
 
 const insertPaymentLog = `-- name: InsertPaymentLog :one
-INSERT INTO payment_log (chat_id, user_id, type, amount_stars, premium_start, premium_end)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, chat_id, user_id, type, amount_stars, premium_start, premium_end, created_at
+INSERT INTO payment_log (chat_id, user_id, type, amount_stars, premium_start, premium_end, donor_name)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, chat_id, user_id, type, amount_stars, premium_start, premium_end, created_at, donor_name
 `
 
 type InsertPaymentLogParams struct {
@@ -24,6 +24,7 @@ type InsertPaymentLogParams struct {
 	AmountStars  int32
 	PremiumStart pgtype.Timestamptz
 	PremiumEnd   pgtype.Timestamptz
+	DonorName    string
 }
 
 type InsertPaymentLogRow struct {
@@ -35,6 +36,7 @@ type InsertPaymentLogRow struct {
 	PremiumStart pgtype.Timestamptz
 	PremiumEnd   pgtype.Timestamptz
 	CreatedAt    pgtype.Timestamptz
+	DonorName    pgtype.Text
 }
 
 func (q *Queries) InsertPaymentLog(ctx context.Context, arg InsertPaymentLogParams) (InsertPaymentLogRow, error) {
@@ -45,6 +47,7 @@ func (q *Queries) InsertPaymentLog(ctx context.Context, arg InsertPaymentLogPara
 		arg.AmountStars,
 		arg.PremiumStart,
 		arg.PremiumEnd,
+		arg.DonorName,
 	)
 	var i InsertPaymentLogRow
 	err := row.Scan(
@@ -56,8 +59,44 @@ func (q *Queries) InsertPaymentLog(ctx context.Context, arg InsertPaymentLogPara
 		&i.PremiumStart,
 		&i.PremiumEnd,
 		&i.CreatedAt,
+		&i.DonorName,
 	)
 	return i, err
+}
+
+const getTopDonators = `-- name: GetTopDonators :many
+SELECT user_id, COALESCE(MAX(donor_name), '')::text AS donor_name, SUM(amount_stars)::int AS total_stars
+FROM payment_log
+WHERE type = 'donate'
+GROUP BY user_id
+ORDER BY total_stars DESC
+LIMIT 10
+`
+
+type GetTopDonatorsRow struct {
+	UserID     int64
+	DonorName  string
+	TotalStars int32
+}
+
+func (q *Queries) GetTopDonators(ctx context.Context) ([]GetTopDonatorsRow, error) {
+	rows, err := q.db.Query(ctx, getTopDonators)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetTopDonatorsRow
+	for rows.Next() {
+		var i GetTopDonatorsRow
+		if err := rows.Scan(&i.UserID, &i.DonorName, &i.TotalStars); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getDonationsByMonth = `-- name: GetDonationsByMonth :many

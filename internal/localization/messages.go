@@ -307,6 +307,10 @@ var (
 		ID:    "DonateMessage",
 		Other: "Support the bot development with Telegram Stars. Thank you!",
 	}
+	TopDonatorsTitle = &i18n.Message{
+		ID:    "TopDonatorsTitle",
+		Other: "Top donators:",
+	}
 	DonateButton = &i18n.Message{
 		ID:    "DonateButton",
 		Other: "⭐ Donate",

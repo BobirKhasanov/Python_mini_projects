@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"fmt"
+	"html"
 	"strconv"
 	"strings"
 	"time"
@@ -41,8 +42,23 @@ func premiumUntilTashkent() time.Time {
 	return time.Date(expiryDate.Year(), expiryDate.Month(), expiryDate.Day(), 0, 0, 0, 0, tashkent)
 }
 
-// donateAmounts are the preset Star amounts for donate buttons (1, 5, 10, ..., 100).
-var donateAmounts = []int{1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100}
+// donateAmounts are the preset Star amounts for donate buttons (1, 5, 10, ..., 100, 500, 1000, 10000).
+var donateAmounts = []int{1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 500, 1000, 10000}
+
+// donorDisplayName returns a display name for the user (e.g. "FirstName (@username)" or "User#id").
+func donorDisplayName(from *gotgbot.User) string {
+	if from == nil {
+		return ""
+	}
+	name := strings.TrimSpace(from.FirstName + " " + from.LastName)
+	if name == "" {
+		name = "User"
+	}
+	if from.Username != "" {
+		return name + " (@" + from.Username + ")"
+	}
+	return name
+}
 
 // PremiumHandler handles /premium — shows premium benefits and sends invoice for 99 Stars.
 func PremiumHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
@@ -101,6 +117,18 @@ func DonateHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	localizer := localization.New(chat.Language)
 
 	msg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.DonateMessage.ID})
+	if top, err := database.Q().GetTopDonators(context.Background()); err == nil && len(top) > 0 {
+		title := localizer.T(&i18n.LocalizeConfig{MessageID: localization.TopDonatorsTitle.ID})
+		var lines []string
+		for i, row := range top {
+			display := row.DonorName
+			if display == "" {
+				display = fmt.Sprintf("User#%d", row.UserID)
+			}
+			lines = append(lines, fmt.Sprintf("%d. %s — %d ⭐", i+1, html.EscapeString(display), row.TotalStars))
+		}
+		msg = msg + "\n\n" + title + "\n" + strings.Join(lines, "\n")
+	}
 	keyboard := buildDonateAmountKeyboard()
 	_, err = bot.SendMessage(chatID, msg, &gotgbot.SendMessageOpts{
 		ParseMode:   gotgbot.ParseModeHTML,
@@ -142,7 +170,7 @@ func DonateAmountHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 	amountStr := strings.TrimPrefix(data, prefix)
 	amount, err := strconv.Atoi(amountStr)
-	if err != nil || amount < 1 || amount > 100 {
+	if err != nil || amount < 1 || amount > 10000 {
 		_, _ = ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "Invalid amount"})
 		return nil
 	}
@@ -240,15 +268,18 @@ func SuccessfulPaymentHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			AmountStars:  amountStars,
 			PremiumStart: pgtype.Timestamptz{Time: nowTashkent, Valid: true},
 			PremiumEnd:   pgtype.Timestamptz{Time: until, Valid: true},
+			DonorName:    "",
 		})
 		msg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.ThankYouPremium.ID})
 		_, _ = bot.SendMessage(chatID, msg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeHTML})
 	case strings.HasPrefix(payload, payloadPrefixDonate):
+		donorName := donorDisplayName(ctx.Message.From)
 		_, _ = database.Q().InsertPaymentLog(context.Background(), database.InsertPaymentLogParams{
 			ChatID:      chatID,
 			UserID:      userID,
 			Type:        "donate",
 			AmountStars: amountStars,
+			DonorName:   donorName,
 		})
 		msg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.ThankYouDonate.ID})
 		_, _ = bot.SendMessage(chatID, msg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeHTML})

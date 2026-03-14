@@ -268,6 +268,8 @@ other = "У вас уже есть активная премиум подпис�
 
 [DonateMessage]
 other = "Поддержите разработку бота с помощью Telegram Stars. Спасибо!"
+[TopDonatorsTitle]
+other = "Топ доноров:"
 [DonateButton]
 other = "⭐ Пожертвовать"
 [ThankYouDonate]

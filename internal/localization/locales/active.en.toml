@@ -75,5 +75,6 @@ ThankYouPremium = "Thank you! You are now a premium user. Ads will not be shown.
 AlreadyPremium = "You already have an active premium subscription."
 
 DonateMessage = "Support the bot development with Telegram Stars. Thank you!"
+TopDonatorsTitle = "Top donators:"
 DonateButton = "⭐ Donate"
 ThankYouDonate = "Thank you for your donation!"
