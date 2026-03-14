@@ -116,7 +116,7 @@ func PreCheckoutHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	if ctx.PreCheckoutQuery == nil {
 		return nil
 	}
-	_, err := bot.AnswerPreCheckoutQuery(ctx.PreCheckoutQuery.Id, &gotgbot.AnswerPreCheckoutQueryOpts{Ok: true})
+	_, err := bot.AnswerPreCheckoutQuery(ctx.PreCheckoutQuery.Id, true, nil)
 	if err != nil {
 		logger.L.Warnf("answer pre-checkout failed: %v", err)
 	}
