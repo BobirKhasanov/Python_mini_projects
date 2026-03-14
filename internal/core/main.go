@@ -36,6 +36,21 @@ func HandleDownloadTask(
 	defer releaseQueue(key)
 
 	message := ctx.EffectiveMessage
+	chatID := message.GetChat().Id
+
+	// Show ⏳ while downloading (same as music); delete when done or on error
+	var statusMsg *gotgbot.Message
+	if sent, err := bot.SendMessage(chatID, "⏳", &gotgbot.SendMessageOpts{}); err == nil {
+		statusMsg = &sent
+	} else {
+		logger.L.Warnf("failed to send status message: %v", err)
+	}
+	defer func() {
+		if statusMsg != nil {
+			statusMsg.Delete(bot, nil)
+		}
+	}()
+
 	isSpoiler := util.HasHashtagEntity(message, "spoiler") ||
 		util.HasHashtagEntity(message, "nsfw")
 
