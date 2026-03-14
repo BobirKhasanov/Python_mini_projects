@@ -41,7 +41,7 @@ func HandleDownloadTask(
 	// Show ⏳ while downloading (same as music); delete when done or on error
 	var statusMsg *gotgbot.Message
 	if sent, err := bot.SendMessage(chatID, "⏳", &gotgbot.SendMessageOpts{}); err == nil {
-		statusMsg = &sent
+		statusMsg = sent
 	} else {
 		logger.L.Warnf("failed to send status message: %v", err)
 	}
