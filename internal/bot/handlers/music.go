@@ -668,44 +668,27 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		audioPath := filepath.Join(tempDir, "audio.%(ext)s")
 		logger.L.Infof("Downloading audio from: %s", songURL)
 
-		// Try multiple player clients (same order as extractors/youtube) to bypass YouTube bot blocking
-		playerClients := []string{"android", "ios", "android_embedded", "web", "mweb"}
-		var output []byte
-		var err error
-		for _, client := range playerClients {
-			bypass := buildYtDlpBypassArgs(client)
-			runYtDlp := func(extraArgs ...string) ([]byte, error) {
-				args := append(append([]string{}, bypass...), extraArgs...)
-				args = append(args, "-o", audioPath, songURL)
-				return exec.Command("yt-dlp", args...).CombinedOutput()
-			}
+		// Single client + optional cookies (same as 66a9268); prefer 128k for faster/smaller
+		bypass := buildYtDlpBypassArgs()
+		runYtDlp := func(extraArgs ...string) ([]byte, error) {
+			args := append(append([]string{}, bypass...), extraArgs...)
+			args = append(args, "-o", audioPath, songURL)
+			return exec.Command("yt-dlp", args...).CombinedOutput()
+		}
+		output, err := runYtDlp(
+			"-f", "bestaudio[abr<=128]/bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio/best",
+			"--no-playlist", "--embed-metadata", "--no-warnings",
+		)
+		if err != nil {
+			logger.L.Warnf("yt-dlp direct download failed, trying with conversion (128k): %v", err)
 			output, err = runYtDlp(
-				"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
+				"-f", "bestaudio/best", "-x",
+				"--audio-format", "m4a", "--audio-quality", "128K",
 				"--no-playlist", "--embed-metadata", "--no-warnings",
 			)
-			if err != nil {
-				if isYoutubeBotError(string(output)) {
-					logger.L.Debugf("[music] Player client %s blocked, trying next...", client)
-					output, err = runYtDlp(
-						"-f", "bestaudio/best", "-x",
-						"--audio-format", "m4a", "--audio-quality", "128K",
-						"--no-playlist", "--embed-metadata", "--no-warnings",
-					)
-				}
-			}
-			if err != nil {
-				if isYoutubeBotError(string(output)) {
-					logger.L.Debugf("[music] Player client %s (conversion) blocked, trying next...", client)
-					continue
-				}
-				logger.L.Errorf("yt-dlp failed (non-bot): %v, output: %s", err, string(output))
-				break
-			}
-			logger.L.Infof("[music] Download succeeded with player client: %s", client)
-			break
 		}
 		if err != nil {
-			logger.L.Errorf("yt-dlp failed (all clients): %v, output: %s", err, string(output))
+			logger.L.Errorf("yt-dlp failed: %v, output: %s", err, string(output))
 			statusMsg.Delete(bot, nil)
 			chat, chatErr := util.ChatFromContext(ctx)
 			if chatErr != nil {
@@ -781,7 +764,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	
 	// Extract metadata (artist, title, duration) via yt-dlp (with bypass for YouTube)
 	var durationSec int
-	metaArgs := append(buildYtDlpBypassArgs("android"),
+	metaArgs := append(buildYtDlpBypassArgs(),
 		"--print", "%(artist)s|%(title)s|%(duration)s",
 		"--no-playlist", "--no-warnings", songURL,
 	)
@@ -934,29 +917,17 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	return ext.EndGroups
 }
 
-// buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass (player client + js-runtimes, same as extractors/youtube).
-func buildYtDlpBypassArgs(playerClient string) []string {
-	args := make([]string, 0, 14)
-	if playerClient != "" {
-		args = append(args, "--extractor-args", fmt.Sprintf("youtube:player_client=%s", playerClient))
-	}
-	if _, err := exec.LookPath("node"); err == nil {
-		args = append(args, "--js-runtimes", "node")
-	} else if _, err := exec.LookPath("deno"); err == nil {
-		args = append(args, "--js-runtimes", "deno")
-	}
-	args = append(args,
+// buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass (single client, optional cookies; same as 66a9268).
+func buildYtDlpBypassArgs() []string {
+	args := []string{
+		"--extractor-args", "youtube:player_client=android",
 		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
 		"--add-header", "Referer:https://www.youtube.com/",
-	)
+	}
 	if config.Env.YouTubeCookies != "" {
 		args = append(args, "--cookies", config.Env.YouTubeCookies)
 	}
 	return args
-}
-
-func isYoutubeBotError(output string) bool {
-	return strings.Contains(output, "Sign in to confirm you're not a bot") || strings.Contains(output, "bot")
 }
 
 // mustShortID returns a short random id for playlist callback_data (≤64 bytes).
