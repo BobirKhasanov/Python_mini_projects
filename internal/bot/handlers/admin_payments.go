@@ -33,7 +33,7 @@ func AdminPaymentsHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 	_, _ = ctx.CallbackQuery.Answer(bot, nil)
 	_, _, _ = ctx.EffectiveMessage.EditText(bot, text, &gotgbot.EditMessageTextOpts{
-		ReplyMarkup: &keyboard,
+		ReplyMarkup: keyboard,
 		ParseMode:   gotgbot.ParseModeHTML,
 	})
 	return nil
@@ -51,7 +51,7 @@ func AdminPaymentsDonateHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	text := "💝 <b>Donations</b>\n\nOy tanlang:"
 	_, _ = ctx.CallbackQuery.Answer(bot, nil)
 	_, _, _ = ctx.EffectiveMessage.EditText(bot, text, &gotgbot.EditMessageTextOpts{
-		ReplyMarkup: &keyboard,
+		ReplyMarkup: keyboard,
 		ParseMode:   gotgbot.ParseModeHTML,
 	})
 	return nil
@@ -69,7 +69,7 @@ func AdminPaymentsPremiumHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	text := "⭐ <b>Premium</b>\n\nOy tanlang:"
 	_, _ = ctx.CallbackQuery.Answer(bot, nil)
 	_, _, _ = ctx.EffectiveMessage.EditText(bot, text, &gotgbot.EditMessageTextOpts{
-		ReplyMarkup: &keyboard,
+		ReplyMarkup: keyboard,
 		ParseMode:   gotgbot.ParseModeHTML,
 	})
 	return nil
@@ -150,7 +150,7 @@ func AdminPaymentsDonateMonthHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 	_, _ = ctx.CallbackQuery.Answer(bot, nil)
 	_, _, _ = ctx.EffectiveMessage.EditText(bot, text, &gotgbot.EditMessageTextOpts{
-		ReplyMarkup: &keyboard,
+		ReplyMarkup: keyboard,
 		ParseMode:   gotgbot.ParseModeHTML,
 	})
 	return nil
@@ -214,7 +214,7 @@ func AdminPaymentsPremiumMonthHandler(bot *gotgbot.Bot, ctx *ext.Context) error 
 	}
 	_, _ = ctx.CallbackQuery.Answer(bot, nil)
 	_, _, _ = ctx.EffectiveMessage.EditText(bot, text, &gotgbot.EditMessageTextOpts{
-		ReplyMarkup: &keyboard,
+		ReplyMarkup: keyboard,
 		ParseMode:   gotgbot.ParseModeHTML,
 	})
 	return nil
