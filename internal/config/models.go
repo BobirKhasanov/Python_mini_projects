@@ -65,6 +65,8 @@ type EnvConfig struct {
 	// YouTube download APIs
 	YouTubeCookies string // YouTube cookies in Netscape format for yt-dlp
 	CobaltAPIURL   string
+	// YTDLP_POT_BGUTIL_BASEURL: base URL for bgutil PO token provider (e.g. http://bgutil-pot:4416) to bypass bot detection
+	YTDLPPotBgutilBaseURL string
 
 	// Upstash Redis
 	UpstashRedisURL   string

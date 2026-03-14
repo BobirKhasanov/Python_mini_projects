@@ -9,6 +9,8 @@ services:
       - govd-network
     env_file:
       - .env
+    environment:
+      - YTDLP_POT_BGUTIL_BASEURL=http://bgutil-pot:4416
     volumes:
       - ./private:/app/private
       - ./logs:/app/logs
@@ -19,6 +21,17 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      bgutil-pot:
+        condition: service_started
+
+  bgutil-pot:
+    image: brumik/bgutil-ytdlp-pot-provider:latest
+    container_name: bgutil-pot
+    restart: unless-stopped
+    networks:
+      - govd-network
+    ports:
+      - "4416:4416"
 
   db:
     image: postgres:latest
