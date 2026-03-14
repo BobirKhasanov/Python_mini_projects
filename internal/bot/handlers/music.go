@@ -668,33 +668,34 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		audioPath := filepath.Join(tempDir, "audio.%(ext)s")
 		logger.L.Infof("Downloading audio from: %s", songURL)
 
-		// Prefer web_creator/tv_embedded + audio-only formats to avoid format 18 (403)
 		bypass := buildYtDlpBypassArgs()
 		runYtDlp := func(extraArgs ...string) ([]byte, error) {
 			args := append(append([]string{}, bypass...), extraArgs...)
 			args = append(args, "-o", audioPath, songURL)
-			return exec.Command("yt-dlp", args...).CombinedOutput()
+			out, err := exec.Command("yt-dlp", args...).CombinedOutput()
+			if err != nil {
+				logger.L.Warnf("yt-dlp attempt failed: %v\noutput: %s", err, string(out))
+			}
+			return out, err
 		}
 
-		// Avoid format 18: prefer audio-only, then extract to m4a
+		// Try 1: audio-only, extract to mp3 (avoids ffmpeg m4a conversion; web_creator uses its own headers)
 		output, err := runYtDlp(
-			"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
-			"-x", "--audio-format", "m4a", "--audio-quality", "128K",
-			"--no-playlist", "--embed-metadata", "--no-warnings",
+			"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio/best",
+			"-x", "--audio-format", "mp3", "--audio-quality", "128K",
 		)
 		if err != nil {
-			logger.L.Warnf("yt-dlp extract audio failed, trying direct: %v, output: %s", err, string(output))
+			// Try 2: download best audio container as-is (no -x; useful if ffmpeg missing)
 			output, err = runYtDlp(
-				"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio/best",
-				"--no-playlist", "--embed-metadata", "--no-warnings",
+				"-f", "bestaudio[ext=m4a]/bestaudio/best",
 			)
 		}
 		if err != nil {
-			logger.L.Warnf("yt-dlp direct failed, trying bestaudio -x: %v", err)
+			// Try 3: last resort — mweb client, any format, extract to mp3
 			output, err = runYtDlp(
-				"-f", "bestaudio/best", "-x",
-				"--audio-format", "m4a", "--audio-quality", "128K",
-				"--no-playlist", "--embed-metadata", "--no-warnings",
+				"--extractor-args", "youtube:player_client=mweb",
+				"-f", "best",
+				"-x", "--audio-format", "mp3",
 			)
 		}
 		if err != nil {
@@ -928,19 +929,20 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	return ext.EndGroups
 }
 
-// buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass (web_creator/tv_embedded for nsig, optional bgutil PO token, retries).
+// buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass. No UA/Referer — web_creator sends its own; overriding can cause 403.
 func buildYtDlpBypassArgs() []string {
-	// web_creator,tv_embedded — better nsig support, avoid 403 on format 18
 	extractorArgs := "youtube:player_client=web_creator,tv_embedded"
 	if config.Env.YTDLPPotBgutilBaseURL != "" {
 		extractorArgs += ";getpot_bgutil_baseurl=" + config.Env.YTDLPPotBgutilBaseURL
 	}
 	args := []string{
 		"--extractor-args", extractorArgs,
-		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-		"--add-header", "Referer:https://www.youtube.com/",
 		"--retries", "3",
 		"--fragment-retries", "3",
+		"--no-part",
+		"--no-playlist",
+		"--embed-metadata",
+		"--no-warnings",
 	}
 	if config.Env.YouTubeCookies != "" {
 		args = append(args, "--cookies", config.Env.YouTubeCookies)
