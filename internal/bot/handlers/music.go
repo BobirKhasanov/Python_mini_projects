@@ -920,9 +920,10 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 }
 
 // buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass (multiple clients + headers; use cookies if set).
+// yt-dlp tries each player_client in order until one works; web_creator/tv_embedded often bypass "Sign in to confirm" when android/ios fail.
 func buildYtDlpBypassArgs() []string {
 	args := []string{
-		"--extractor-args", "youtube:player_client=android,ios",
+		"--extractor-args", "youtube:player_client=web_creator,tv_embedded,mweb,web,android,ios",
 		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
 		"--add-header", "Referer:https://www.youtube.com/",
 	}
