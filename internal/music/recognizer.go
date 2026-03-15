@@ -132,11 +132,27 @@ func (r *Recognizer) RecognizeMusic(videoPath string) (*RecognizedSong, error) {
 	return r.RecognizeFromAudio(audioPath)
 }
 
+// errNoAudioStream is returned when the file has no audio track (video-only).
+var errNoAudioStream = fmt.Errorf("video has no audio track")
+
 // extractAudio extracts audio from video file using ffmpeg for ACRCloud recognition
 // ACRCloud requirements: WAV format (PCM, 16-bit), mono channel, 44.1kHz sample rate, 10-15 seconds duration
 // WAV format is more reliable than MP3 for ACRCloud recognition
 // Extracts from middle of video (better chance of getting actual song, not intro/outro)
 func (r *Recognizer) extractAudio(videoPath string) (string, error) {
+	// Check that the file has an audio stream before extracting (avoids ffmpeg "Invalid argument")
+	probeAudio := exec.Command("ffprobe",
+		"-v", "error",
+		"-select_streams", "a",
+		"-show_entries", "stream=codec_type",
+		"-of", "csv=p=0",
+		videoPath,
+	)
+	out, _ := probeAudio.Output()
+	if len(bytes.TrimSpace(out)) == 0 {
+		return "", errNoAudioStream
+	}
+
 	audioPath := videoPath + ".wav"
 	
 	// Try to get video duration first to extract from middle
