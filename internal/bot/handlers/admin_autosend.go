@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
@@ -58,13 +59,13 @@ func AdminAutoSendAdHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	var adInfo string
 	if ad.TextContent.Valid && ad.TextContent.String != "" {
-		adInfo = fmt.Sprintf("📝 Matn: %s\n", truncateString(ad.TextContent.String, 50))
+		adInfo = fmt.Sprintf("📝 Matn: %s\n", truncateString(toValidUTF8(ad.TextContent.String), 50))
 	}
 	if ad.MediaType.Valid && ad.MediaType.String != "none" {
-		adInfo += fmt.Sprintf("📎 Media: %s\n", ad.MediaType.String)
+		adInfo += fmt.Sprintf("📎 Media: %s\n", toValidUTF8(ad.MediaType.String))
 	}
 	if ad.Caption.Valid && ad.Caption.String != "" {
-		adInfo += fmt.Sprintf("💬 Caption: %s\n", truncateString(ad.Caption.String, 50))
+		adInfo += fmt.Sprintf("💬 Caption: %s\n", truncateString(toValidUTF8(ad.Caption.String), 50))
 	}
 	if len(ad.Buttons) > 0 {
 		var buttonRows [][]map[string]string
@@ -73,7 +74,7 @@ func AdminAutoSendAdHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 	}
 	if ad.TargetLanguages != "" {
-		adInfo += fmt.Sprintf("👥 Auditoriya: %s\n", strings.ReplaceAll(ad.TargetLanguages, ",", ", "))
+		adInfo += fmt.Sprintf("👥 Auditoriya: %s\n", toValidUTF8(strings.ReplaceAll(ad.TargetLanguages, ",", ", ")))
 	} else {
 		adInfo += "👥 Auditoriya: Hammasi\n"
 	}
@@ -414,11 +415,21 @@ func getAutoSendAdKeyboard(isActive bool) gotgbot.InlineKeyboardMarkup {
 	}
 }
 
-func truncateString(s string, maxLen int) string {
-	if len(s) <= maxLen {
+// toValidUTF8 ensures the string is valid UTF-8 for Telegram API (replaces invalid sequences with U+FFFD).
+func toValidUTF8(s string) string {
+	if utf8.ValidString(s) {
 		return s
 	}
-	return s[:maxLen] + "..."
+	return string([]rune(s))
+}
+
+func truncateString(s string, maxLen int) string {
+	s = toValidUTF8(s)
+	r := []rune(s)
+	if len(r) <= maxLen {
+		return s
+	}
+	return string(r[:maxLen]) + "..."
 }
 
 // HandleAutoSendAdInput processes admin's message when setting/editing auto-send ad
