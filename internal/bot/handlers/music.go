@@ -919,18 +919,12 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	return ext.EndGroups
 }
 
-// buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass (multiple clients + headers; use cookies if set).
-// yt-dlp tries each player_client in order until one works; web_creator/tv_embedded often bypass "Sign in to confirm" when android/ios fail.
+// buildYtDlpBypassArgs returns extra yt-dlp args (cookies only when set). No client bypass — use plain yt-dlp.
 func buildYtDlpBypassArgs() []string {
-	args := []string{
-		"--extractor-args", "youtube:player_client=web_creator,tv_embedded,mweb,web,android,ios",
-		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-		"--add-header", "Referer:https://www.youtube.com/",
-	}
 	if config.Env.YouTubeCookies != "" {
-		args = append(args, "--cookies", config.Env.YouTubeCookies)
+		return []string{"--cookies", config.Env.YouTubeCookies}
 	}
-	return args
+	return nil
 }
 
 // mustShortID returns a short random id for playlist callback_data (≤64 bytes).
