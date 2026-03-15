@@ -42,25 +42,20 @@ func premiumUntilTashkent() time.Time {
 	return time.Date(expiryDate.Year(), expiryDate.Month(), expiryDate.Day(), 0, 0, 0, 0, tashkent)
 }
 
-// donateAmounts are the preset Star amounts for donate buttons.
-var donateAmounts = []int{1, 5, 10, 25, 50, 100, 250, 500, 1000, 10000}
+// donateAmounts are the preset Star amounts for donate buttons (1, 5, 10, ..., 100, 500, 1000, 10000).
+var donateAmounts = []int{1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 500, 1000, 10000}
 
-// donorDisplayName returns the user's Telegram profile display name (e.g. "FirstName (@username)" or "FirstName LastName").
-// Prefers from, falls back to effectiveUser if from is nil.
-func donorDisplayName(from, effectiveUser *gotgbot.User) string {
-	u := from
-	if u == nil {
-		u = effectiveUser
-	}
-	if u == nil {
+// donorDisplayName returns a display name for the user (e.g. "FirstName (@username)" or "User#id").
+func donorDisplayName(from *gotgbot.User) string {
+	if from == nil {
 		return ""
 	}
-	name := strings.TrimSpace(u.FirstName + " " + u.LastName)
+	name := strings.TrimSpace(from.FirstName + " " + from.LastName)
 	if name == "" {
 		name = "User"
 	}
-	if u.Username != "" {
-		return name + " (@" + u.Username + ")"
+	if from.Username != "" {
+		return name + " (@" + from.Username + ")"
 	}
 	return name
 }
@@ -109,7 +104,7 @@ func PremiumHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	return nil
 }
 
-// DonateHandler handles /donate — shows donate message and amount buttons (1, 5, 10, 25, 50, 100, 250, 500, 1000, 10000 Stars).
+// DonateHandler handles /donate — shows donate message and amount buttons (1, 5, 10, ..., 100 Stars).
 func DonateHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	if ctx.EffectiveChat == nil || ctx.EffectiveChat.Type != gotgbot.ChatTypePrivate {
 		return nil
@@ -142,7 +137,7 @@ func DonateHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	return err
 }
 
-// buildDonateAmountKeyboard returns inline buttons for donate amounts (1, 5, 10, 25, 50, 100, 250, 500, 1000, 10000).
+// buildDonateAmountKeyboard returns inline buttons for donate amounts (1, 5, 10, ..., 100), 5 per row.
 func buildDonateAmountKeyboard() gotgbot.InlineKeyboardMarkup {
 	const perRow = 5
 	var rows [][]gotgbot.InlineKeyboardButton
@@ -278,7 +273,7 @@ func SuccessfulPaymentHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		msg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.ThankYouPremium.ID})
 		_, _ = bot.SendMessage(chatID, msg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeHTML})
 	case strings.HasPrefix(payload, payloadPrefixDonate):
-		donorName := donorDisplayName(ctx.Message.From, ctx.EffectiveUser)
+		donorName := donorDisplayName(ctx.Message.From)
 		_, _ = database.Q().InsertPaymentLog(context.Background(), database.InsertPaymentLogParams{
 			ChatID:      chatID,
 			UserID:      userID,
