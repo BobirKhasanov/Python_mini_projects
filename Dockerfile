@@ -34,10 +34,13 @@ RUN apk add --no-cache \
         ffmpeg \
         libheif \
         python3 \
-        tzdata \
-        yt-dlp
+        py3-pip \
+        py3-setuptools \
+        curl \
+        tzdata
 
-# yt-dlp self-updates at container start (govd runs yt-dlp -U) to adapt to YouTube changes
+# Install latest yt-dlp via pip (adapts to YouTube changes; app runs yt-dlp -U at startup)
+RUN pip install --no-cache-dir -U yt-dlp
 
 COPY --from=builder /app/govd ./govd
 
