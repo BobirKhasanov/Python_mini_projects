@@ -93,7 +93,7 @@ Kerakli amalni tanlang:`, statusText, adInfo)
 	keyboard := getAutoSendAdKeyboard(ad.IsActive)
 
 	ctx.CallbackQuery.Answer(bot, nil)
-	_, _, err := ctx.EffectiveMessage.EditText(
+	_, _, err = ctx.EffectiveMessage.EditText(
 		bot, text,
 		&gotgbot.EditMessageTextOpts{
 			ReplyMarkup: keyboard,
