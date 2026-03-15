@@ -28,17 +28,19 @@ func main() {
 		logger.L.Fatal("ffmpeg binary not found in PATH")
 	}
 
-	// Check yt-dlp and update to latest before serving (adapts to YouTube changes)
+	// Check yt-dlp and update to latest in background (avoid blocking startup; yt-dlp -U can be slow or fail)
 	ytDlpExists, ytDlpVersion := util.CheckYtDlp()
 	if ytDlpExists {
 		logger.L.Infof("yt-dlp found: version %s", ytDlpVersion)
-		if err := util.UpdateYtDlp(); err != nil {
-			logger.L.Warnf("Failed to update yt-dlp (continuing with current version): %v", err)
-		} else {
-			if _, v := util.CheckYtDlp(); v != "" {
-				logger.L.Infof("yt-dlp ready: version %s", v)
+		go func() {
+			if err := util.UpdateYtDlp(); err != nil {
+				logger.L.Warnf("Failed to update yt-dlp (continuing with current version): %v", err)
+			} else {
+				if _, v := util.CheckYtDlp(); v != "" {
+					logger.L.Infof("yt-dlp updated: version %s", v)
+				}
 			}
-		}
+		}()
 	} else {
 		logger.L.Warn("yt-dlp not found in PATH - YouTube downloads may not work")
 	}
