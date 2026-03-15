@@ -434,13 +434,13 @@ func HandleAutoSendAdInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	if !exists {
 		logger.L.Infof("Auto-send ad handler: admin %d state does not exist, skipping", adminID)
-		return ext.EndGroups
+		return ext.ContinueGroups
 	}
 
 	if !state.IsSetting && !state.IsEditing {
 		logger.L.Infof("Auto-send ad handler: admin %d state exists but not in setting/editing mode (IsSetting=%v, IsEditing=%v), skipping", 
 			adminID, state.IsSetting, state.IsEditing)
-		return ext.EndGroups
+		return ext.ContinueGroups
 	}
 
 	logger.L.Infof("Processing auto-send ad input from admin %d (IsSetting=%v, IsEditing=%v)", adminID, state.IsSetting, state.IsEditing)

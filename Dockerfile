@@ -39,9 +39,8 @@ RUN apk add --no-cache \
         curl \
         tzdata
 
-# Install yt-dlp to /app so it can self-update (yt-dlp -U) at container start
-RUN curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /app/yt-dlp && \
-    chmod a+rx /app/yt-dlp
+# Install latest yt-dlp via pip (adapts to YouTube changes; app runs yt-dlp -U at startup)
+RUN pip install --no-cache-dir -U yt-dlp
 
 COPY --from=builder /app/govd ./govd
 

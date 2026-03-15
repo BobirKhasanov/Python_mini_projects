@@ -68,18 +68,18 @@ func AdminBroadcastHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 	broadcastMutex.Unlock()
 
-	text := `📢 <b>Reklama Yuborish</b>
+	text := `📢 <b>Reklama — Hammaga</b>
 
-Avval auditoriyani tanlang (til bo'yicha), keyin xabarni yuboring.`
+<b>Auditoriya:</b> Barcha foydalanuvchilar
 
-	keyboard := getBroadcastAudienceKeyboard()
+Xabarni yuboring (matn, media, tugmalar). Yuborilgan xabar barcha foydalanuvchilarga yuboriladi.`
 
 	ctx.CallbackQuery.Answer(bot, nil)
 	ctx.EffectiveMessage.EditText(
 		bot, text,
 		&gotgbot.EditMessageTextOpts{
-			ReplyMarkup: keyboard,
-			ParseMode:  gotgbot.ParseModeHTML,
+			ReplyMarkup: getBroadcastMainKeyboard(),
+			ParseMode:   gotgbot.ParseModeHTML,
 		},
 	)
 	return nil
@@ -790,7 +790,13 @@ func HandleBroadcastInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 	}
 
-	ctx.EffectiveMessage.Reply(bot, "📝 Draft saqlandi. Ko'rib chiqish tugmasini bosing.", nil)
+	// Only confirm save when there is content (text or media); then admin must approve (Preview → Yuborish) to send
+	hasContent := state.DraftText != "" || state.DraftMediaFileID != ""
+	if hasContent {
+		ctx.EffectiveMessage.Reply(bot, "📝 Draft saqlandi. Ko'rib chiqish tugmasini bosing, keyin «Yuborish» bilan tasdiqlang.", nil)
+	} else {
+		ctx.EffectiveMessage.Reply(bot, "❌ Matn yoki media yuboring. Yuborilgan xabar barcha foydalanuvchilarga yuboriladi.", nil)
+	}
 	return ext.EndGroups
 }
 
