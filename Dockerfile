@@ -35,9 +35,11 @@ RUN apk add --no-cache \
         libheif \
         python3 \
         tzdata \
-        yt-dlp
+        curl
 
-# yt-dlp self-updates at container start (govd runs yt-dlp -U) to adapt to YouTube changes
+# Install yt-dlp to /app so it can self-update (yt-dlp -U) at container start
+RUN curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /app/yt-dlp && \
+    chmod a+rx /app/yt-dlp
 
 COPY --from=builder /app/govd ./govd
 
