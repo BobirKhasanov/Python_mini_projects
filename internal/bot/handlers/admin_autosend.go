@@ -27,12 +27,15 @@ var autoSendAdMutex sync.RWMutex
 
 // AdminAutoSendAdHandler shows auto-send ad management panel
 func AdminAutoSendAdHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
-	ok := util.IsBotAdmin(ctx)
-	if !ok {
+	if ctx.CallbackQuery == nil {
 		return ext.EndGroups
 	}
-
-	if ctx.CallbackQuery == nil {
+	ok := util.IsBotAdmin(ctx)
+	if !ok {
+		ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
+			Text:      "Ruxsat yo'q",
+			ShowAlert: true,
+		})
 		return ext.EndGroups
 	}
 
@@ -90,13 +93,16 @@ Kerakli amalni tanlang:`, statusText, adInfo)
 	keyboard := getAutoSendAdKeyboard(ad.IsActive)
 
 	ctx.CallbackQuery.Answer(bot, nil)
-	ctx.EffectiveMessage.EditText(
+	_, _, err := ctx.EffectiveMessage.EditText(
 		bot, text,
 		&gotgbot.EditMessageTextOpts{
 			ReplyMarkup: keyboard,
 			ParseMode:   gotgbot.ParseModeHTML,
 		},
 	)
+	if err != nil && !strings.Contains(strings.ToLower(err.Error()), "message is not modified") {
+		return err
+	}
 	return nil
 }
 
