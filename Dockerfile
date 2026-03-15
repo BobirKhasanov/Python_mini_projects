@@ -34,8 +34,12 @@ RUN apk add --no-cache \
         ffmpeg \
         libheif \
         python3 \
+        py3-pip \
         tzdata \
         yt-dlp
+
+# spotDL: Spotify → YouTube Music → download (bypasses YouTube bot detection)
+RUN pip install --break-system-packages --no-cache-dir spotdl
 
 # yt-dlp self-updates at container start (govd runs yt-dlp -U) to adapt to YouTube changes
 
