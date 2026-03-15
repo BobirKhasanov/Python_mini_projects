@@ -30,12 +30,6 @@ func URLHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Spotify: use spotDL (YouTube Music search, bypasses bot detection)
-	if isSpotifyURL(url) {
-		_ = HandleSpotifyURL(bot, ctx, url)
-		return ext.EndGroups
-	}
-
 	extractorCtx := extractors.FromURL(url)
 	if extractorCtx == nil || extractorCtx.Extractor == nil {
 		return ext.EndGroups
