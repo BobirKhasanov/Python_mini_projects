@@ -19,31 +19,20 @@ type SongResult struct {
 	Source   string // "youtube", "soundcloud", etc.
 }
 
-// SearchSong searches for a song using FastSaverAPI, then SoundCloud, then YouTube
+// SearchSong searches for a song using YouTube only (yt-dlp then HTML fallback)
 func SearchSong(query string) ([]*SongResult, error) {
-	// Try FastSaverAPI first
-	results, err := SearchMusicByQuery(query)
-	if err == nil && len(results) > 0 {
-		return results, nil
-	}
-	logger.L.Warnf("FastSaverAPI search failed: %v", err)
-
-	// Try SoundCloud (no bot block; good for song downloads)
-	results, err = searchSoundCloud(query)
-	if err == nil && len(results) > 0 {
-		return results, nil
-	}
-	logger.L.Warnf("SoundCloud search failed: %v", err)
-
-	// Fallback to YouTube
-	results, err = searchYouTube(query)
+	results, err := searchYouTubeWithYtDlp(query)
 	if err != nil {
-		logger.L.Warnf("YouTube search failed: %v", err)
-	} else if len(results) > 0 {
-		return results, nil
+		logger.L.Warnf("YouTube (yt-dlp) search failed: %v, trying HTML fallback", err)
+		results, err = searchYouTube(query)
+		if err != nil {
+			return nil, fmt.Errorf("no results found: %w", err)
+		}
 	}
-
-	return nil, fmt.Errorf("no results found")
+	if len(results) == 0 {
+		return nil, fmt.Errorf("no results found")
+	}
+	return results, nil
 }
 
 // searchYouTube searches for songs on YouTube
