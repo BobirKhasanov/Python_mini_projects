@@ -762,14 +762,15 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Infof("Audio downloaded successfully: %s", audioFile)
 	}
 	
-	// Extract metadata (artist, title, duration) via yt-dlp
+	// Extract metadata (artist, title, duration) via yt-dlp (same bypass as download)
 	var durationSec int
-	cmd := exec.Command("yt-dlp",
+	metaArgs := append(buildYtDlpBypassArgs(),
 		"--print", "%(artist)s|%(title)s|%(duration)s",
 		"--no-playlist",
 		"--no-warnings",
 		songURL,
 	)
+	cmd := exec.Command("yt-dlp", metaArgs...)
 	output, err := cmd.CombinedOutput()
 	if err == nil {
 		outputStr := strings.TrimSpace(string(output))
@@ -918,11 +919,11 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	return ext.EndGroups
 }
 
-// buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass (single client, same as 329eec3).
+// buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass (multiple clients + headers; use cookies if set).
 func buildYtDlpBypassArgs() []string {
 	args := []string{
-		"--extractor-args", "youtube:player_client=android",
-		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+		"--extractor-args", "youtube:player_client=android,ios",
+		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
 		"--add-header", "Referer:https://www.youtube.com/",
 	}
 	if config.Env.YouTubeCookies != "" {
