@@ -67,16 +67,19 @@ func searchYouTubeForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongResu
 	} else {
 		searchQuery = recognizedSong.Artist
 	}
-	logger.L.Infof("Searching YouTube for: %s", searchQuery)
+	logger.L.Infof("Searching for variants: %s", searchQuery)
 
-	// Use yt-dlp to search YouTube (more reliable than HTML parsing)
-	results, err := searchYouTubeWithYtDlp(searchQuery)
+	// Try SoundCloud first (no YouTube bot block)
+	results, err := searchSoundCloud(searchQuery)
 	if err != nil {
-		logger.L.Warnf("YouTube search failed: %v, falling back to HTML parsing", err)
-		// Fallback to HTML parsing
-		results, err = searchYouTube(searchQuery)
+		logger.L.Warnf("SoundCloud search failed: %v, trying YouTube", err)
+		results, err = searchYouTubeWithYtDlp(searchQuery)
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to search YouTube: %w", err)
+			logger.L.Warnf("YouTube search failed: %v, falling back to HTML parsing", err)
+			results, err = searchYouTube(searchQuery)
+			if err != nil {
+				return nil, nil, fmt.Errorf("failed to search: %w", err)
+			}
 		}
 	}
 
@@ -156,7 +159,7 @@ func searchYouTubeForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongResu
 		results = results[:5]
 	}
 
-	logger.L.Infof("Found %d YouTube variants for recognized song", len(results))
+	logger.L.Infof("Found %d variants for recognized song", len(results))
 
 	return results, recognizedResult, nil
 }

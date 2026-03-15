@@ -668,9 +668,13 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		audioPath := filepath.Join(tempDir, "audio.%(ext)s")
 		logger.L.Infof("Downloading audio from: %s", songURL)
 
-		bypass := buildYtDlpBypassArgs()
+		// YouTube bypass only for YouTube URLs; SoundCloud etc. use plain yt-dlp
+		var baseArgs []string
+		if isYouTubeURL(songURL) {
+			baseArgs = buildYtDlpBypassArgs()
+		}
 		runYtDlp := func(extraArgs ...string) ([]byte, error) {
-			args := append(append([]string{}, bypass...), extraArgs...)
+			args := append(append([]string{}, baseArgs...), extraArgs...)
 			args = append(args, "-o", audioPath, songURL)
 			return exec.Command("yt-dlp", args...).CombinedOutput()
 		}
@@ -762,9 +766,13 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Infof("Audio downloaded successfully: %s", audioFile)
 	}
 	
-	// Extract metadata (artist, title, duration) via yt-dlp (same bypass as download)
+	// Extract metadata (artist, title, duration) via yt-dlp (YouTube bypass only for YouTube URLs)
 	var durationSec int
-	metaArgs := append(buildYtDlpBypassArgs(),
+	metaBase := []string{}
+	if isYouTubeURL(songURL) {
+		metaBase = buildYtDlpBypassArgs()
+	}
+	metaArgs := append(metaBase,
 		"--print", "%(artist)s|%(title)s|%(duration)s",
 		"--no-playlist",
 		"--no-warnings",
@@ -919,12 +927,17 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	return ext.EndGroups
 }
 
-// buildYtDlpBypassArgs returns extra yt-dlp args (cookies only when set). No client bypass — use plain yt-dlp.
+// buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass (multiple clients + headers; use cookies if set).
 func buildYtDlpBypassArgs() []string {
-	if config.Env.YouTubeCookies != "" {
-		return []string{"--cookies", config.Env.YouTubeCookies}
+	args := []string{
+		"--extractor-args", "youtube:player_client=android,ios",
+		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+		"--add-header", "Referer:https://www.youtube.com/",
 	}
-	return nil
+	if config.Env.YouTubeCookies != "" {
+		args = append(args, "--cookies", config.Env.YouTubeCookies)
+	}
+	return args
 }
 
 // mustShortID returns a short random id for playlist callback_data (≤64 bytes).
@@ -1035,6 +1048,10 @@ func isYouTubeShort(youtubeURL, duration string) bool {
 	}
 	
 	return false 
+}
+
+func isYouTubeURL(url string) bool {
+	return strings.Contains(url, "youtube.com") || strings.Contains(url, "youtu.be")
 }
 
 func extractYouTubeVideoID(url string) string {
