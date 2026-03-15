@@ -1,8 +1,10 @@
 package config
 
 import (
+	"encoding/base64"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -73,6 +75,7 @@ func loadFromEnv() {
 	// YouTube download APIs
 	parseEnvString("COBALT_API_URL", &Env.CobaltAPIURL, false)
 	parseEnvString("YOUTUBE_COOKIES", &Env.YouTubeCookies, false)
+	resolveYouTubeCookiesPath()
 	parseEnvString("YTDLP_POT_BGUTIL_BASEURL", &Env.YTDLPPotBgutilBaseURL, false)
 	
 	// Upstash Redis
@@ -161,4 +164,74 @@ func parseDatabaseURL(dbURL string) {
 	if Env.DBUser == "" {
 		logger.L.Fatalf("DATABASE_URL missing user")
 	}
+}
+
+// resolveYouTubeCookiesPath sets Env.YouTubeCookiesPath for yt-dlp.
+// YOUTUBE_COOKIES can be: (1) path to a Netscape cookie file, or (2) raw Netscape content (with newlines), or (3) base64-encoded Netscape content.
+func resolveYouTubeCookiesPath() {
+	s := strings.TrimSpace(Env.YouTubeCookies)
+	if s == "" {
+		return
+	}
+	// Literal \n in env (e.g. from .env) -> real newline
+	content := strings.ReplaceAll(s, "\\n", "\n")
+
+	// If it looks like an existing file path, use it
+	if !strings.Contains(content, "\n") {
+		if path, err := filepath.Abs(s); err == nil {
+			if _, err := os.Stat(path); err == nil {
+				Env.YouTubeCookiesPath = path
+				return
+			}
+		}
+	}
+
+	// If content has newlines and looks like Netscape cookies, write to temp file
+	if strings.Contains(content, "\n") && (strings.Contains(content, "youtube.com") || strings.Contains(content, "# Netscape")) {
+		f, err := os.CreateTemp("", "youtube_cookies_*.txt")
+		if err != nil {
+			logger.L.Warnf("Failed to create temp file for YouTube cookies: %v", err)
+			return
+		}
+		if _, err := f.WriteString(content); err != nil {
+			f.Close()
+			os.Remove(f.Name())
+			logger.L.Warnf("Failed to write YouTube cookies temp file: %v", err)
+			return
+		}
+		if err := f.Close(); err != nil {
+			os.Remove(f.Name())
+			return
+		}
+		Env.YouTubeCookiesPath = f.Name()
+		logger.L.Infof("YouTube cookies loaded from env (%d bytes) -> %s", len(content), Env.YouTubeCookiesPath)
+		return
+	}
+
+	// Try base64: paste base64-encoded Netscape file (e.g. for Railway/GitHub secrets)
+	if decoded, err := base64.StdEncoding.DecodeString(s); err == nil && len(decoded) > 100 {
+		decStr := string(decoded)
+		if strings.Contains(decStr, "youtube.com") || strings.Contains(decStr, "Netscape") {
+			f, err := os.CreateTemp("", "youtube_cookies_*.txt")
+			if err != nil {
+				logger.L.Warnf("Failed to create temp file for YouTube cookies (base64): %v", err)
+				return
+			}
+			if _, err := f.Write(decoded); err != nil {
+				f.Close()
+				os.Remove(f.Name())
+				return
+			}
+			if err := f.Close(); err != nil {
+				os.Remove(f.Name())
+				return
+			}
+			Env.YouTubeCookiesPath = f.Name()
+			logger.L.Infof("YouTube cookies loaded from env (base64, %d bytes) -> %s", len(decoded), Env.YouTubeCookiesPath)
+			return
+		}
+	}
+
+	// Fallback: treat as file path (e.g. relative)
+	Env.YouTubeCookiesPath = s
 }

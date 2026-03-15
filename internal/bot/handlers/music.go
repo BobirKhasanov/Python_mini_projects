@@ -533,11 +533,11 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			songURL = decodedStr
 			logger.L.Infof("Successfully decoded URL from base64: %s", songURL)
 		} else {
-			logger.L.Warnf("Base64 decoded but doesn't look like URL: %s", decodedStr)
+			logger.L.Debugf("Base64 decoded but not a URL, will try cache lookup")
 			decodeErr = fmt.Errorf("decoded string is not a valid URL")
 		}
 	} else {
-		logger.L.Warnf("Base64 decode failed: %v", err)
+		logger.L.Debugf("Base64 decode failed (callback_data may be hash): %v", err)
 		decodeErr = err
 	}
 	
@@ -940,12 +940,12 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 // buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass (multiple clients + headers; use cookies if set).
 func buildYtDlpBypassArgs() []string {
 	args := []string{
-		"--extractor-args", "youtube:player_client=android,ios",
+		"--extractor-args", "youtube:player_client=web_creator,tv_embedded",
 		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
 		"--add-header", "Referer:https://www.youtube.com/",
 	}
-	if config.Env.YouTubeCookies != "" {
-		args = append(args, "--cookies", config.Env.YouTubeCookies)
+	if config.Env.YouTubeCookiesPath != "" {
+		args = append(args, "--cookies", config.Env.YouTubeCookiesPath)
 	}
 	return args
 }
