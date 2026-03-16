@@ -98,11 +98,11 @@ func newDispatcher() *ext.Dispatcher {
 }
 
 func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
-	// url
-	dispatcher.AddHandler(handlers.NewMessage(
+	// url - group 1 so admin input handlers (group 0 and above) can see messages first.
+	dispatcher.AddHandlerToGroup(handlers.NewMessage(
 		botHandlers.URLFilter,
 		botHandlers.URLHandler,
-	))
+	), 1)
 
 	// inline
 	dispatcher.AddHandler(handlers.NewInlineQuery(
