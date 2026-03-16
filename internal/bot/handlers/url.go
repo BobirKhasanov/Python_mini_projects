@@ -19,6 +19,11 @@ func URLFilter(msg *gotgbot.Message) bool {
 }
 
 func URLHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	// Never consume admin messages as URL downloads; let admin handlers (broadcast/autosend) handle them.
+	if util.IsBotAdmin(ctx) {
+		return ext.ContinueGroups
+	}
+
 	message := ctx.EffectiveMessage
 
 	url := util.URLFromMessage(message)
