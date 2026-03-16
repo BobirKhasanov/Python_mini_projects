@@ -178,13 +178,12 @@ func formatStatsMessage(period string) (string, error) {
 
 	// Downloads by period (videos)
 	dayAgo := nowInRiga.Add(-24 * time.Hour)
-	weekAgo := nowInRiga.Add(-7 * 24 * time.Hour)
-	monthAgo30 := nowInRiga.Add(-30 * 24 * time.Hour)
 	yearAgo := nowInRiga.AddDate(-1, 0, 0)
 
 	statsDayDownloads, _ := database.Q().GetStats(ctx, pgtype.Timestamptz{Time: dayAgo, Valid: true})
-	statsWeekDownloads, _ := database.Q().GetStats(ctx, pgtype.Timestamptz{Time: weekAgo, Valid: true})
-	statsMonthDownloads, _ := database.Q().GetStats(ctx, pgtype.Timestamptz{Time: monthAgo30, Valid: true})
+	// For week/month we can reuse statsWeek/statsMonth (same GetStats query)
+	statsWeekDownloads := statsWeek
+	statsMonthDownloads := statsMonth
 	statsYearDownloads, _ := database.Q().GetStats(ctx, pgtype.Timestamptz{Time: yearAgo, Valid: true})
 
 	// Music statistics (songs downloaded – all time)
