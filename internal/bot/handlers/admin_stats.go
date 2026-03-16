@@ -176,6 +176,40 @@ func formatStatsMessage(period string) (string, error) {
 	monthUsers := statsMonth.TotalPrivateChats + statsMonth.TotalGroupChats
 	sizeGB := float64(statsAll.TotalDownloadsSize) / (1024 * 1024 * 1024)
 
+	// Downloads by period (videos)
+	dayAgo := nowInRiga.Add(-24 * time.Hour)
+	weekAgo := nowInRiga.Add(-7 * 24 * time.Hour)
+	monthAgo30 := nowInRiga.Add(-30 * 24 * time.Hour)
+	yearAgo := nowInRiga.AddDate(-1, 0, 0)
+
+	statsDay, _ := database.Q().GetStats(ctx, pgtype.Timestamptz{Time: dayAgo, Valid: true})
+	statsWeekDownloads, _ := database.Q().GetStats(ctx, pgtype.Timestamptz{Time: weekAgo, Valid: true})
+	statsMonthDownloads, _ := database.Q().GetStats(ctx, pgtype.Timestamptz{Time: monthAgo30, Valid: true})
+	statsYearDownloads, _ := database.Q().GetStats(ctx, pgtype.Timestamptz{Time: yearAgo, Valid: true})
+
+	// Music statistics (songs downloaded – all time)
+	musicStats := statistics.GetMusicStatistics()
+
+	// Downloads by extractor/source (all time) – platforms
+	downloadsBySource, _ := database.Q().GetDownloadStatsBySource(ctx, pgtype.Timestamptz{
+		Time:  time.Now().Add(-100 * 365 * 24 * time.Hour),
+		Valid: true,
+	})
+
+	const maxSources = 10
+	var platformLines []string
+	for i, row := range downloadsBySource {
+		if i >= maxSources {
+			break
+		}
+		name := formatExtractorDisplayName(row.ExtractorID)
+		platformLines = append(platformLines, fmt.Sprintf("  • %s: %d", name, row.TotalDownloads))
+	}
+	platformBlock := "  • Ma'lumot yo'q"
+	if len(platformLines) > 0 {
+		platformBlock = strings.Join(platformLines, "\n")
+	}
+
 	// Get auto-send ad statistics (show 0 when no autosend ad is configured)
 	autosendStats := statistics.GetAutoSendAdStatistics()
 	ad, _ := database.Q().GetAutoSendAd(ctx)
@@ -199,8 +233,17 @@ func formatStatsMessage(period string) (string, error) {
   • Ohirgi oy: %d
   • Jami: %d%s
 
-📥 <b>Yuklab Olishlar (jami):</b> %d
+📥 <b>Yuklab Olishlar:</b>
+  • Oxirgi 24 soat: %d
+  • Oxirgi 7 kun: %d
+  • Oxirgi 30 kun: %d
+  • Oxirgi 1 yil: %d
+  • Jami: %d
+  • Yuklab olingan qo'shiqlar (jami): %d
 💾 <b>Jami Hajm:</b> %.2f GB
+
+📱 <b>Platforma bo'yicha yuklab olishlar (jami):</b>
+%s
 
 📢 <b>Avtomatik Reklama Statistika:</b>
   • Yuborilgan reklamalar (jami): %d
@@ -216,8 +259,14 @@ func formatStatsMessage(period string) (string, error) {
 		monthUsers,
 		totalUsers,
 		langLine,
+		statsDay.TotalDownloads,
+		statsWeekDownloads.TotalDownloads,
+		statsMonthDownloads.TotalDownloads,
+		statsYearDownloads.TotalDownloads,
 		statsAll.TotalDownloads,
+		musicStats.SongsDownloaded,
 		sizeGB,
+		platformBlock,
 		autosendStats.AdsSent,
 		autosendStats.AdsSentToday,
 		autosendStats.AdsSentWeek,
