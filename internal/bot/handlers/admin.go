@@ -591,6 +591,12 @@ func getAdminMainKeyboard() gotgbot.InlineKeyboardMarkup {
 			},
 			{
 				{
+					Text:         "📥 Downloads",
+					CallbackData: "admin:downloads",
+				},
+			},
+			{
+				{
 					Text:         "📋 Playlist statistikasi",
 					CallbackData: "admin:playlist_stats",
 				},

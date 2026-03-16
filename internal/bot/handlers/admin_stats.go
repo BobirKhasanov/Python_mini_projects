@@ -176,13 +176,6 @@ func formatStatsMessage(period string) (string, error) {
 	monthUsers := statsMonth.TotalPrivateChats + statsMonth.TotalGroupChats
 	sizeGB := float64(statsAll.TotalDownloadsSize) / (1024 * 1024 * 1024)
 
-	// Get music statistics
-	musicStats := statistics.GetMusicStatistics()
-	successRate := float64(0)
-	if musicStats.AnalyzeSongPresses > 0 {
-		successRate = float64(musicStats.SongRecognitionSuccess) / float64(musicStats.AnalyzeSongPresses) * 100
-	}
-
 	// Get auto-send ad statistics (show 0 when no autosend ad is configured)
 	autosendStats := statistics.GetAutoSendAdStatistics()
 	ad, _ := database.Q().GetAutoSendAd(ctx)
@@ -190,27 +183,6 @@ func formatStatsMessage(period string) (string, error) {
 		(ad.MediaType.Valid && ad.MediaType.String != "none" && ad.MediaFileID.Valid && ad.MediaFileID.String != ""))
 	if !hasAutosendAd {
 		autosendStats = statistics.AutoSendAdStatistics{}
-	}
-
-	// Get downloads by extractor/source (all time)
-	downloadsBySource, _ := database.Q().GetDownloadStatsBySource(ctx, pgtype.Timestamptz{
-		Time:  time.Now().Add(-100 * 365 * 24 * time.Hour),
-		Valid: true,
-	})
-
-	var sourceLines []string
-	const maxSources = 10
-	for i, row := range downloadsBySource {
-		if i >= maxSources {
-			break
-		}
-		name := formatExtractorDisplayName(row.ExtractorID)
-		sourceLines = append(sourceLines, fmt.Sprintf("  • %s: %d", name, row.TotalDownloads))
-	}
-
-	sourceBlock := ""
-	if len(sourceLines) > 0 {
-		sourceBlock = "\n\n📱 <b>Platforma bo'yicha yuklab olishlar:</b>\n" + strings.Join(sourceLines, "\n")
 	}
 
 	byLang := buildUsersByLanguage(statsAll.PrivateChatsByLanguage, statsAll.GroupChatsByLanguage)
@@ -227,23 +199,15 @@ func formatStatsMessage(period string) (string, error) {
   • Ohirgi oy: %d
   • Jami: %d%s
 
-📥 <b>Yuklab Olishlar:</b> %d
+📥 <b>Yuklab Olishlar (jami):</b> %d
 💾 <b>Jami Hajm:</b> %.2f GB
-
-🎵 <b>Musiqa Statistika:</b>
-  • Qo'shiq tahlil bosilgan: %d
-  • Muvaffaqiyatli aniqlash: %d
-  • Muvaffaqiyatsiz aniqlash: %d
-  • Muvaffaqiyat darajasi: %.1f%%
-  • Yuklab olingan qo'shiqlar: %d
-  • Post matni olish bosilgan: %d
 
 📢 <b>Avtomatik Reklama Statistika:</b>
   • Yuborilgan reklamalar (jami): %d
   • Bugun yuborilgan: %d
   • Ohirgi haftada yuborilgan: %d
   • Ohirgi oyda yuborilgan: %d
-  • Muvaffaqiyatsiz yuborishlar: %d%s`,
+  • Muvaffaqiyatsiz yuborishlar: %d`,
 		totalUsers,
 		statsAll.TotalPrivateChats,
 		statsAll.TotalGroupChats,
@@ -254,18 +218,11 @@ func formatStatsMessage(period string) (string, error) {
 		langLine,
 		statsAll.TotalDownloads,
 		sizeGB,
-		musicStats.AnalyzeSongPresses,
-		musicStats.SongRecognitionSuccess,
-		musicStats.SongRecognitionFailed,
-		successRate,
-		musicStats.SongsDownloaded,
-		musicStats.CaptionButtonPresses,
 		autosendStats.AdsSent,
 		autosendStats.AdsSentToday,
 		autosendStats.AdsSentWeek,
 		autosendStats.AdsSentMonth,
 		autosendStats.AdsFailed,
-		sourceBlock,
 	)
 
 	return message, nil
