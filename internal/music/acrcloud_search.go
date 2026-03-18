@@ -54,8 +54,7 @@ func RecognizeSongAndSearch(filePath string) ([]*SongResult, *SongResult, error)
 	if err != nil {
 		return nil, nil, err
 	}
-	// SoundCloud works reliably for your environment, so we avoid YouTube search entirely.
-	return searchSoundCloudForRecognizedSong(recognizedSong)
+	return searchYouTubeForRecognizedSong(recognizedSong)
 }
 
 // searchSoundCloudForRecognizedSong searches SoundCloud for the recognized song and filters results.
