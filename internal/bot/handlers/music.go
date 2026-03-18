@@ -678,11 +678,9 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 			type DownloadFunc func(string, string) (string, error)
 			gosources := []DownloadFunc{
-				// Proven working sources first so we don't waste time on dead endpoints.
-				music.SearchSoundCloudTrackURL, // primary (proven working)
-				music.SearchNetEaseDownloadURL,  // secondary
-				music.SearchAudiomackTrackURL,  // tertiary
-				music.GetJioSaavnDownloadURL,   // last resort until confirmed stable
+				// Only SoundCloud.
+				// Other sources are currently returning dead/404 endpoints in production and cause delays.
+				music.SearchSoundCloudTrackURL,
 			}
 
 			if artist == "" && title == "" {
