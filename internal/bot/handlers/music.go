@@ -721,6 +721,29 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 				}
 
 				var lastErr error
+				// SoundCloud cache to avoid running yt-dlp scsearch every time.
+				// We store the resolved SoundCloud track URL (media page), not the direct mp3.
+				scResolvedFromCache := false
+				if artist != "" || title != "" {
+					scCacheKey := fmt.Sprintf(
+						"sc:%s:%s",
+						strings.ToLower(strings.TrimSpace(artist)),
+						strings.ToLower(strings.TrimSpace(title)),
+					)
+					if cachedURL, cacheErr := cache.Get(context.Background(), scCacheKey); cacheErr == nil && cachedURL != "" {
+						logger.L.Infof("Using cached SoundCloud URL for %q: %s", scCacheKey, cachedURL)
+						out, ytErr := runYtDlpResolved(cachedURL)
+						if ytErr == nil {
+							output = out
+							lastErr = nil
+							scResolvedFromCache = true
+						} else {
+							lastErr = ytErr
+						}
+					}
+				}
+
+				if !scResolvedFromCache {
 				for _, fn := range gosources {
 					resolvedURL, srcErr := fn(artist, title)
 					if srcErr != nil || resolvedURL == "" {
@@ -746,10 +769,20 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 					if ytErr == nil {
 						output = out
 						lastErr = nil
+						// Cache SoundCloud resolved URL for next time.
+						if strings.Contains(strings.ToLower(resolvedURL), "soundcloud.com") && (artist != "" || title != "") {
+							scCacheKey := fmt.Sprintf(
+								"sc:%s:%s",
+								strings.ToLower(strings.TrimSpace(artist)),
+								strings.ToLower(strings.TrimSpace(title)),
+							)
+							_ = cache.Set(context.Background(), scCacheKey, resolvedURL, 24*time.Hour)
+						}
 						break
 					}
 					output = out
 					lastErr = ytErr
+				}
 				}
 
 				if lastErr != nil {

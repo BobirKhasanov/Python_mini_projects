@@ -54,11 +54,12 @@ func RecognizeSongAndSearch(filePath string) ([]*SongResult, *SongResult, error)
 	if err != nil {
 		return nil, nil, err
 	}
-	return searchYouTubeForRecognizedSong(recognizedSong)
+	// SoundCloud works reliably for your environment, so we avoid YouTube search entirely.
+	return searchSoundCloudForRecognizedSong(recognizedSong)
 }
 
-// searchYouTubeForRecognizedSong searches YouTube for the recognized song and filters results.
-func searchYouTubeForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongResult, *SongResult, error) {
+// searchSoundCloudForRecognizedSong searches SoundCloud for the recognized song and filters results.
+func searchSoundCloudForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongResult, *SongResult, error) {
 	var searchQuery string
 	if recognizedSong.Artist != "" && recognizedSong.Title != "" {
 		searchQuery = fmt.Sprintf("%s - %s", recognizedSong.Artist, recognizedSong.Title)
@@ -67,17 +68,11 @@ func searchYouTubeForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongResu
 	} else {
 		searchQuery = recognizedSong.Artist
 	}
-	logger.L.Infof("Searching YouTube for: %s", searchQuery)
+	logger.L.Infof("Searching SoundCloud for: %s", searchQuery)
 
-	// Use yt-dlp to search YouTube (more reliable than HTML parsing)
-	results, err := searchYouTubeWithYtDlp(searchQuery)
+	results, err := searchSoundCloud(searchQuery)
 	if err != nil {
-		logger.L.Warnf("YouTube search failed: %v, falling back to HTML parsing", err)
-		// Fallback to HTML parsing
-		results, err = searchYouTube(searchQuery)
-		if err != nil {
-			return nil, nil, fmt.Errorf("failed to search YouTube: %w", err)
-		}
+		return nil, nil, fmt.Errorf("failed to search SoundCloud: %w", err)
 	}
 
 	// Create recognized song result
@@ -156,7 +151,7 @@ func searchYouTubeForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongResu
 		results = results[:5]
 	}
 
-	logger.L.Infof("Found %d YouTube variants for recognized song", len(results))
+	logger.L.Infof("Found %d SoundCloud variants for recognized song", len(results))
 
 	return results, recognizedResult, nil
 }
