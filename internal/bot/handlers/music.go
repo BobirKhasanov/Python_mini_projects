@@ -670,37 +670,93 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Infof("Downloading audio from: %s", songURL)
 		var output []byte
 
-		// For YouTube URLs: disable yt-dlp downloading to avoid bot detection.
-		// Instead, try downloading from spotifydown.com.
+		// For YouTube URLs: disable YouTube downloading to avoid bot detection.
+		// Use a waterfall of working sources instead.
 		if isYouTubeURL(songURL) {
 			artist, title, _ = getMusicMetaCache(encodedData)
+			err = nil
 
-			var dlErr error
-			if artist != "" || title != "" {
-				spotifyDL, err := music.GetSpotifydownDownloadURL(artist, title)
-				if err == nil && spotifyDL != "" {
-					ext := guessMediaExt(spotifyDL)
-					dest := filepath.Join(tempDir, "audio"+ext)
-					dlErr = downloadURLToFile(spotifyDL, dest)
-					if dlErr == nil {
-						audioFile = dest
-					} else {
-						output = []byte(dlErr.Error())
-					}
-				} else {
-					dlErr = err
-					if err != nil {
-						output = []byte(err.Error())
-					}
-				}
-			} else {
-				output = []byte("missing artist/title for spotifydown")
-				dlErr = fmt.Errorf("missing artist/title for spotifydown")
+			type DownloadFunc func(string, string) (string, error)
+			gosources := []DownloadFunc{
+				music.GetJioSaavnDownloadURL,        // primary
+				music.SearchNetEaseDownloadURL,     // secondary
+				music.SearchSoundCloudTrackURL,    // tertiary
+				music.SearchAudiomackTrackURL,      // last resort
 			}
 
-			err = dlErr
-			if err != nil {
-				logger.L.Errorf("spotifydown failed: %v, output: %s", err, string(output))
+			if artist == "" && title == "" {
+				err = fmt.Errorf("missing artist/title for waterfall")
+			} else {
+				runYtDlpResolved := func(targetURL string) ([]byte, error) {
+					// Try direct bestaudio m4a first
+					out, ytErr := exec.Command("yt-dlp",
+						"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
+						"--no-playlist", "--embed-metadata", "--no-warnings",
+						"-o", audioPath,
+						targetURL,
+					).CombinedOutput()
+
+					if ytErr == nil {
+						return out, nil
+					}
+
+					// Fallback conversion to m4a
+					out2, ytErr2 := exec.Command("yt-dlp",
+						"-f", "bestaudio/best",
+						"-x",
+						"--audio-format", "m4a",
+						"--audio-quality", "128K",
+						"--no-playlist", "--embed-metadata", "--no-warnings",
+						"-o", audioPath,
+						targetURL,
+					).CombinedOutput()
+
+					if ytErr2 == nil {
+						return out2, nil
+					}
+
+					// Prefer the second output (closer to conversion failure)
+					return out2, ytErr2
+				}
+
+				var lastErr error
+				for _, fn := range gosources {
+					resolvedURL, srcErr := fn(artist, title)
+					if srcErr != nil || resolvedURL == "" {
+						if srcErr != nil {
+							lastErr = srcErr
+						}
+						continue
+					}
+
+					if isDirectAudioURL(resolvedURL) {
+						dest := filepath.Join(tempDir, "audio"+guessMediaExt(resolvedURL))
+						dlErr := downloadURLToFile(resolvedURL, dest)
+						if dlErr == nil {
+							lastErr = nil
+							break
+						}
+						lastErr = dlErr
+						continue
+					}
+
+					// Resolved URL is a media page (SoundCloud/Audiomack/etc) => let yt-dlp download it.
+					out, ytErr := runYtDlpResolved(resolvedURL)
+					if ytErr == nil {
+						output = out
+						lastErr = nil
+						break
+					}
+					output = out
+					lastErr = ytErr
+				}
+
+				if lastErr != nil {
+					err = lastErr
+					if output == nil {
+						output = []byte(lastErr.Error())
+					}
+				}
 			}
 		} else {
 			// SoundCloud etc.: use plain yt-dlp.
@@ -1141,6 +1197,18 @@ func guessMediaExt(mediaURL string) string {
 		// Spotifydown typically outputs MP3/M4A.
 		return ".mp3"
 	}
+}
+
+func isDirectAudioURL(u string) bool {
+	lu := strings.ToLower(u)
+	if !strings.HasPrefix(lu, "http://") && !strings.HasPrefix(lu, "https://") {
+		return false
+	}
+	return strings.Contains(lu, ".mp3") ||
+		strings.Contains(lu, ".m4a") ||
+		strings.Contains(lu, ".aac") ||
+		strings.Contains(lu, ".ogg") ||
+		strings.Contains(lu, ".wav")
 }
 
 func downloadURLToFile(urlStr, destPath string) error {

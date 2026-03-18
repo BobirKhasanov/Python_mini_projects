@@ -74,3 +74,23 @@ func searchSoundCloud(query string) ([]*SongResult, error) {
 	logger.L.Infof("SoundCloud search found %d results for %q", len(results), query)
 	return results, nil
 }
+
+// SearchSoundCloudTrackURL searches SoundCloud using artist+title and returns the first track URL.
+func SearchSoundCloudTrackURL(artist, title string) (string, error) {
+	query := strings.TrimSpace(strings.TrimSpace(artist) + " " + strings.TrimSpace(title))
+	if query == "" {
+		return "", fmt.Errorf("empty soundcloud query")
+	}
+
+	results, err := searchSoundCloud(query)
+	if err != nil || len(results) == 0 {
+		if err == nil {
+			err = fmt.Errorf("no soundcloud results")
+		}
+		return "", err
+	}
+	if results[0].URL == "" {
+		return "", fmt.Errorf("soundcloud: empty url")
+	}
+	return results[0].URL, nil
+}
