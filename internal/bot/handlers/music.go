@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -667,30 +668,49 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 		audioPath := filepath.Join(tempDir, "audio.%(ext)s")
 		logger.L.Infof("Downloading audio from: %s", songURL)
-
-		// YouTube bypass only for YouTube URLs; SoundCloud etc. use plain yt-dlp
-		var baseArgs []string
-		if isYouTubeURL(songURL) {
-			baseArgs = buildYtDlpBypassArgs()
-		}
-		runYtDlp := func(extraArgs ...string) ([]byte, error) {
-			args := append(append([]string{}, baseArgs...), extraArgs...)
-			args = append(args, "-o", audioPath, songURL)
-			return exec.Command("yt-dlp", args...).CombinedOutput()
-		}
-
-		// YouTube: always convert to 128k m4a. Others: try bestaudio first, then convert to 128k.
 		var output []byte
+
+		// For YouTube URLs: disable yt-dlp downloading to avoid bot detection.
+		// Instead, try downloading from spotifydown.com.
 		if isYouTubeURL(songURL) {
-			output, err = runYtDlp(
-				// iOS client returns m4a directly, so avoid `-x/--audio-format` conversion.
-				// Also prefer m4a explicitly to avoid "requested format not available".
-				"-f", "bestaudio[ext=m4a]/bestaudio/best",
-				"--no-playlist",
-				"--embed-metadata",
-				"--no-warnings",
-			)
+			artist, title, _ = getMusicMetaCache(encodedData)
+
+			var dlErr error
+			if artist != "" || title != "" {
+				spotifyDL, err := music.GetSpotifydownDownloadURL(artist, title)
+				if err == nil && spotifyDL != "" {
+					ext := guessMediaExt(spotifyDL)
+					dest := filepath.Join(tempDir, "audio"+ext)
+					dlErr = downloadURLToFile(spotifyDL, dest)
+					if dlErr == nil {
+						audioFile = dest
+					} else {
+						output = []byte(dlErr.Error())
+					}
+				} else {
+					dlErr = err
+					if err != nil {
+						output = []byte(err.Error())
+					}
+				}
+			} else {
+				output = []byte("missing artist/title for spotifydown")
+				dlErr = fmt.Errorf("missing artist/title for spotifydown")
+			}
+
+			err = dlErr
+			if err != nil {
+				logger.L.Errorf("spotifydown failed: %v, output: %s", err, string(output))
+			}
 		} else {
+			// SoundCloud etc.: use plain yt-dlp.
+			runYtDlp := func(extraArgs ...string) ([]byte, error) {
+				args := append([]string{}, extraArgs...)
+				args = append(args, "-o", audioPath, songURL)
+				return exec.Command("yt-dlp", args...).CombinedOutput()
+			}
+
+			// Try bestaudio first, then convert to m4a.
 			output, err = runYtDlp(
 				"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
 				"--no-playlist", "--embed-metadata", "--no-warnings",
@@ -705,7 +725,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			}
 		}
 		if err != nil {
-			logger.L.Errorf("yt-dlp failed: %v, output: %s", err, string(output))
+			logger.L.Errorf("download failed: %v, output: %s", err, string(output))
 			statusMsg.Delete(bot, nil)
 			chat, chatErr := util.ChatFromContext(ctx)
 			if chatErr != nil {
@@ -781,57 +801,55 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	
 	// Extract metadata (artist, title, duration) via yt-dlp (YouTube bypass only for YouTube URLs)
 	var durationSec int
-	metaBase := []string{}
-	if isYouTubeURL(songURL) {
-		metaBase = buildYtDlpBypassArgs()
-	}
-	metaArgs := append(metaBase,
-		"--print", "%(artist)s|%(title)s|%(duration)s",
-		"--no-playlist",
-		"--no-warnings",
-		songURL,
-	)
-	cmd := exec.Command("yt-dlp", metaArgs...)
-	output, err := cmd.CombinedOutput()
-	if err == nil {
-		outputStr := strings.TrimSpace(string(output))
-		if outputStr != "" && outputStr != "NA|NA" {
-			parts := strings.Split(outputStr, "|")
-			if len(parts) >= 2 {
-				artist = strings.TrimSpace(parts[0])
-				title = strings.TrimSpace(parts[1])
-				if artist == "NA" {
-					artist = ""
-				}
-				if title == "NA" {
-					title = ""
-				}
-				if artist == "" && strings.Contains(title, " - ") {
-					titleParts := strings.SplitN(title, " - ", 2)
-					if len(titleParts) == 2 {
-						artist = strings.TrimSpace(titleParts[0])
-						title = strings.TrimSpace(titleParts[1])
-					}
-				}
-			} else if len(parts) == 1 {
-				title = strings.TrimSpace(parts[0])
-				if title != "NA" && strings.Contains(title, " - ") {
-					titleParts := strings.SplitN(title, " - ", 2)
-					if len(titleParts) == 2 {
-						artist = strings.TrimSpace(titleParts[0])
-						title = strings.TrimSpace(titleParts[1])
-					}
-				}
-			}
-			if len(parts) >= 3 && strings.TrimSpace(parts[2]) != "" && parts[2] != "NA" {
-				if d, err := strconv.ParseFloat(strings.TrimSpace(parts[2]), 64); err == nil && d > 0 {
-					durationSec = int(d)
-				}
-			}
-			logger.L.Infof("Extracted metadata: artist='%s', title='%s', duration=%ds", artist, title, durationSec)
+	if !isYouTubeURL(songURL) {
+		metaArgs := []string{
+			"--print", "%(artist)s|%(title)s|%(duration)s",
+			"--no-playlist",
+			"--no-warnings",
+			songURL,
 		}
-	} else {
-		logger.L.Warnf("Failed to extract metadata: %v, output: %s", err, string(output))
+		cmd := exec.Command("yt-dlp", metaArgs...)
+		output, err := cmd.CombinedOutput()
+		if err == nil {
+			outputStr := strings.TrimSpace(string(output))
+			if outputStr != "" && outputStr != "NA|NA" {
+				parts := strings.Split(outputStr, "|")
+				if len(parts) >= 2 {
+					artist = strings.TrimSpace(parts[0])
+					title = strings.TrimSpace(parts[1])
+					if artist == "NA" {
+						artist = ""
+					}
+					if title == "NA" {
+						title = ""
+					}
+					if artist == "" && strings.Contains(title, " - ") {
+						titleParts := strings.SplitN(title, " - ", 2)
+						if len(titleParts) == 2 {
+							artist = strings.TrimSpace(titleParts[0])
+							title = strings.TrimSpace(titleParts[1])
+						}
+					}
+				} else if len(parts) == 1 {
+					title = strings.TrimSpace(parts[0])
+					if title != "NA" && strings.Contains(title, " - ") {
+						titleParts := strings.SplitN(title, " - ", 2)
+						if len(titleParts) == 2 {
+							artist = strings.TrimSpace(titleParts[0])
+							title = strings.TrimSpace(titleParts[1])
+						}
+					}
+				}
+				if len(parts) >= 3 && strings.TrimSpace(parts[2]) != "" && parts[2] != "NA" {
+					if d, err := strconv.ParseFloat(strings.TrimSpace(parts[2]), 64); err == nil && d > 0 {
+						durationSec = int(d)
+					}
+				}
+				logger.L.Infof("Extracted metadata: artist='%s', title='%s', duration=%ds", artist, title, durationSec)
+			}
+		} else {
+			logger.L.Warnf("Failed to extract metadata: %v, output: %s", err, string(output))
+		}
 	}
 
 	// Use recognized song metadata as fallback when yt-dlp didn't provide artist/title
@@ -1106,4 +1124,56 @@ func copyFile(src, dst string) error {
 
 	_, err = io.Copy(destFile, sourceFile)
 	return err
+}
+
+func guessMediaExt(mediaURL string) string {
+	s := strings.ToLower(mediaURL)
+	switch {
+	case strings.Contains(s, ".m4a"):
+		return ".m4a"
+	case strings.Contains(s, ".mp3"):
+		return ".mp3"
+	case strings.Contains(s, ".aac"):
+		return ".aac"
+	case strings.Contains(s, ".ogg"):
+		return ".ogg"
+	default:
+		// Spotifydown typically outputs MP3/M4A.
+		return ".mp3"
+	}
+}
+
+func downloadURLToFile(urlStr, destPath string) error {
+	client := &http.Client{Timeout: 26 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, urlStr, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Bot/1.0)")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+		return fmt.Errorf("download status=%d body=%q", resp.StatusCode, string(b))
+	}
+
+	tmp := destPath + ".part"
+	out, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, resp.Body)
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(tmp, destPath)
 }
