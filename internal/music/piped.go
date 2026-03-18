@@ -41,7 +41,8 @@ func GetPipedAudioStreamURL(videoID string) (streamURL string, mimeType string, 
 			lastErr = newReqErr
 			continue
 		}
-		req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Bot/1.0)")
+		// Use a real-looking browser UA to reduce Cloudflare/anti-bot challenges.
+		req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
 		req.Header.Set("Accept", "application/json")
 
 		resp, doErr := client.Do(req)

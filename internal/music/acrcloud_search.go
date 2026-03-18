@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -276,13 +277,13 @@ func buildYtDlpArgs(baseArgs ...string) []string {
 // searchYouTubeWithYtDlp searches YouTube using yt-dlp
 func searchYouTubeWithYtDlp(query string) ([]*SongResult, error) {
 	// Use yt-dlp to search and get video info
-	// yt-dlp --flat-playlist --print "%(id)s|%(title)s|%(duration)s" "ytsearch5:query"
-	searchQuery := fmt.Sprintf("ytsearch5:%s", query)
+	// Use YouTube Music search page to prefer "Official Audio"-like results.
+	searchURL := fmt.Sprintf("https://music.youtube.com/search?q=%s", url.QueryEscape(query))
 	cmd := exec.Command("yt-dlp",
 		buildYtDlpArgs(
 			"--flat-playlist",
 			"--print", "%(id)s|%(title)s|%(duration)s",
-			searchQuery,
+			searchURL,
 		)...,
 	)
 
