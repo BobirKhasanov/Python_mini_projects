@@ -22,11 +22,14 @@ func GetPipedAudioStreamURL(videoID string) (streamURL string, mimeType string, 
 
 	hosts := []string{
 		"https://pipedapi.kavin.rocks",
+		"https://api.piped.victr.me",
+		"https://piped-api.lunar.icu",
+		"https://api-piped.mha.fi",
 		"https://pipedapi.adminforge.de",
 		"https://pipedapi.syncpundit.io",
 	}
 
-	client := &http.Client{Timeout: 8 * time.Second}
+	client := &http.Client{Timeout: 5 * time.Second}
 
 	var lastErr error
 	for _, host := range hosts {
@@ -58,10 +61,21 @@ func GetPipedAudioStreamURL(videoID string) (streamURL string, mimeType string, 
 			continue
 		}
 
+		// Many dead instances respond with HTML (nginx/Cloudflare). Detect and fast-fail.
+		bs := strings.TrimSpace(string(body))
+		if strings.HasPrefix(strings.ToLower(bs), "<!doctype") || strings.HasPrefix(strings.ToLower(bs), "<html") {
+			lastErr = fmt.Errorf("piped: html response status=%d", resp.StatusCode)
+			continue
+		}
+		if !strings.HasPrefix(bs, "{") && !strings.HasPrefix(bs, "[") {
+			lastErr = fmt.Errorf("piped: unexpected response start")
+			continue
+		}
+
 		var payload struct {
 			AudioStreams []map[string]any `json:"audioStreams"`
 		}
-		dec := json.NewDecoder(strings.NewReader(string(body)))
+		dec := json.NewDecoder(strings.NewReader(bs))
 		dec.UseNumber()
 		if err := dec.Decode(&payload); err != nil {
 			lastErr = err
