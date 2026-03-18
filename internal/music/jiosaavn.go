@@ -19,26 +19,33 @@ func GetJioSaavnDownloadURL(artist, title string) (string, error) {
 		return "", fmt.Errorf("empty jiosaavn query")
 	}
 
-	client := &http.Client{Timeout: 14 * time.Second}
+	// Fast-fail: when JioSaavn is dead we don't want to waste time.
+	client := &http.Client{Timeout: 3 * time.Second}
 
-	// Primary: MrAbhi2k3/SaavnAPI wrapper (2-step: search -> song?id)
-	base := "https://jiosaavn-apix.arcadopredator.workers.dev"
-	if dl, err := getFromSaavnAPIWrapper(client, base, query); err == nil && dl != "" {
-		return dl, nil
-	} else if err != nil {
-		logger.L.Warnf("JioSaavn wrapper failed: %v", err)
+	// Correct hosts/endpoints right now (your provided update):
+	// - route: /api/search/songs?query=...&page=1&limit=1
+	hosts := []string{
+		"https://saavn.dev",
+		"https://jiosaavn-api-privatecvc2.vercel.app",
 	}
 
-	// Fallback: another Vercel deployment that provides search results.
-	vercelSearch := "https://jiosaavn-api-privatecvc2.vercel.app/api/search?query=" +
-		url.QueryEscape(query) + "&type=songs&page=1&limit=1"
-	if dl, err := getAudioURLFromJSON(client, vercelSearch); err == nil && dl != "" {
-		return dl, nil
-	} else if err != nil {
-		logger.L.Warnf("JioSaavn vercel search failed: %v", err)
+	var lastErr error
+	for _, host := range hosts {
+		endpoint := host + "/api/search/songs?query=" + url.QueryEscape(query) + "&page=1&limit=1"
+		dl, err := getAudioURLFromJSON(client, endpoint)
+		if err == nil && dl != "" {
+			return dl, nil
+		}
+		if err != nil {
+			lastErr = err
+			logger.L.Warnf("JioSaavn search failed host=%s: %v", host, err)
+		}
 	}
 
-	return "", fmt.Errorf("jiosaavn: download url not found")
+	if lastErr == nil {
+		lastErr = fmt.Errorf("jiosaavn: download url not found")
+	}
+	return "", lastErr
 }
 
 func getFromSaavnAPIWrapper(client *http.Client, base, query string) (string, error) {
@@ -140,9 +147,24 @@ func getAudioURLFromJSON(client *http.Client, endpoint string) (string, error) {
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return "", err
 	}
+
+	// First try known keys for direct media links.
+	for _, k := range []string{
+		"download_url", "downloadUrl", "downloadurl",
+		"audio_url", "audioUrl",
+		"stream_url", "streamUrl",
+		"url",
+	} {
+		if dl := findFirstStringURLByKey(payload, k); dl != "" {
+			return dl, nil
+		}
+	}
+
+	// Fallback: scan anything audio-like in the JSON.
 	if dl := findFirstAudioURL(payload); dl != "" {
 		return dl, nil
 	}
+
 	return "", fmt.Errorf("jiosaavn: audio url not found in json")
 }
 

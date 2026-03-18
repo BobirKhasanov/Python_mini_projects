@@ -678,10 +678,11 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 			type DownloadFunc func(string, string) (string, error)
 			gosources := []DownloadFunc{
-				music.GetJioSaavnDownloadURL,        // primary
-				music.SearchNetEaseDownloadURL,     // secondary
-				music.SearchSoundCloudTrackURL,    // tertiary
-				music.SearchAudiomackTrackURL,      // last resort
+				// Proven working sources first so we don't waste time on dead endpoints.
+				music.SearchSoundCloudTrackURL, // primary (proven working)
+				music.SearchNetEaseDownloadURL,  // secondary
+				music.SearchAudiomackTrackURL,  // tertiary
+				music.GetJioSaavnDownloadURL,   // last resort until confirmed stable
 			}
 
 			if artist == "" && title == "" {
