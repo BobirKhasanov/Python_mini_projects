@@ -34,6 +34,7 @@ RUN apk add --no-cache \
         ffmpeg \
         libheif \
         python3 \
+        nodejs \
         curl \
         ca-certificates \
         tzdata \
