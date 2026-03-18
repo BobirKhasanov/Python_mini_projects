@@ -101,18 +101,18 @@ func getSpotifydownFromBase(base, query, spotifySearchURL string) (string, error
 
 	// 3) Fallback to guessed endpoints/fields.
 	// Some implementations accept POST with query/url fields directly.
-	guessedPayloads := []map[string]string{
-		{"query": query},
-		{"q": query},
-		{"search": query},
-		{"url": spotifySearchURL},
-		{"link": spotifySearchURL},
+	guessedPayloads := []url.Values{
+		{"query": []string{query}},
+		{"q": []string{query}},
+		{"search": []string{query}},
+		{"url": []string{spotifySearchURL}},
+		{"link": []string{spotifySearchURL}},
 	}
 
 	guessedActions := []string{"/", "/download", "/api/download", "/api/search", "/downloadUrl", "/search"}
 	for _, action := range guessedActions {
 		for _, p := range guessedPayloads {
-			dl := postAndExtract(client, base, action, "POST", p)
+				dl := postAndExtract(client, base, action, "POST", p)
 			if dl != "" {
 				return dl, nil
 			}
@@ -215,10 +215,13 @@ func buildPayloadForForm(inputNames []string, query, spotifySearchURL string) ur
 	return vals
 }
 
-func postAndExtract(client *http.Client, base, action, method string, payload map[string]string) string {
+func postAndExtract(client *http.Client, base, action, method string, payload url.Values) string {
 	method = strings.ToUpper(strings.TrimSpace(method))
 	if method == "" {
 		method = "POST"
+	}
+	if payload == nil {
+		payload = url.Values{}
 	}
 
 	target := action
@@ -230,22 +233,19 @@ func postAndExtract(client *http.Client, base, action, method string, payload ma
 		}
 	}
 
-	vals := url.Values{}
-	for k, v := range payload {
-		vals.Set(k, v)
-	}
-
 	var req *http.Request
 	if method == "GET" {
 		u, _ := url.Parse(target)
 		q := u.Query()
-		for k, v := range payload {
-			q.Set(k, v)
+		for k, arr := range payload {
+			if len(arr) > 0 {
+				q.Set(k, arr[0])
+			}
 		}
 		u.RawQuery = q.Encode()
 		req, _ = http.NewRequest(http.MethodGet, u.String(), nil)
 	} else {
-		req, _ = http.NewRequest(http.MethodPost, target, strings.NewReader(vals.Encode()))
+		req, _ = http.NewRequest(http.MethodPost, target, strings.NewReader(payload.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 
