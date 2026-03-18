@@ -166,7 +166,7 @@ func buildYtDlpArgs(baseArgs ...string) []string {
 	args := make([]string, 0, len(baseArgs)+10)
 	
 	// Use mobile client to bypass bot detection (more reliable than web)
-	args = append(args, "--extractor-args", "youtube:player_client=tv_embedded,web_embedded,mweb")
+	args = append(args, "--extractor-args", "youtube:player_client=ios")
 	
 	// Add JavaScript runtime support (try node first, then deno)
 	if _, err := exec.LookPath("node"); err == nil {

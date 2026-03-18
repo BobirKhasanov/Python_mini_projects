@@ -81,15 +81,9 @@ func GetVideoFromYtDlp(ctx *models.ExtractorContext) (*models.Media, error) {
 
 	logger.L.Infof("[youtube] Using yt-dlp to get video info for: %s", videoURL)
 
-	// Try multiple player clients in order of reliability
-	// YouTube is actively blocking bots, so we need to try different clients
-	playerClients := []string{
-		"android",      // Mobile app client (most reliable)
-		"ios",          // iOS app client
-		"android_embedded", // Android embedded player
-		"web",          // Web client (fallback)
-		"mweb",         // Mobile web
-	}
+	// Use iOS client only.
+	// In your environment, iOS bypasses bot detection reliably.
+	playerClients := []string{"ios"}
 
 	var lastErr error
 	for _, client := range playerClients {
