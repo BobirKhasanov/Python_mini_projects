@@ -676,6 +676,28 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			artist, title, _ = getMusicMetaCache(encodedData)
 			err = nil
 
+			// First try Piped direct audio stream (bypass yt-dlp completely for YouTube).
+			// If it fails (instance down / no audio stream), fallback to SoundCloud.
+			if videoID != "" && audioFile == "" {
+				streamURL, mimeType, pipedErr := music.GetPipedAudioStreamURL(videoID)
+				if pipedErr == nil && streamURL != "" {
+					ext := ".mp3"
+					mt := strings.ToLower(mimeType)
+					if strings.Contains(mt, "m4a") || strings.Contains(mt, "mp4") {
+						ext = ".m4a"
+					}
+					dest := filepath.Join(tempDir, "audio"+ext)
+					if dlErr := downloadURLToFile(streamURL, dest); dlErr == nil {
+						audioFile = dest
+						logger.L.Infof("Piped: downloaded audio from videoID=%s (ext=%s)", videoID, ext)
+					} else {
+						logger.L.Warnf("Piped download failed: %v", dlErr)
+					}
+				} else if pipedErr != nil {
+					logger.L.Warnf("Piped: no stream (videoID=%s): %v", videoID, pipedErr)
+				}
+			}
+
 			type DownloadFunc func(string, string) (string, error)
 			gosources := []DownloadFunc{
 				// Only SoundCloud.
@@ -683,7 +705,9 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 				music.SearchSoundCloudTrackURL,
 			}
 
-			if artist == "" && title == "" {
+			if audioFile != "" {
+				// Already downloaded via Piped; skip waterfall.
+			} else if artist == "" && title == "" {
 				err = fmt.Errorf("missing artist/title for waterfall")
 			} else {
 				runYtDlpResolved := func(targetURL string) ([]byte, error) {
