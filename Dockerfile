@@ -34,10 +34,15 @@ RUN apk add --no-cache \
         ffmpeg \
         libheif \
         python3 \
+        curl \
+        ca-certificates \
         tzdata \
-        yt-dlp
+    && curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp \
+        -o /usr/local/bin/yt-dlp \
+    && chmod +x /usr/local/bin/yt-dlp
 
-# yt-dlp self-updates at container start (govd runs yt-dlp -U) to adapt to YouTube changes
+# yt-dlp installed from GitHub "latest" during build.
+# govd still attempts `yt-dlp -U` on startup, but this should be a no-op.
 
 COPY --from=builder /app/govd ./govd
 

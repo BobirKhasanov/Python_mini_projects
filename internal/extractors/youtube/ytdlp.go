@@ -275,9 +275,8 @@ func DownloadYtDlpFormat(videoURL, formatID, outputPath string) error {
 		return fmt.Errorf("failed to create output directory: %w", err)
 	}
 
-	// Use yt-dlp to download the specific format
-	// Try android client first (most reliable), fallback to ios if needed
-	playerClients := []string{"android", "ios", "web"}
+	// Use iOS client only to bypass bot detection.
+	playerClients := []string{"ios"}
 	var lastErr error
 	
 	for _, client := range playerClients {
