@@ -683,9 +683,12 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		var output []byte
 		if isYouTubeURL(songURL) {
 			output, err = runYtDlp(
-				"-f", "bestaudio/best", "-x",
-				"--audio-format", "m4a", "--audio-quality", "128K",
-				"--no-playlist", "--embed-metadata", "--no-warnings",
+				// iOS client returns m4a directly, so avoid `-x/--audio-format` conversion.
+				// Also prefer m4a explicitly to avoid "requested format not available".
+				"-f", "bestaudio[ext=m4a]/bestaudio/best",
+				"--no-playlist",
+				"--embed-metadata",
+				"--no-warnings",
 			)
 		} else {
 			output, err = runYtDlp(
@@ -940,7 +943,8 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 // buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass (multiple clients + headers; use cookies if set).
 func buildYtDlpBypassArgs() []string {
 	args := []string{
-		"--extractor-args", "youtube:player_client=ios",
+		// Prefer iOS; keep mweb as a fallback client in case iOS doesn't expose the same formats.
+		"--extractor-args", "youtube:player_client=ios,mweb",
 		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
 		"--add-header", "Referer:https://www.youtube.com/",
 	}

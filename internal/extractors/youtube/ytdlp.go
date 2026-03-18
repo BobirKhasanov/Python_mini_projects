@@ -81,9 +81,8 @@ func GetVideoFromYtDlp(ctx *models.ExtractorContext) (*models.Media, error) {
 
 	logger.L.Infof("[youtube] Using yt-dlp to get video info for: %s", videoURL)
 
-	// Use iOS client only.
-	// In your environment, iOS bypasses bot detection reliably.
-	playerClients := []string{"ios"}
+	// Prefer iOS; keep mweb as a fallback.
+	playerClients := []string{"ios", "mweb"}
 
 	var lastErr error
 	for _, client := range playerClients {
@@ -275,8 +274,8 @@ func DownloadYtDlpFormat(videoURL, formatID, outputPath string) error {
 		return fmt.Errorf("failed to create output directory: %w", err)
 	}
 
-	// Use iOS client only to bypass bot detection.
-	playerClients := []string{"ios"}
+	// Use iOS first; fallback to mweb.
+	playerClients := []string{"ios", "mweb"}
 	var lastErr error
 	
 	for _, client := range playerClients {
