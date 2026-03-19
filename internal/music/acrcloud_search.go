@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -69,15 +70,34 @@ func searchYouTubeForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongResu
 	}
 	logger.L.Infof("Searching YouTube for: %s", searchQuery)
 
-	// Use yt-dlp to search YouTube (more reliable than HTML parsing)
-	results, err := searchYouTubeWithYtDlp(searchQuery)
-	if err != nil {
-		logger.L.Warnf("YouTube search failed: %v, falling back to HTML parsing", err)
-		// Fallback to HTML parsing
-		results, err = searchYouTube(searchQuery)
-		if err != nil {
-			return nil, nil, fmt.Errorf("failed to search YouTube: %w", err)
+	queries := buildYouTubeSearchQueries(searchQuery)
+	var (
+		results []*SongResult
+		err     error
+	)
+
+	for i, q := range queries {
+		if i > 0 {
+			logger.L.Infof("Retrying YouTube search with cleaned query: %s", q)
 		}
+
+		// Use yt-dlp to search YouTube (more reliable than HTML parsing)
+		results, err = searchYouTubeWithYtDlp(q)
+		if err != nil {
+			logger.L.Warnf("YouTube search failed for query=%q: %v, falling back to HTML parsing", q, err)
+			// Fallback to HTML parsing
+			results, err = searchYouTube(q)
+			if err != nil {
+				logger.L.Warnf("HTML fallback search failed for query=%q: %v", q, err)
+				continue
+			}
+		}
+		if len(results) > 0 {
+			break
+		}
+	}
+	if err != nil && len(results) == 0 {
+		return nil, nil, fmt.Errorf("failed to search YouTube: %w", err)
 	}
 
 	// Create recognized song result
@@ -168,6 +188,32 @@ func searchYouTubeForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongResu
 	logger.L.Infof("Found %d YouTube variants for recognized song", len(results))
 
 	return results, recognizedResult, nil
+}
+
+func buildYouTubeSearchQueries(query string) []string {
+	clean := strings.TrimSpace(query)
+	if clean == "" {
+		return []string{query}
+	}
+
+	queries := []string{clean}
+
+	// Remove parenthesized tags such as "(Slowed+Reverb)".
+	reParen := regexp.MustCompile(`\s*\([^)]*\)`)
+	noParen := strings.TrimSpace(reParen.ReplaceAllString(clean, ""))
+	if noParen != "" && noParen != clean {
+		queries = append(queries, noParen)
+	}
+
+	// Remove common remix/edit tokens that often hurt exact-match search.
+	reNoise := regexp.MustCompile(`(?i)\b(slowed|reverb|sped up|nightcore|bass boosted|remix|edit)\b`)
+	noNoise := strings.TrimSpace(reNoise.ReplaceAllString(noParen, ""))
+	noNoise = strings.Join(strings.Fields(noNoise), " ")
+	if noNoise != "" && noNoise != clean && noNoise != noParen {
+		queries = append(queries, noNoise)
+	}
+
+	return queries
 }
 
 // buildYtDlpArgs builds yt-dlp command arguments with options to bypass bot detection
