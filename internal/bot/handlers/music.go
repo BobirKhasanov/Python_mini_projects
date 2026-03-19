@@ -937,11 +937,11 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	return ext.EndGroups
 }
 
-// buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass (web client + headers; use cookies if set).
+// buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass (mweb/web chain + headers; use cookies if set).
 func buildYtDlpBypassArgs() []string {
 	args := []string{
-		"--extractor-args", "youtube:player_client=web",
-		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+		"--extractor-args", "youtube:player_client=mweb,web",
+		"--user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
 		"--add-header", "Referer:https://www.youtube.com/",
 	}
 	if config.Env.YouTubeCookiesPath != "" {

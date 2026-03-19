@@ -165,8 +165,8 @@ func searchYouTubeForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongResu
 func buildYtDlpArgs(baseArgs ...string) []string {
 	args := make([]string, 0, len(baseArgs)+10)
 	
-	// Use the standard web client to avoid web_creator auth requirement.
-	args = append(args, "--extractor-args", "youtube:player_client=web")
+	// Use mweb first with web fallback for better extraction reliability.
+	args = append(args, "--extractor-args", "youtube:player_client=mweb,web")
 	
 	// Add JavaScript runtime support (try node first, then deno)
 	if _, err := exec.LookPath("node"); err == nil {
@@ -175,8 +175,8 @@ func buildYtDlpArgs(baseArgs ...string) []string {
 		args = append(args, "--js-runtimes", "deno")
 	}
 	
-	// Use a modern browser user agent to appear more legitimate
-	args = append(args, "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+	// Use an iPhone Safari UA to match mweb client behavior.
+	args = append(args, "--user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1")
 	
 	// Add referer to make requests look more legitimate
 	args = append(args, "--add-header", "Referer:https://www.youtube.com/")
