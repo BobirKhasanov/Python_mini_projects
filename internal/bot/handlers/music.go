@@ -676,25 +676,22 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			artist, title, _ = getMusicMetaCache(encodedData)
 			err = nil
 
-			// First try Piped direct audio stream (bypass yt-dlp completely for YouTube).
-			// If it fails (instance down / no audio stream), fallback to SoundCloud.
+			// First try your custom backend streams endpoint (direct audio URL).
+			// If it fails, fallback to SoundCloud.
 			if videoID != "" && audioFile == "" {
-				streamURL, mimeType, pipedErr := music.GetPipedAudioStreamURL(videoID)
-				if pipedErr == nil && streamURL != "" {
-					ext := ".mp3"
-					mt := strings.ToLower(mimeType)
-					if strings.Contains(mt, "m4a") || strings.Contains(mt, "mp4") {
-						ext = ".m4a"
+				if config.Env.MusicStreamsBackendBaseURL != "" {
+					streamURL, backendErr := music.GetBackendAudioStreamURL(config.Env.MusicStreamsBackendBaseURL, videoID)
+					if backendErr == nil && streamURL != "" {
+						dest := filepath.Join(tempDir, "audio"+guessMediaExt(streamURL))
+						if dlErr := downloadURLToFile(streamURL, dest); dlErr == nil {
+							audioFile = dest
+							logger.L.Infof("Backend: downloaded audio from videoID=%s", videoID)
+						} else {
+							logger.L.Warnf("Backend download failed: %v", dlErr)
+						}
+					} else if backendErr != nil {
+						logger.L.Warnf("Backend: no stream (videoID=%s): %v", videoID, backendErr)
 					}
-					dest := filepath.Join(tempDir, "audio"+ext)
-					if dlErr := downloadURLToFile(streamURL, dest); dlErr == nil {
-						audioFile = dest
-						logger.L.Infof("Piped: downloaded audio from videoID=%s (ext=%s)", videoID, ext)
-					} else {
-						logger.L.Warnf("Piped download failed: %v", dlErr)
-					}
-				} else if pipedErr != nil {
-					logger.L.Warnf("Piped: no stream (videoID=%s): %v", videoID, pipedErr)
 				}
 			}
 
