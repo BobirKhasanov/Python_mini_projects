@@ -687,6 +687,14 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 				"--audio-format", "m4a", "--audio-quality", "128K",
 				"--no-playlist", "--embed-metadata", "--no-warnings",
 			)
+			if err != nil {
+				// Some clients only serve combined formats — try best single-file as fallback.
+				logger.L.Warnf("yt-dlp YouTube attempt 1 failed, retrying with best: %v", err)
+				output, err = runYtDlp(
+					"-f", "best[ext=m4a]/best[ext=mp4]/best",
+					"--no-playlist", "--embed-metadata", "--no-warnings",
+				)
+			}
 		} else {
 			output, err = runYtDlp(
 				"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
@@ -937,11 +945,13 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	return ext.EndGroups
 }
 
-// buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass (mweb/web chain + headers; use cookies if set).
+// buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass.
+// tv_embedded is first because it always serves audio streams without sign-in.
+// web is kept as fallback. mweb is excluded — it doesn't serve bestaudio formats.
 func buildYtDlpBypassArgs() []string {
 	args := []string{
-		"--extractor-args", "youtube:player_client=mweb,web",
-		"--user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+		"--extractor-args", "youtube:player_client=tv_embedded,web",
+		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
 		"--add-header", "Referer:https://www.youtube.com/",
 	}
 	if config.Env.YouTubeCookiesPath != "" {
