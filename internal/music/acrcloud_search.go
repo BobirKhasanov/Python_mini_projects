@@ -90,6 +90,8 @@ func searchYouTubeForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongResu
 	}
 
 	// Filter out hour loops and unrelated results
+	// Keep a copy of original results so we can fall back if filtering is too strict.
+	originalResults := results
 	filteredResults := make([]*SongResult, 0, len(results))
 	recognizedTitleLower := strings.ToLower(recognizedSong.Title)
 	recognizedArtistLower := strings.ToLower(recognizedSong.Artist)
@@ -150,6 +152,13 @@ func searchYouTubeForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongResu
 		filteredResults = append(filteredResults, result)
 	}
 	results = filteredResults
+
+	// If filters remove everything, fall back to unfiltered search results.
+	// This prevents false "no variants found" when recognition metadata is noisy
+	// (e.g. slowed/reverb edits, title punctuation differences).
+	if len(results) == 0 && len(originalResults) > 0 {
+		results = originalResults
+	}
 
 	// Limit results to 5
 	if len(results) > 5 {
