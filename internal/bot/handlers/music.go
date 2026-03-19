@@ -953,7 +953,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 // tv_embedded is the last no-auth fallback.
 func buildYtDlpBypassArgs() []string {
 	args := []string{
-		"--extractor-args", "youtube:player_client=android,android_music,tv_embedded",
+		"--extractor-args", "youtube:player_client=android,tv_embedded",
 	}
 	if config.Env.YouTubeCookiesPath != "" {
 		args = append(args, "--cookies", config.Env.YouTubeCookiesPath)
