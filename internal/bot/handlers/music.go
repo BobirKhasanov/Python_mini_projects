@@ -1070,9 +1070,8 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 // buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass (multiple clients + headers; use cookies if set).
 func buildYtDlpBypassArgs() []string {
 	args := []string{
-		// Prefer iOS; keep mweb as a fallback client in case iOS doesn't expose the same formats.
-		"--extractor-args", "youtube:player_client=ios,mweb",
-		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+		"--extractor-args", "youtube:player_client=web",
+		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
 		"--add-header", "Referer:https://www.youtube.com/",
 	}
 	if config.Env.YouTubeCookiesPath != "" {
