@@ -676,52 +676,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			artist, title, _ = getMusicMetaCache(encodedData)
 			err = nil
 
-			// 0) Try direct stream URL extraction (yt-dlp -g) with cache.
-			// This avoids full media extraction when YouTube is reachable.
-			if videoID != "" && audioFile == "" {
-				streamCacheKey := "yt_stream:" + videoID
-				var directStreamURL string
-
-				if cached, cacheErr := cache.Get(context.Background(), streamCacheKey); cacheErr == nil && cached != "" {
-					directStreamURL = cached
-					logger.L.Infof("YouTube stream URL from cache for videoID=%s", videoID)
-				} else {
-					gArgs := append(buildYtDlpBypassArgs(),
-						"-f", "bestaudio[ext=m4a]/bestaudio/best",
-						"-g",
-						"--no-playlist",
-						songURL,
-					)
-					out, gErr := exec.Command("yt-dlp", gArgs...).CombinedOutput()
-					if gErr == nil {
-						lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-						for _, ln := range lines {
-							ln = strings.TrimSpace(ln)
-							if strings.HasPrefix(ln, "http://") || strings.HasPrefix(ln, "https://") {
-								directStreamURL = ln
-								break
-							}
-						}
-						if directStreamURL != "" {
-							_ = cache.Set(context.Background(), streamCacheKey, directStreamURL, 6*time.Hour)
-							logger.L.Infof("YouTube stream URL resolved via yt-dlp -g for videoID=%s", videoID)
-						}
-					} else {
-						logger.L.Warnf("yt-dlp -g failed for videoID=%s: %v, output: %s", videoID, gErr, string(out))
-					}
-				}
-
-				if directStreamURL != "" {
-					dest := filepath.Join(tempDir, "audio"+guessMediaExt(directStreamURL))
-					if dlErr := downloadURLToFile(directStreamURL, dest); dlErr == nil {
-						audioFile = dest
-						logger.L.Infof("YouTube direct stream downloaded for videoID=%s", videoID)
-					} else {
-						logger.L.Warnf("YouTube direct stream download failed: %v", dlErr)
-					}
-				}
-			}
-
 			// First try your custom backend streams endpoint (direct audio URL).
 			// If it fails, fallback to SoundCloud.
 			if videoID != "" && audioFile == "" {
