@@ -946,13 +946,11 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 }
 
 // buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass.
-// tv_embedded is first because it always serves audio streams without sign-in.
-// web is kept as fallback. mweb is excluded — it doesn't serve bestaudio formats.
+// android client reliably exposes DASH audio streams without sign-in.
+// tv_embedded is kept as fallback for videos where android is restricted.
 func buildYtDlpBypassArgs() []string {
 	args := []string{
-		"--extractor-args", "youtube:player_client=tv_embedded,web",
-		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-		"--add-header", "Referer:https://www.youtube.com/",
+		"--extractor-args", "youtube:player_client=android,tv_embedded",
 	}
 	if config.Env.YouTubeCookiesPath != "" {
 		args = append(args, "--cookies", config.Env.YouTubeCookiesPath)
