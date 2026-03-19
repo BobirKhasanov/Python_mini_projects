@@ -74,7 +74,6 @@ func loadFromEnv() {
 	
 	// YouTube download APIs
 	parseEnvString("COBALT_API_URL", &Env.CobaltAPIURL, false)
-	parseEnvString("MUSIC_STREAMS_BACKEND_BASE_URL", &Env.MusicStreamsBackendBaseURL, false)
 	parseEnvString("YOUTUBE_COOKIES", &Env.YouTubeCookies, false)
 	resolveYouTubeCookiesPath()
 	parseEnvString("YTDLP_POT_BGUTIL_BASEURL", &Env.YTDLPPotBgutilBaseURL, false)

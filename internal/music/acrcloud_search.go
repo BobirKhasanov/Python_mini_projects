@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -59,7 +58,6 @@ func RecognizeSongAndSearch(filePath string) ([]*SongResult, *SongResult, error)
 }
 
 // searchYouTubeForRecognizedSong searches YouTube for the recognized song and filters results.
-// This is used for the "Qo'shiqni yuklab olish" flow so that the downloader can use Piped first.
 func searchYouTubeForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongResult, *SongResult, error) {
 	var searchQuery string
 	if recognizedSong.Artist != "" && recognizedSong.Title != "" {
@@ -69,101 +67,17 @@ func searchYouTubeForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongResu
 	} else {
 		searchQuery = recognizedSong.Artist
 	}
-
 	logger.L.Infof("Searching YouTube for: %s", searchQuery)
 
-	// Use yt-dlp to search and return the first variants (fast path).
+	// Use yt-dlp to search YouTube (more reliable than HTML parsing)
 	results, err := searchYouTubeWithYtDlp(searchQuery)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to search YouTube: %w", err)
-	}
-
-	recognizedResult := &SongResult{
-		Title:    recognizedSong.Title,
-		Artist:   recognizedSong.Artist,
-		Duration: FormatDuration(recognizedSong.Duration),
-		URL:      "",
-		Source:   recognizedSong.Source,
-	}
-
-	filteredResults := make([]*SongResult, 0, len(results))
-	recognizedTitleLower := strings.ToLower(recognizedSong.Title)
-	recognizedArtistLower := strings.ToLower(recognizedSong.Artist)
-
-	for _, result := range results {
-		titleLower := strings.ToLower(result.Title)
-		artistLower := strings.ToLower(result.Artist)
-		combinedLower := strings.ToLower(result.Artist + " " + result.Title)
-
-		// Skip hour loops in title/artist.
-		if strings.Contains(titleLower, "hour loop") ||
-			strings.Contains(artistLower, "hour loop") ||
-			strings.Contains(combinedLower, "1 hour loop") ||
-			strings.Contains(combinedLower, "2 hour loop") ||
-			strings.Contains(combinedLower, "3 hour loop") ||
-			strings.Contains(combinedLower, "1h loop") ||
-			strings.Contains(combinedLower, "2h loop") ||
-			strings.Contains(combinedLower, "3h loop") {
-			continue
+		logger.L.Warnf("YouTube search failed: %v, falling back to HTML parsing", err)
+		// Fallback to HTML parsing
+		results, err = searchYouTube(searchQuery)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to search YouTube: %w", err)
 		}
-
-		// Filter out results that don't contain key words from recognized song.
-		if recognizedTitleLower != "" && recognizedArtistLower != "" {
-			titleWords := extractKeywords(recognizedTitleLower)
-			artistWords := extractKeywords(recognizedArtistLower)
-
-			matchesTitle := false
-			matchesArtist := false
-
-			if len(titleWords) > 0 {
-				for _, word := range titleWords {
-					if strings.Contains(titleLower, word) || strings.Contains(artistLower, word) {
-						matchesTitle = true
-						break
-					}
-				}
-			}
-
-			if len(artistWords) > 0 {
-				for _, word := range artistWords {
-					if strings.Contains(titleLower, word) || strings.Contains(artistLower, word) {
-						matchesArtist = true
-						break
-					}
-				}
-			}
-
-			if len(titleWords) > 0 && !matchesTitle && len(artistWords) > 0 && !matchesArtist {
-				continue
-			}
-		}
-
-		filteredResults = append(filteredResults, result)
-	}
-
-	if len(filteredResults) > 5 {
-		filteredResults = filteredResults[:5]
-	}
-
-	logger.L.Infof("Found %d YouTube variants for recognized song", len(filteredResults))
-	return filteredResults, recognizedResult, nil
-}
-
-// searchSoundCloudForRecognizedSong searches SoundCloud for the recognized song and filters results.
-func searchSoundCloudForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongResult, *SongResult, error) {
-	var searchQuery string
-	if recognizedSong.Artist != "" && recognizedSong.Title != "" {
-		searchQuery = fmt.Sprintf("%s - %s", recognizedSong.Artist, recognizedSong.Title)
-	} else if recognizedSong.Title != "" {
-		searchQuery = recognizedSong.Title
-	} else {
-		searchQuery = recognizedSong.Artist
-	}
-	logger.L.Infof("Searching SoundCloud for: %s", searchQuery)
-
-	results, err := searchSoundCloud(searchQuery)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to search SoundCloud: %w", err)
 	}
 
 	// Create recognized song result
@@ -242,7 +156,7 @@ func searchSoundCloudForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongR
 		results = results[:5]
 	}
 
-	logger.L.Infof("Found %d SoundCloud variants for recognized song", len(results))
+	logger.L.Infof("Found %d YouTube variants for recognized song", len(results))
 
 	return results, recognizedResult, nil
 }
@@ -252,8 +166,7 @@ func buildYtDlpArgs(baseArgs ...string) []string {
 	args := make([]string, 0, len(baseArgs)+10)
 	
 	// Use mobile client to bypass bot detection (more reliable than web)
-	// Prefer iOS; keep mweb as fallback.
-	args = append(args, "--extractor-args", "youtube:player_client=ios,mweb")
+	args = append(args, "--extractor-args", "youtube:player_client=web_creator,tv_embedded")
 	
 	// Add JavaScript runtime support (try node first, then deno)
 	if _, err := exec.LookPath("node"); err == nil {
@@ -277,13 +190,13 @@ func buildYtDlpArgs(baseArgs ...string) []string {
 // searchYouTubeWithYtDlp searches YouTube using yt-dlp
 func searchYouTubeWithYtDlp(query string) ([]*SongResult, error) {
 	// Use yt-dlp to search and get video info
-	// Use YouTube Music search page to prefer "Official Audio"-like results.
-	searchURL := fmt.Sprintf("https://music.youtube.com/search?q=%s", url.QueryEscape(query))
+	// yt-dlp --flat-playlist --print "%(id)s|%(title)s|%(duration)s" "ytsearch5:query"
+	searchQuery := fmt.Sprintf("ytsearch5:%s", query)
 	cmd := exec.Command("yt-dlp",
 		buildYtDlpArgs(
 			"--flat-playlist",
 			"--print", "%(id)s|%(title)s|%(duration)s",
-			searchURL,
+			searchQuery,
 		)...,
 	)
 

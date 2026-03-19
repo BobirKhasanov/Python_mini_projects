@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -668,158 +667,27 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 		audioPath := filepath.Join(tempDir, "audio.%(ext)s")
 		logger.L.Infof("Downloading audio from: %s", songURL)
-		var output []byte
 
-		// For YouTube URLs: try a direct stream URL extraction first (yt-dlp -g),
-		// then fallback to backend streams and finally SoundCloud.
+		// YouTube bypass only for YouTube URLs; SoundCloud etc. use plain yt-dlp
+		var baseArgs []string
 		if isYouTubeURL(songURL) {
-			artist, title, _ = getMusicMetaCache(encodedData)
-			err = nil
+			baseArgs = buildYtDlpBypassArgs()
+		}
+		runYtDlp := func(extraArgs ...string) ([]byte, error) {
+			args := append(append([]string{}, baseArgs...), extraArgs...)
+			args = append(args, "-o", audioPath, songURL)
+			return exec.Command("yt-dlp", args...).CombinedOutput()
+		}
 
-			// First try your custom backend streams endpoint (direct audio URL).
-			// If it fails, fallback to SoundCloud.
-			if videoID != "" && audioFile == "" {
-				if config.Env.MusicStreamsBackendBaseURL != "" {
-					streamURL, backendErr := music.GetBackendAudioStreamURL(config.Env.MusicStreamsBackendBaseURL, videoID)
-					if backendErr == nil && streamURL != "" {
-						dest := filepath.Join(tempDir, "audio"+guessMediaExt(streamURL))
-						if dlErr := downloadURLToFile(streamURL, dest); dlErr == nil {
-							audioFile = dest
-							logger.L.Infof("Backend: downloaded audio from videoID=%s", videoID)
-						} else {
-							logger.L.Warnf("Backend download failed: %v", dlErr)
-						}
-					} else if backendErr != nil {
-						logger.L.Warnf("Backend: no stream (videoID=%s): %v", videoID, backendErr)
-					}
-				}
-			}
-
-			type DownloadFunc func(string, string) (string, error)
-			gosources := []DownloadFunc{
-				// Only SoundCloud.
-				// Other sources are currently returning dead/404 endpoints in production and cause delays.
-				music.SearchSoundCloudTrackURL,
-			}
-
-			if audioFile != "" {
-				// Already downloaded via Piped; skip waterfall.
-			} else if artist == "" && title == "" {
-				err = fmt.Errorf("missing artist/title for waterfall")
-			} else {
-				runYtDlpResolved := func(targetURL string) ([]byte, error) {
-					// Try direct bestaudio m4a first
-					out, ytErr := exec.Command("yt-dlp",
-						"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
-						"--no-playlist", "--embed-metadata", "--no-warnings",
-						"-o", audioPath,
-						targetURL,
-					).CombinedOutput()
-
-					if ytErr == nil {
-						return out, nil
-					}
-
-					// Fallback conversion to m4a
-					out2, ytErr2 := exec.Command("yt-dlp",
-						"-f", "bestaudio/best",
-						"-x",
-						"--audio-format", "m4a",
-						"--audio-quality", "128K",
-						"--no-playlist", "--embed-metadata", "--no-warnings",
-						"-o", audioPath,
-						targetURL,
-					).CombinedOutput()
-
-					if ytErr2 == nil {
-						return out2, nil
-					}
-
-					// Prefer the second output (closer to conversion failure)
-					return out2, ytErr2
-				}
-
-				var lastErr error
-				// SoundCloud cache to avoid running yt-dlp scsearch every time.
-				// We store the resolved SoundCloud track URL (media page), not the direct mp3.
-				scResolvedFromCache := false
-				if artist != "" || title != "" {
-					scCacheKey := fmt.Sprintf(
-						"sc:%s:%s",
-						strings.ToLower(strings.TrimSpace(artist)),
-						strings.ToLower(strings.TrimSpace(title)),
-					)
-					if cachedURL, cacheErr := cache.Get(context.Background(), scCacheKey); cacheErr == nil && cachedURL != "" {
-						logger.L.Infof("Using cached SoundCloud URL for %q: %s", scCacheKey, cachedURL)
-						out, ytErr := runYtDlpResolved(cachedURL)
-						if ytErr == nil {
-							output = out
-							lastErr = nil
-							scResolvedFromCache = true
-						} else {
-							lastErr = ytErr
-						}
-					}
-				}
-
-				if !scResolvedFromCache {
-				for _, fn := range gosources {
-					resolvedURL, srcErr := fn(artist, title)
-					if srcErr != nil || resolvedURL == "" {
-						if srcErr != nil {
-							lastErr = srcErr
-						}
-						continue
-					}
-
-					if isDirectAudioURL(resolvedURL) {
-						dest := filepath.Join(tempDir, "audio"+guessMediaExt(resolvedURL))
-						dlErr := downloadURLToFile(resolvedURL, dest)
-						if dlErr == nil {
-							lastErr = nil
-							break
-						}
-						lastErr = dlErr
-						continue
-					}
-
-					// Resolved URL is a media page (SoundCloud/Audiomack/etc) => let yt-dlp download it.
-					out, ytErr := runYtDlpResolved(resolvedURL)
-					if ytErr == nil {
-						output = out
-						lastErr = nil
-						// Cache SoundCloud resolved URL for next time.
-						if strings.Contains(strings.ToLower(resolvedURL), "soundcloud.com") && (artist != "" || title != "") {
-							scCacheKey := fmt.Sprintf(
-								"sc:%s:%s",
-								strings.ToLower(strings.TrimSpace(artist)),
-								strings.ToLower(strings.TrimSpace(title)),
-							)
-							_ = cache.Set(context.Background(), scCacheKey, resolvedURL, 24*time.Hour)
-						}
-						break
-					}
-					output = out
-					lastErr = ytErr
-				}
-				}
-
-				if lastErr != nil {
-					err = lastErr
-					if output == nil {
-						output = []byte(lastErr.Error())
-					}
-				}
-			}
+		// YouTube: always convert to 128k m4a. Others: try bestaudio first, then convert to 128k.
+		var output []byte
+		if isYouTubeURL(songURL) {
+			output, err = runYtDlp(
+				"-f", "bestaudio/best", "-x",
+				"--audio-format", "m4a", "--audio-quality", "128K",
+				"--no-playlist", "--embed-metadata", "--no-warnings",
+			)
 		} else {
-			// SoundCloud etc.: use plain yt-dlp.
-			runYtDlp := func(extraArgs ...string) ([]byte, error) {
-				args := append([]string{}, extraArgs...)
-				args = append(args, "-o", audioPath, songURL)
-				return exec.Command("yt-dlp", args...).CombinedOutput()
-			}
-
-			// Try bestaudio first, then convert to m4a.
 			output, err = runYtDlp(
 				"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
 				"--no-playlist", "--embed-metadata", "--no-warnings",
@@ -834,7 +702,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			}
 		}
 		if err != nil {
-			logger.L.Errorf("download failed: %v, output: %s", err, string(output))
+			logger.L.Errorf("yt-dlp failed: %v, output: %s", err, string(output))
 			statusMsg.Delete(bot, nil)
 			chat, chatErr := util.ChatFromContext(ctx)
 			if chatErr != nil {
@@ -910,55 +778,57 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	
 	// Extract metadata (artist, title, duration) via yt-dlp (YouTube bypass only for YouTube URLs)
 	var durationSec int
-	if !isYouTubeURL(songURL) {
-		metaArgs := []string{
-			"--print", "%(artist)s|%(title)s|%(duration)s",
-			"--no-playlist",
-			"--no-warnings",
-			songURL,
-		}
-		cmd := exec.Command("yt-dlp", metaArgs...)
-		output, err := cmd.CombinedOutput()
-		if err == nil {
-			outputStr := strings.TrimSpace(string(output))
-			if outputStr != "" && outputStr != "NA|NA" {
-				parts := strings.Split(outputStr, "|")
-				if len(parts) >= 2 {
-					artist = strings.TrimSpace(parts[0])
-					title = strings.TrimSpace(parts[1])
-					if artist == "NA" {
-						artist = ""
-					}
-					if title == "NA" {
-						title = ""
-					}
-					if artist == "" && strings.Contains(title, " - ") {
-						titleParts := strings.SplitN(title, " - ", 2)
-						if len(titleParts) == 2 {
-							artist = strings.TrimSpace(titleParts[0])
-							title = strings.TrimSpace(titleParts[1])
-						}
-					}
-				} else if len(parts) == 1 {
-					title = strings.TrimSpace(parts[0])
-					if title != "NA" && strings.Contains(title, " - ") {
-						titleParts := strings.SplitN(title, " - ", 2)
-						if len(titleParts) == 2 {
-							artist = strings.TrimSpace(titleParts[0])
-							title = strings.TrimSpace(titleParts[1])
-						}
+	metaBase := []string{}
+	if isYouTubeURL(songURL) {
+		metaBase = buildYtDlpBypassArgs()
+	}
+	metaArgs := append(metaBase,
+		"--print", "%(artist)s|%(title)s|%(duration)s",
+		"--no-playlist",
+		"--no-warnings",
+		songURL,
+	)
+	cmd := exec.Command("yt-dlp", metaArgs...)
+	output, err := cmd.CombinedOutput()
+	if err == nil {
+		outputStr := strings.TrimSpace(string(output))
+		if outputStr != "" && outputStr != "NA|NA" {
+			parts := strings.Split(outputStr, "|")
+			if len(parts) >= 2 {
+				artist = strings.TrimSpace(parts[0])
+				title = strings.TrimSpace(parts[1])
+				if artist == "NA" {
+					artist = ""
+				}
+				if title == "NA" {
+					title = ""
+				}
+				if artist == "" && strings.Contains(title, " - ") {
+					titleParts := strings.SplitN(title, " - ", 2)
+					if len(titleParts) == 2 {
+						artist = strings.TrimSpace(titleParts[0])
+						title = strings.TrimSpace(titleParts[1])
 					}
 				}
-				if len(parts) >= 3 && strings.TrimSpace(parts[2]) != "" && parts[2] != "NA" {
-					if d, err := strconv.ParseFloat(strings.TrimSpace(parts[2]), 64); err == nil && d > 0 {
-						durationSec = int(d)
+			} else if len(parts) == 1 {
+				title = strings.TrimSpace(parts[0])
+				if title != "NA" && strings.Contains(title, " - ") {
+					titleParts := strings.SplitN(title, " - ", 2)
+					if len(titleParts) == 2 {
+						artist = strings.TrimSpace(titleParts[0])
+						title = strings.TrimSpace(titleParts[1])
 					}
 				}
-				logger.L.Infof("Extracted metadata: artist='%s', title='%s', duration=%ds", artist, title, durationSec)
 			}
-		} else {
-			logger.L.Warnf("Failed to extract metadata: %v, output: %s", err, string(output))
+			if len(parts) >= 3 && strings.TrimSpace(parts[2]) != "" && parts[2] != "NA" {
+				if d, err := strconv.ParseFloat(strings.TrimSpace(parts[2]), 64); err == nil && d > 0 {
+					durationSec = int(d)
+				}
+			}
+			logger.L.Infof("Extracted metadata: artist='%s', title='%s', duration=%ds", artist, title, durationSec)
 		}
+	} else {
+		logger.L.Warnf("Failed to extract metadata: %v, output: %s", err, string(output))
 	}
 
 	// Use recognized song metadata as fallback when yt-dlp didn't provide artist/title
@@ -1070,8 +940,8 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 // buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass (multiple clients + headers; use cookies if set).
 func buildYtDlpBypassArgs() []string {
 	args := []string{
-		"--extractor-args", "youtube:player_client=web",
-		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+		"--extractor-args", "youtube:player_client=web_creator,tv_embedded",
+		"--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
 		"--add-header", "Referer:https://www.youtube.com/",
 	}
 	if config.Env.YouTubeCookiesPath != "" {
@@ -1232,68 +1102,4 @@ func copyFile(src, dst string) error {
 
 	_, err = io.Copy(destFile, sourceFile)
 	return err
-}
-
-func guessMediaExt(mediaURL string) string {
-	s := strings.ToLower(mediaURL)
-	switch {
-	case strings.Contains(s, ".m4a"):
-		return ".m4a"
-	case strings.Contains(s, ".mp3"):
-		return ".mp3"
-	case strings.Contains(s, ".aac"):
-		return ".aac"
-	case strings.Contains(s, ".ogg"):
-		return ".ogg"
-	default:
-		// Spotifydown typically outputs MP3/M4A.
-		return ".mp3"
-	}
-}
-
-func isDirectAudioURL(u string) bool {
-	lu := strings.ToLower(u)
-	if !strings.HasPrefix(lu, "http://") && !strings.HasPrefix(lu, "https://") {
-		return false
-	}
-	return strings.Contains(lu, ".mp3") ||
-		strings.Contains(lu, ".m4a") ||
-		strings.Contains(lu, ".aac") ||
-		strings.Contains(lu, ".ogg") ||
-		strings.Contains(lu, ".wav")
-}
-
-func downloadURLToFile(urlStr, destPath string) error {
-	client := &http.Client{Timeout: 26 * time.Second}
-	req, err := http.NewRequest(http.MethodGet, urlStr, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Bot/1.0)")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
-		return fmt.Errorf("download status=%d body=%q", resp.StatusCode, string(b))
-	}
-
-	tmp := destPath + ".part"
-	out, err := os.Create(tmp)
-	if err != nil {
-		return err
-	}
-	_, copyErr := io.Copy(out, resp.Body)
-	closeErr := out.Close()
-	if copyErr != nil {
-		return copyErr
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(tmp, destPath)
 }
