@@ -216,12 +216,12 @@ func buildYouTubeSearchQueries(query string) []string {
 	return queries
 }
 
-// buildYtDlpArgs builds yt-dlp command arguments with options to bypass bot detection
+// buildYtDlpArgs builds yt-dlp command arguments with options to bypass bot detection.
+// Search uses the web client only — mweb does not support ytsearch5: queries.
 func buildYtDlpArgs(baseArgs ...string) []string {
 	args := make([]string, 0, len(baseArgs)+10)
-	
-	// Use mweb first with web fallback for better extraction reliability.
-	args = append(args, "--extractor-args", "youtube:player_client=mweb,web")
+
+	args = append(args, "--extractor-args", "youtube:player_client=web")
 	
 	// Add JavaScript runtime support (try node first, then deno)
 	if _, err := exec.LookPath("node"); err == nil {
@@ -230,8 +230,8 @@ func buildYtDlpArgs(baseArgs ...string) []string {
 		args = append(args, "--js-runtimes", "deno")
 	}
 	
-	// Use an iPhone Safari UA to match mweb client behavior.
-	args = append(args, "--user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1")
+	// Use a desktop Chrome UA matching the web client.
+	args = append(args, "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 	
 	// Add referer to make requests look more legitimate
 	args = append(args, "--add-header", "Referer:https://www.youtube.com/")
