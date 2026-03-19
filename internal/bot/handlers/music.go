@@ -679,7 +679,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			return exec.Command("yt-dlp", args...).CombinedOutput()
 		}
 
-		// YouTube: always convert to 128k m4a. Others: try bestaudio first, then convert to 128k.
+		// All downloads: convert to 128k m4a regardless of source.
 		var output []byte
 		if isYouTubeURL(songURL) {
 			output, err = runYtDlp(
@@ -688,22 +688,24 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 				"--no-playlist", "--embed-metadata", "--no-warnings",
 			)
 			if err != nil {
-				// Some clients only serve combined formats — try best single-file as fallback.
+				// Some clients only serve combined formats — extract audio from best combined stream.
 				logger.L.Warnf("yt-dlp YouTube attempt 1 failed, retrying with best: %v", err)
 				output, err = runYtDlp(
-					"-f", "best[ext=m4a]/best[ext=mp4]/best",
+					"-f", "best[ext=m4a]/best[ext=mp4]/best", "-x",
+					"--audio-format", "m4a", "--audio-quality", "128K",
 					"--no-playlist", "--embed-metadata", "--no-warnings",
 				)
 			}
 		} else {
 			output, err = runYtDlp(
-				"-f", "bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio/best",
+				"-f", "bestaudio/best", "-x",
+				"--audio-format", "m4a", "--audio-quality", "128K",
 				"--no-playlist", "--embed-metadata", "--no-warnings",
 			)
 			if err != nil {
-				logger.L.Warnf("yt-dlp direct download failed, trying with conversion: %v, output: %s", err, string(output))
+				logger.L.Warnf("yt-dlp direct download failed, retrying: %v, output: %s", err, string(output))
 				output, err = runYtDlp(
-					"-f", "bestaudio/best", "-x",
+					"-f", "best", "-x",
 					"--audio-format", "m4a", "--audio-quality", "128K",
 					"--no-playlist", "--embed-metadata", "--no-warnings",
 				)
