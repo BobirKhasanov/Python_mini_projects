@@ -948,13 +948,12 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 }
 
 // buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass.
-// android covers most videos with DASH audio streams.
-// android_music catches audio-only tracks android may miss.
-// tv_embedded is the last no-auth fallback.
+// web_embedded is an embedded player client that bypasses bot checks and serves DASH audio streams.
+// tv_embedded is the fallback — no sign-in required but limited formats.
 // OAuth2 token is preferred over cookies when YOUTUBE_OAUTH2_CACHE_DIR is set.
 func buildYtDlpBypassArgs() []string {
 	args := []string{
-		"--extractor-args", "youtube:player_client=android,android_music,tv_embedded",
+		"--extractor-args", "youtube:player_client=web_embedded,tv_embedded",
 	}
 	if config.Env.YouTubeOAuth2CacheDir != "" {
 		args = append(args,
