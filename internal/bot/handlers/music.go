@@ -951,11 +951,18 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 // android covers most videos with DASH audio streams.
 // android_music catches audio-only tracks android may miss.
 // tv_embedded is the last no-auth fallback.
+// OAuth2 token is preferred over cookies when YOUTUBE_OAUTH2_CACHE_DIR is set.
 func buildYtDlpBypassArgs() []string {
 	args := []string{
 		"--extractor-args", "youtube:player_client=android,android_music,tv_embedded",
 	}
-	if config.Env.YouTubeCookiesPath != "" {
+	if config.Env.YouTubeOAuth2CacheDir != "" {
+		args = append(args,
+			"--username", "oauth2",
+			"--password", "",
+			"--cache-dir", config.Env.YouTubeOAuth2CacheDir,
+		)
+	} else if config.Env.YouTubeCookiesPath != "" {
 		args = append(args, "--cookies", config.Env.YouTubeCookiesPath)
 	}
 	return args

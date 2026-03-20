@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/logger"
 )
 
@@ -218,27 +219,38 @@ func buildYouTubeSearchQueries(query string) []string {
 
 // buildYtDlpArgs builds yt-dlp command arguments with options to bypass bot detection.
 // Search uses the web client only — mweb does not support ytsearch5: queries.
+// OAuth2 token is preferred over cookies when YOUTUBE_OAUTH2_CACHE_DIR is set.
 func buildYtDlpArgs(baseArgs ...string) []string {
 	args := make([]string, 0, len(baseArgs)+10)
 
 	args = append(args, "--extractor-args", "youtube:player_client=web")
-	
+
 	// Add JavaScript runtime support (try node first, then deno)
 	if _, err := exec.LookPath("node"); err == nil {
 		args = append(args, "--js-runtimes", "node")
 	} else if _, err := exec.LookPath("deno"); err == nil {
 		args = append(args, "--js-runtimes", "deno")
 	}
-	
+
 	// Use a desktop Chrome UA matching the web client.
 	args = append(args, "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-	
+
 	// Add referer to make requests look more legitimate
 	args = append(args, "--add-header", "Referer:https://www.youtube.com/")
-	
+
+	if config.Env.YouTubeOAuth2CacheDir != "" {
+		args = append(args,
+			"--username", "oauth2",
+			"--password", "",
+			"--cache-dir", config.Env.YouTubeOAuth2CacheDir,
+		)
+	} else if config.Env.YouTubeCookiesPath != "" {
+		args = append(args, "--cookies", config.Env.YouTubeCookiesPath)
+	}
+
 	// Add base arguments
 	args = append(args, baseArgs...)
-	
+
 	return args
 }
 

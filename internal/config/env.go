@@ -76,6 +76,7 @@ func loadFromEnv() {
 	parseEnvString("COBALT_API_URL", &Env.CobaltAPIURL, false)
 	parseEnvString("YOUTUBE_COOKIES", &Env.YouTubeCookies, false)
 	resolveYouTubeCookiesPath()
+	parseEnvString("YOUTUBE_OAUTH2_CACHE_DIR", &Env.YouTubeOAuth2CacheDir, false)
 	parseEnvString("YTDLP_POT_BGUTIL_BASEURL", &Env.YTDLPPotBgutilBaseURL, false)
 	
 	// Upstash Redis

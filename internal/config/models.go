@@ -63,9 +63,10 @@ type EnvConfig struct {
 	IGramHostname    string // IGram API hostname
 
 	// YouTube download APIs
-	YouTubeCookies     string // YouTube cookies: path to file, or Netscape content (env), or base64-encoded content
-	YouTubeCookiesPath string // Resolved path to cookie file for yt-dlp (set in loadFromEnv)
-	CobaltAPIURL       string
+	YouTubeCookies        string // YouTube cookies: path to file, or Netscape content (env), or base64-encoded content
+	YouTubeCookiesPath    string // Resolved path to cookie file for yt-dlp (set in loadFromEnv)
+	YouTubeOAuth2CacheDir string // Directory where yt-dlp stores the OAuth2 token cache; enables --username oauth2 auth
+	CobaltAPIURL          string
 	// YTDLP_POT_BGUTIL_BASEURL: base URL for bgutil PO token provider (e.g. http://bgutil-pot:4416) to bypass bot detection
 	YTDLPPotBgutilBaseURL string
 
