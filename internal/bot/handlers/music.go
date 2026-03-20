@@ -948,12 +948,13 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 }
 
 // buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass.
-// web_embedded is an embedded player client that bypasses bot checks and serves DASH audio streams.
-// tv_embedded is the fallback — no sign-in required but limited formats.
+// web_embedded: no bot-check, fails on non-embeddable videos.
+// android: handles non-embeddable videos, occasionally bot-checked on flagged IPs.
+// tv_embedded: last resort, limited formats but always accessible.
 // OAuth2 token is preferred over cookies when YOUTUBE_OAUTH2_CACHE_DIR is set.
 func buildYtDlpBypassArgs() []string {
 	args := []string{
-		"--extractor-args", "youtube:player_client=web_embedded,tv_embedded",
+		"--extractor-args", "youtube:player_client=web_embedded,android,tv_embedded",
 	}
 	if config.Env.YouTubeOAuth2CacheDir != "" {
 		args = append(args,
