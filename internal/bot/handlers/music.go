@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -643,6 +644,77 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	cacheDir := filepath.Join(os.TempDir(), "music_cache")
 	os.MkdirAll(cacheDir, 0755)
 
+	// Prefer Telegram remote fetch by direct media URL.
+	// If it fails (expired/blocked URL), we gracefully fall back to local download/upload.
+	if directAudioURL, resolveErr := resolveDirectAudioURL(songURL); resolveErr == nil && directAudioURL != "" {
+		chat, chatErr := util.ChatFromContext(ctx)
+		if chatErr != nil {
+			logger.L.Warnf("Failed to get chat from context: %v", chatErr)
+			chat = nil
+		}
+		language := "uz"
+		if chat != nil && chat.Language != "" && chat.Language != "XX" {
+			language = chat.Language
+		}
+		localizer := localization.New(language)
+		caption := localizer.T(&i18n.LocalizeConfig{MessageID: localization.DownloadedViaBotCaption.ID})
+		artist, title, _ := getMusicMetaCache(encodedData)
+		if title == "" {
+			title = "Qo'shiq"
+		}
+
+		opts := &gotgbot.SendAudioOpts{
+			Title:     title,
+			Performer: artist,
+			Caption:   caption,
+			ParseMode: gotgbot.ParseModeMarkdown,
+		}
+		statusMsg.Delete(bot, nil)
+		sentMsg, sendErr := bot.SendAudio(chatID, gotgbot.InputFileByURL(directAudioURL), opts)
+		if sendErr == nil {
+			if sentMsg != nil && sentMsg.Audio != nil && sentMsg.Audio.FileId != "" {
+				storeMusicFileIDCache(songCacheKey, sentMsg.Audio.FileId)
+			}
+
+			if sentMsg != nil && sentMsg.Audio != nil && sentMsg.Audio.FileId != "" {
+				shortID := mustShortID()
+				dbCtx := context.Background()
+				if _, insErr := database.Q().InsertPlaylistPending(dbCtx, database.InsertPlaylistPendingParams{
+					ID:     shortID,
+					FileID: sentMsg.Audio.FileId,
+					Title:  title,
+					Artist: artist,
+				}); insErr != nil {
+					logger.L.Warnf("Failed to insert playlist pending: %v", insErr)
+				} else {
+					addToPlaylistLabel := localizer.T(&i18n.LocalizeConfig{MessageID: localization.AddToPlaylistButton.ID})
+					keyboard := [][]gotgbot.InlineKeyboardButton{
+						{{Text: addToPlaylistLabel, CallbackData: fmt.Sprintf("playlist:add:%s", shortID)}},
+					}
+					_, _, editErr := bot.EditMessageReplyMarkup(&gotgbot.EditMessageReplyMarkupOpts{
+						ChatId:      chatID,
+						MessageId:   sentMsg.MessageId,
+						ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+					})
+					if editErr != nil {
+						logger.L.Warnf("Failed to add playlist button to message: %v", editErr)
+					}
+				}
+			}
+
+			logger.L.Infof("Audio sent via Telegram remote fetch URL to chat %d", chatID)
+			statistics.IncrementSongsDownloaded()
+			return ext.EndGroups
+		}
+
+		logger.L.Warnf("SendAudio by URL failed, falling back to local download/upload: %v", sendErr)
+		statusMsg, _ = bot.SendMessage(chatID, "⏳", &gotgbot.SendMessageOpts{
+			ParseMode: gotgbot.ParseModeMarkdown,
+		})
+	} else if resolveErr != nil {
+		logger.L.Warnf("Failed to resolve direct audio URL, falling back to local download/upload: %v", resolveErr)
+	}
+
 	// Unique ID per download so concurrent clicks don't share/overwrite the same temp file
 	uniqueID := videoID
 	if uniqueID == "" {
@@ -1120,4 +1192,55 @@ func copyFile(src, dst string) error {
 
 	_, err = io.Copy(destFile, sourceFile)
 	return err
+}
+
+// resolveDirectAudioURL resolves a source page URL (e.g. YouTube watch URL) into
+// a direct media URL that Telegram can fetch server-to-server.
+func resolveDirectAudioURL(sourceURL string) (string, error) {
+	// First attempt: direct audio format extraction.
+	primaryArgs := []string{}
+	if isYouTubeURL(sourceURL) {
+		primaryArgs = buildYtDlpBypassArgs()
+	}
+	primaryArgs = append(primaryArgs, "-f", "bestaudio/best", "-g", "--no-playlist", "--no-warnings", sourceURL)
+	output, err := exec.Command("yt-dlp", primaryArgs...).CombinedOutput()
+	if err == nil {
+		if directURL := pickFirstHTTPURL(string(output)); directURL != "" {
+			return directURL, nil
+		}
+	}
+
+	// Fallback: best combined format URL.
+	fallbackArgs := []string{}
+	if isYouTubeURL(sourceURL) {
+		fallbackArgs = buildYtDlpBypassArgs()
+	}
+	fallbackArgs = append(fallbackArgs, "-f", "best", "-g", "--no-playlist", "--no-warnings", sourceURL)
+	fallbackOutput, fallbackErr := exec.Command("yt-dlp", fallbackArgs...).CombinedOutput()
+	if fallbackErr != nil {
+		return "", fmt.Errorf("yt-dlp -g failed: primary=%v, fallback=%v, output=%s", err, fallbackErr, strings.TrimSpace(string(fallbackOutput)))
+	}
+
+	if directURL := pickFirstHTTPURL(string(fallbackOutput)); directURL != "" {
+		return directURL, nil
+	}
+	return "", fmt.Errorf("yt-dlp returned no direct http(s) URL")
+}
+
+func pickFirstHTTPURL(output string) string {
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	for _, raw := range lines {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		parsed, err := url.Parse(line)
+		if err != nil {
+			continue
+		}
+		if parsed.Scheme == "http" || parsed.Scheme == "https" {
+			return line
+		}
+	}
+	return ""
 }
