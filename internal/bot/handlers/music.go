@@ -726,7 +726,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	var artist, title string 
 	
 	if videoID != "" {
-		cachedFile := filepath.Join(cacheDir, fmt.Sprintf("%s.m4a", videoID))
+		cachedFile := filepath.Join(cacheDir, fmt.Sprintf("%s.mp3", videoID))
 		if _, err := os.Stat(cachedFile); err == nil {
 			logger.L.Infof("Using cached audio file: %s", cachedFile)
 			audioFile = cachedFile
@@ -757,7 +757,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		if isYouTubeURL(songURL) {
 			output, err = runYtDlp(
 				"-f", "bestaudio/best", "-x",
-				"--audio-format", "m4a", "--audio-quality", "128K",
+				"--audio-format", "mp3", "--audio-quality", "128K",
 				"--no-playlist", "--embed-metadata", "--no-warnings",
 			)
 			if err != nil {
@@ -765,21 +765,21 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 				logger.L.Warnf("yt-dlp YouTube attempt 1 failed, retrying with best: %v", err)
 				output, err = runYtDlp(
 					"-f", "best[ext=m4a]/best[ext=mp4]/best", "-x",
-					"--audio-format", "m4a", "--audio-quality", "128K",
+					"--audio-format", "mp3", "--audio-quality", "128K",
 					"--no-playlist", "--embed-metadata", "--no-warnings",
 				)
 			}
 		} else {
 			output, err = runYtDlp(
 				"-f", "bestaudio/best", "-x",
-				"--audio-format", "m4a", "--audio-quality", "128K",
+				"--audio-format", "mp3", "--audio-quality", "128K",
 				"--no-playlist", "--embed-metadata", "--no-warnings",
 			)
 			if err != nil {
 				logger.L.Warnf("yt-dlp direct download failed, retrying: %v, output: %s", err, string(output))
 				output, err = runYtDlp(
 					"-f", "best", "-x",
-					"--audio-format", "m4a", "--audio-quality", "128K",
+					"--audio-format", "mp3", "--audio-quality", "128K",
 					"--no-playlist", "--embed-metadata", "--no-warnings",
 				)
 			}
@@ -833,8 +833,8 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 
 		if videoID != "" {
-			cachedFile := filepath.Join(cacheDir, fmt.Sprintf("%s.m4a", videoID))
-			if strings.HasSuffix(audioFile, ".m4a") {
+			cachedFile := filepath.Join(cacheDir, fmt.Sprintf("%s.mp3", videoID))
+			if strings.HasSuffix(strings.ToLower(audioFile), ".mp3") {
 				if err := copyFile(audioFile, cachedFile); err == nil {
 					logger.L.Infof("Cached audio file: %s", cachedFile)
 				} else {
@@ -843,7 +843,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			} else {
 				convertCmd := exec.Command("ffmpeg",
 					"-i", audioFile,
-					"-acodec", "aac",
+					"-codec:a", "libmp3lame",
 					"-ab", "128k",
 					"-y",
 					cachedFile,
