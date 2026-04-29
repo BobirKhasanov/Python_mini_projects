@@ -564,8 +564,8 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	
 	logger.L.Infof("Final song URL: %s", songURL)
 
-	songCacheKey := fmt.Sprintf("%x", md5.Sum([]byte(songURL)))
-	if cachedFileID, ok := getMusicFileIDCache(songCacheKey); ok {
+	songCacheKeys := buildMusicFileIDCacheKeys(songURL)
+	if cachedFileID, ok := getMusicFileIDFromAnyKey(songCacheKeys); ok {
 		_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "📥"})
 		msg := ctx.EffectiveMessage
 		if msg == nil {
@@ -673,7 +673,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		sentMsg, sendErr := bot.SendAudio(chatID, gotgbot.InputFileByURL(directAudioURL), opts)
 		if sendErr == nil {
 			if sentMsg != nil && sentMsg.Audio != nil && sentMsg.Audio.FileId != "" {
-				storeMusicFileIDCache(songCacheKey, sentMsg.Audio.FileId)
+				storeMusicFileIDForAllKeys(songCacheKeys, sentMsg.Audio.FileId)
 			}
 
 			if sentMsg != nil && sentMsg.Audio != nil && sentMsg.Audio.FileId != "" {
@@ -981,7 +981,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	if msg != nil && msg.Audio != nil && msg.Audio.FileId != "" {
-		storeMusicFileIDCache(songCacheKey, msg.Audio.FileId)
+		storeMusicFileIDForAllKeys(songCacheKeys, msg.Audio.FileId)
 	}
 
 	// Add "Add to playlist" button: store pending row and edit message with inline keyboard
@@ -1017,6 +1017,56 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	statistics.IncrementSongsDownloaded()
 
 	return ext.EndGroups
+}
+
+func buildMusicFileIDCacheKeys(songURL string) []string {
+	keys := []string{
+		fmt.Sprintf("%x", md5.Sum([]byte(songURL))),
+	}
+	if videoID := extractYouTubeVideoID(songURL); videoID != "" {
+		keys = append(keys, "ytid:"+videoID)
+	}
+	return uniqueStrings(keys)
+}
+
+func getMusicFileIDFromAnyKey(keys []string) (string, bool) {
+	for _, key := range keys {
+		if key == "" {
+			continue
+		}
+		if fileID, ok := getMusicFileIDCache(key); ok {
+			return fileID, true
+		}
+	}
+	return "", false
+}
+
+func storeMusicFileIDForAllKeys(keys []string, fileID string) {
+	if fileID == "" {
+		return
+	}
+	for _, key := range keys {
+		if key == "" {
+			continue
+		}
+		storeMusicFileIDCache(key, fileID)
+	}
+}
+
+func uniqueStrings(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		if v == "" {
+			continue
+		}
+		if _, ok := seen[v]; ok {
+			continue
+		}
+		seen[v] = struct{}{}
+		out = append(out, v)
+	}
+	return out
 }
 
 // buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass.
