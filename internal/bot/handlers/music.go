@@ -24,6 +24,7 @@ import (
 	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/localization"
 	"github.com/govdbot/govd/internal/music"
+	"github.com/govdbot/govd/internal/publicmedia"
 	"github.com/govdbot/govd/internal/statistics"
 	"github.com/govdbot/govd/internal/util"
 	"github.com/govdbot/govd/internal/util/libav"
@@ -953,6 +954,54 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	caption := localizer.T(&i18n.LocalizeConfig{
 		MessageID: localization.DownloadedViaBotCaption.ID,
 	})
+
+	// If configured, publish a short-lived public URL and let Telegram fetch it anonymously.
+	if config.Env.PublicMediaBaseURL != "" && audioFile != "" {
+		if publishedURL, pubErr := publicmedia.PublishFile(audioFile); pubErr == nil && publishedURL != "" {
+			statusMsg.Delete(bot, nil)
+			urlOpts := &gotgbot.SendAudioOpts{
+				Title:     title,
+				Performer: artist,
+				Caption:   caption,
+				ParseMode: gotgbot.ParseModeMarkdown,
+			}
+			if durationSec > 0 {
+				urlOpts.Duration = int64(durationSec)
+			}
+			if sentURLMsg, sendURLErr := bot.SendAudio(chatID, gotgbot.InputFileByURL(publishedURL), urlOpts); sendURLErr == nil {
+				if sentURLMsg != nil && sentURLMsg.Audio != nil && sentURLMsg.Audio.FileId != "" {
+					storeMusicFileIDForAllKeys(songCacheKeys, sentURLMsg.Audio.FileId)
+				}
+				if sentURLMsg != nil && sentURLMsg.Audio != nil && sentURLMsg.Audio.FileId != "" {
+					shortID := mustShortID()
+					dbCtx := context.Background()
+					if _, insErr := database.Q().InsertPlaylistPending(dbCtx, database.InsertPlaylistPendingParams{
+						ID:     shortID,
+						FileID: sentURLMsg.Audio.FileId,
+						Title:  title,
+						Artist: artist,
+					}); insErr == nil {
+						addToPlaylistLabel := localizer.T(&i18n.LocalizeConfig{MessageID: localization.AddToPlaylistButton.ID})
+						keyboard := [][]gotgbot.InlineKeyboardButton{
+							{{Text: addToPlaylistLabel, CallbackData: fmt.Sprintf("playlist:add:%s", shortID)}},
+						}
+						_, _, _ = bot.EditMessageReplyMarkup(&gotgbot.EditMessageReplyMarkupOpts{
+							ChatId:      chatID,
+							MessageId:   sentURLMsg.MessageId,
+							ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+						})
+					}
+				}
+				logger.L.Infof("Audio sent via bot-hosted public URL to chat %d", chatID)
+				statistics.IncrementSongsDownloaded()
+				return ext.EndGroups
+			} else if sendURLErr != nil {
+				logger.L.Warnf("Bot-hosted URL send failed, falling back to upload: %v", sendURLErr)
+			}
+		} else if pubErr != nil {
+			logger.L.Warnf("Failed to publish audio for Telegram remote fetch: %v", pubErr)
+		}
+	}
 
 	file, err := os.Open(audioFile)
 	if err != nil {

@@ -73,6 +73,11 @@ type EnvConfig struct {
 	// Upstash Redis
 	UpstashRedisURL   string
 	UpstashRedisToken string
+
+	// Public media proxy for Telegram remote fetch
+	PublicMediaBaseURL string // Public base URL, e.g. https://your-app.up.railway.app
+	PublicMediaPort    int    // Local listen port for media endpoint
+	PublicMediaTTL     time.Duration
 }
 
 type ExtractorConfig struct {

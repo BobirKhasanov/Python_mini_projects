@@ -78,6 +78,11 @@ func loadFromEnv() {
 	resolveYouTubeCookiesPath()
 	parseEnvString("YOUTUBE_OAUTH2_CACHE_DIR", &Env.YouTubeOAuth2CacheDir, false)
 	parseEnvString("YTDLP_POT_BGUTIL_BASEURL", &Env.YTDLPPotBgutilBaseURL, false)
+
+	// Public media proxy for Telegram remote fetch
+	parseEnvString("PUBLIC_MEDIA_BASE_URL", &Env.PublicMediaBaseURL, false)
+	parseEnvInt("PUBLIC_MEDIA_PORT", &Env.PublicMediaPort, false)
+	parseEnvDuration("PUBLIC_MEDIA_TTL", &Env.PublicMediaTTL, false)
 	
 	// Upstash Redis
 	parseEnvString("UPSTASH_REDIS_REST_URL", &Env.UpstashRedisURL, false)
@@ -113,6 +118,9 @@ func GetDefaultConfig() *EnvConfig {
 		DefaultDeleteLinks:     false,
 
 		AutomaticLanguageDetection: true,
+
+		PublicMediaPort: 8090,
+		PublicMediaTTL:  20 * time.Minute,
 	}
 }
 
