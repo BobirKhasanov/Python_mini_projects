@@ -1125,9 +1125,14 @@ func uniqueStrings(values []string) []string {
 // OAuth2 token is preferred over cookies when YOUTUBE_OAUTH2_CACHE_DIR is set.
 func buildYtDlpBypassArgs() []string {
 	args := []string{
-		"--extractor-args", "youtube:player_client=web_embedded,android,tv_embedded",
+		"--extractor-args", "youtube:player_client=web,web_embedded,android,tv_embedded",
 	}
-	if config.Env.YouTubeOAuth2CacheDir != "" {
+	if config.Env.YTDLPPotBgutilBaseURL != "" {
+		args = append(args,
+			"--extractor-args",
+			fmt.Sprintf("youtubepot-bgutilhttp:base_url=%s", config.Env.YTDLPPotBgutilBaseURL),
+		)
+	} else if config.Env.YouTubeOAuth2CacheDir != "" {
 		args = append(args,
 			"--username", "oauth2",
 			"--password", "",
