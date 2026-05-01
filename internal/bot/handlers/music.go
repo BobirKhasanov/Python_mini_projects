@@ -29,6 +29,7 @@ import (
 	"github.com/govdbot/govd/internal/util"
 	"github.com/govdbot/govd/internal/util/libav"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
+	"github.com/bogem/id3v2/v2"
 )
 
 // Fallback in-memory cache for URL mapping (used when Redis is not available)
@@ -842,58 +843,34 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Infof("Audio downloaded successfully: %s", audioFile)
 	}
 
+	// Read metadata from embedded ID3 tags — avoids a second yt-dlp network call
 	var durationSec int
-	metaBase := []string{}
-	if isYouTubeURL(songURL) {
-		metaBase = buildYtDlpBypassArgs()
-	}
-	metaArgs := append(metaBase,
-		"--print", "%(artist)s|%(title)s|%(duration)s",
-		"--no-playlist", "--no-warnings", songURL,
-	)
-	cmd := exec.Command("yt-dlp", metaArgs...)
-	output, err := cmd.CombinedOutput()
-	if err == nil {
-		outputStr := strings.TrimSpace(string(output))
-		if outputStr != "" && outputStr != "NA|NA" {
-			parts := strings.Split(outputStr, "|")
-			if len(parts) >= 2 {
-				artist = strings.TrimSpace(parts[0])
-				title = strings.TrimSpace(parts[1])
-				if artist == "NA" {
-					artist = ""
-				}
-				if title == "NA" {
-					title = ""
-				}
-				if artist == "" && strings.Contains(title, " - ") {
-					titleParts := strings.SplitN(title, " - ", 2)
-					if len(titleParts) == 2 {
-						artist = strings.TrimSpace(titleParts[0])
-						title = strings.TrimSpace(titleParts[1])
-					}
-				}
-			} else if len(parts) == 1 {
-				title = strings.TrimSpace(parts[0])
-				if title != "NA" && strings.Contains(title, " - ") {
-					titleParts := strings.SplitN(title, " - ", 2)
-					if len(titleParts) == 2 {
-						artist = strings.TrimSpace(titleParts[0])
-						title = strings.TrimSpace(titleParts[1])
-					}
+	if audioFile != "" {
+		if tag, tagErr := id3v2.Open(audioFile, id3v2.Options{Parse: true}); tagErr == nil {
+			artist = strings.TrimSpace(tag.Artist())
+			title = strings.TrimSpace(tag.Title())
+			tag.Close()
+			if artist == "NA" {
+				artist = ""
+			}
+			if title == "NA" {
+				title = ""
+			}
+			// Split "Artist - Title" from title field if artist is missing
+			if artist == "" && strings.Contains(title, " - ") {
+				titleParts := strings.SplitN(title, " - ", 2)
+				if len(titleParts) == 2 {
+					artist = strings.TrimSpace(titleParts[0])
+					title = strings.TrimSpace(titleParts[1])
 				}
 			}
-			if len(parts) >= 3 && strings.TrimSpace(parts[2]) != "" && parts[2] != "NA" {
-				if d, err := strconv.ParseFloat(strings.TrimSpace(parts[2]), 64); err == nil && d > 0 {
-					durationSec = int(d)
-				}
-			}
-			logger.L.Infof("Extracted metadata: artist='%s', title='%s', duration=%ds", artist, title, durationSec)
+			logger.L.Infof("Read metadata from ID3 tags: artist='%s', title='%s'", artist, title)
+		} else {
+			logger.L.Warnf("Failed to read ID3 tags from %s: %v", audioFile, tagErr)
 		}
-	} else {
-		logger.L.Warnf("Failed to extract metadata: %v, output: %s", err, string(output))
 	}
 
+	// Fill any gaps from the recognition cache (artist/title from Shazam/ACRCloud)
 	if fallbackArtist, fallbackTitle, hasMeta := getMusicMetaCache(encodedData); hasMeta {
 		if artist == "" && fallbackArtist != "" {
 			artist = fallbackArtist
@@ -903,7 +880,8 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 	}
 
-	if durationSec == 0 && audioFile != "" {
+	// Get duration from libav since ID3 duration is unreliable
+	if audioFile != "" {
 		_, _, d := libav.ExtractVideoMetadata(audioFile)
 		if d > 0 {
 			durationSec = int(d)
