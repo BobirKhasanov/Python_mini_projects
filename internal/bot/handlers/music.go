@@ -1301,34 +1301,22 @@ func copyFile(src, dst string) error {
 // resolveDirectAudioURL resolves a source page URL (e.g. YouTube watch URL) into
 // a direct media URL that Telegram can fetch server-to-server.
 func resolveDirectAudioURL(sourceURL string) (string, error) {
-	// First attempt: direct audio format extraction.
+	// Force audio-only formats so Telegram renders as audio, not video.
 	primaryArgs := []string{}
 	if isYouTubeURL(sourceURL) {
 		primaryArgs = buildYtDlpBypassArgs()
 	}
-	primaryArgs = append(primaryArgs, "-f", "bestaudio/best", "-g", "--no-playlist", "--no-warnings", sourceURL)
+	primaryArgs = append(primaryArgs,
+		"-f", "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio",
+		"-g", "--no-playlist", "--no-warnings", sourceURL)
 	output, err := exec.Command("yt-dlp", primaryArgs...).CombinedOutput()
 	if err == nil {
 		if directURL := pickFirstHTTPURL(string(output)); directURL != "" {
 			return directURL, nil
 		}
 	}
-
-	// Fallback: best combined format URL.
-	fallbackArgs := []string{}
-	if isYouTubeURL(sourceURL) {
-		fallbackArgs = buildYtDlpBypassArgs()
-	}
-	fallbackArgs = append(fallbackArgs, "-f", "best", "-g", "--no-playlist", "--no-warnings", sourceURL)
-	fallbackOutput, fallbackErr := exec.Command("yt-dlp", fallbackArgs...).CombinedOutput()
-	if fallbackErr != nil {
-		return "", fmt.Errorf("yt-dlp -g failed: primary=%v, fallback=%v, output=%s", err, fallbackErr, strings.TrimSpace(string(fallbackOutput)))
-	}
-
-	if directURL := pickFirstHTTPURL(string(fallbackOutput)); directURL != "" {
-		return directURL, nil
-	}
-	return "", fmt.Errorf("yt-dlp returned no direct http(s) URL")
+	// No combined format fallback — fall back to local download/ffmpeg extraction
+	return "", fmt.Errorf("yt-dlp -g failed: %v, output=%s", err, strings.TrimSpace(string(output)))
 }
 
 func pickFirstHTTPURL(output string) string {
