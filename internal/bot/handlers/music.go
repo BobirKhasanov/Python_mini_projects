@@ -1124,6 +1124,7 @@ func uniqueStrings(values []string) []string {
 // tv_embedded: last resort, limited formats but always accessible.
 // OAuth2 token is preferred over cookies when YOUTUBE_OAUTH2_CACHE_DIR is set.
 func buildYtDlpBypassArgs() []string {
+	logger.L.Infof("buildYtDlpBypassArgs: PotBgutilURL=%q", config.Env.YTDLPPotBgutilBaseURL)
 	args := []string{
 		"--extractor-args", "youtube:player_client=web,web_embedded,android,tv_embedded",
 	}
