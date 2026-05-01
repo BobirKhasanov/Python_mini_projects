@@ -593,7 +593,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		sentMsg, err := bot.SendAudio(chatID, gotgbot.InputFileByID(cachedFileID), opts)
 		if err != nil {
 			logger.L.Warnf("Failed to send cached audio by file_id: %v", err)
-			// Fall through to download path below by not returning
 		} else {
 			if sentMsg != nil && sentMsg.Audio != nil && sentMsg.Audio.FileId != "" {
 				shortID := mustShortID()
@@ -645,12 +644,10 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	cacheDir := filepath.Join(os.TempDir(), "music_cache")
 	os.MkdirAll(cacheDir, 0755)
 
-	// Prefer Telegram remote fetch by direct media URL.
-	// If it fails (expired/blocked URL), we gracefully fall back to local download/upload.
+	// Try resolving direct audio URL and proxying through our server
 	if directAudioURL, resolveErr := resolveDirectAudioURL(songURL); resolveErr == nil && directAudioURL != "" {
 		chat, chatErr := util.ChatFromContext(ctx)
 		if chatErr != nil {
-			logger.L.Warnf("Failed to get chat from context: %v", chatErr)
 			chat = nil
 		}
 		language := "uz"
@@ -663,60 +660,50 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		if title == "" {
 			title = "Qo'shiq"
 		}
-
 		opts := &gotgbot.SendAudioOpts{
 			Title:     title,
 			Performer: artist,
 			Caption:   caption,
 			ParseMode: gotgbot.ParseModeMarkdown,
 		}
-		statusMsg.Delete(bot, nil)
-		sentMsg, sendErr := bot.SendAudio(chatID, gotgbot.InputFileByURL(directAudioURL), opts)
-		if sendErr == nil {
-			if sentMsg != nil && sentMsg.Audio != nil && sentMsg.Audio.FileId != "" {
-				storeMusicFileIDForAllKeys(songCacheKeys, sentMsg.Audio.FileId)
-			}
 
-			if sentMsg != nil && sentMsg.Audio != nil && sentMsg.Audio.FileId != "" {
-				shortID := mustShortID()
-				dbCtx := context.Background()
-				if _, insErr := database.Q().InsertPlaylistPending(dbCtx, database.InsertPlaylistPendingParams{
-					ID:     shortID,
-					FileID: sentMsg.Audio.FileId,
-					Title:  title,
-					Artist: artist,
-				}); insErr != nil {
-					logger.L.Warnf("Failed to insert playlist pending: %v", insErr)
-				} else {
-					addToPlaylistLabel := localizer.T(&i18n.LocalizeConfig{MessageID: localization.AddToPlaylistButton.ID})
-					keyboard := [][]gotgbot.InlineKeyboardButton{
-						{{Text: addToPlaylistLabel, CallbackData: fmt.Sprintf("playlist:add:%s", shortID)}},
-					}
-					_, _, editErr := bot.EditMessageReplyMarkup(&gotgbot.EditMessageReplyMarkupOpts{
-						ChatId:      chatID,
-						MessageId:   sentMsg.MessageId,
-						ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
-					})
-					if editErr != nil {
-						logger.L.Warnf("Failed to add playlist button to message: %v", editErr)
+		if proxyURL, proxyErr := publicmedia.PublishProxy(directAudioURL); proxyErr == nil {
+			statusMsg.Delete(bot, nil)
+			sentMsg, sendErr := bot.SendAudio(chatID, gotgbot.InputFileByURL(proxyURL), opts)
+			if sendErr == nil {
+				if sentMsg != nil && sentMsg.Audio != nil && sentMsg.Audio.FileId != "" {
+					storeMusicFileIDForAllKeys(songCacheKeys, sentMsg.Audio.FileId)
+					shortID := mustShortID()
+					dbCtx := context.Background()
+					if _, insErr := database.Q().InsertPlaylistPending(dbCtx, database.InsertPlaylistPendingParams{
+						ID:     shortID,
+						FileID: sentMsg.Audio.FileId,
+						Title:  title,
+						Artist: artist,
+					}); insErr == nil {
+						addToPlaylistLabel := localizer.T(&i18n.LocalizeConfig{MessageID: localization.AddToPlaylistButton.ID})
+						keyboard := [][]gotgbot.InlineKeyboardButton{
+							{{Text: addToPlaylistLabel, CallbackData: fmt.Sprintf("playlist:add:%s", shortID)}},
+						}
+						_, _, _ = bot.EditMessageReplyMarkup(&gotgbot.EditMessageReplyMarkupOpts{
+							ChatId:      chatID,
+							MessageId:   sentMsg.MessageId,
+							ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+						})
 					}
 				}
+				logger.L.Infof("Audio sent via proxy URL to chat %d", chatID)
+				statistics.IncrementSongsDownloaded()
+				return ext.EndGroups
 			}
-
-			logger.L.Infof("Audio sent via Telegram remote fetch URL to chat %d", chatID)
-			statistics.IncrementSongsDownloaded()
-			return ext.EndGroups
+			logger.L.Warnf("Proxy send failed, falling back to local download: %v", sendErr)
+			statusMsg, _ = bot.SendMessage(chatID, "⏳", &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
 		}
-
-		logger.L.Warnf("SendAudio by URL failed, falling back to local download/upload: %v", sendErr)
-		statusMsg, _ = bot.SendMessage(chatID, "⏳", &gotgbot.SendMessageOpts{
-			ParseMode: gotgbot.ParseModeMarkdown,
-		})
 	} else if resolveErr != nil {
 		logger.L.Warnf("Failed to resolve direct audio URL, falling back to local download/upload: %v", resolveErr)
 	}
 
-	// Unique ID per download so concurrent clicks don't share/overwrite the same temp file
+	// Local download fallback
 	uniqueID := videoID
 	if uniqueID == "" {
 		uniqueID = fmt.Sprintf("%x", md5.Sum([]byte(songURL)))[:16]
@@ -741,7 +728,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		audioPath := filepath.Join(tempDir, "audio.%(ext)s")
 		logger.L.Infof("Downloading audio from: %s", songURL)
 
-		// YouTube bypass only for YouTube URLs; SoundCloud etc. use plain yt-dlp
 		var baseArgs []string
 		if isYouTubeURL(songURL) {
 			baseArgs = buildYtDlpBypassArgs()
@@ -752,7 +738,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			return exec.Command("yt-dlp", args...).CombinedOutput()
 		}
 
-		// All downloads: convert to 128k m4a regardless of source.
 		var output []byte
 		if isYouTubeURL(songURL) {
 			output, err = runYtDlp(
@@ -761,7 +746,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 				"--no-playlist", "--embed-metadata", "--no-warnings",
 			)
 			if err != nil {
-				// Some clients only serve combined formats — extract audio from best combined stream.
 				logger.L.Warnf("yt-dlp YouTube attempt 1 failed, retrying with best: %v", err)
 				output, err = runYtDlp(
 					"-f", "best[ext=m4a]/best[ext=mp4]/best", "-x",
@@ -805,7 +789,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		for _, file := range files {
 			if !file.IsDir() {
 				name := strings.ToLower(file.Name())
-				// Check for audio file extensions, including .mp4 which yt-dlp may download
 				if strings.HasSuffix(name, ".m4a") || 
 				   strings.HasSuffix(name, ".mp3") || 
 				   strings.HasSuffix(name, ".mp4") ||
@@ -823,9 +806,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			logger.L.Errorf("Audio file not found after download")
 			_, _, editErr := statusMsg.EditText(bot, 
 				"❌ **Xatolik**\n\nYuklangan fayl topilmadi.",
-				&gotgbot.EditMessageTextOpts{
-					ParseMode: gotgbot.ParseModeMarkdown,
-				})
+				&gotgbot.EditMessageTextOpts{ParseMode: gotgbot.ParseModeMarkdown})
 			if editErr != nil {
 				bot.SendMessage(chatID, "❌ Xatolik yuz berdi.", nil)
 			}
@@ -845,8 +826,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 					"-i", audioFile,
 					"-codec:a", "libmp3lame",
 					"-ab", "128k",
-					"-y",
-					cachedFile,
+					"-y", cachedFile,
 				)
 				if err := convertCmd.Run(); err == nil {
 					logger.L.Infof("Converted and cached audio file: %s", cachedFile)
@@ -859,7 +839,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Infof("Audio downloaded successfully: %s", audioFile)
 	}
 	
-	// Extract metadata (artist, title, duration) via yt-dlp (YouTube bypass only for YouTube URLs)
 	var durationSec int
 	metaBase := []string{}
 	if isYouTubeURL(songURL) {
@@ -867,9 +846,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 	metaArgs := append(metaBase,
 		"--print", "%(artist)s|%(title)s|%(duration)s",
-		"--no-playlist",
-		"--no-warnings",
-		songURL,
+		"--no-playlist", "--no-warnings", songURL,
 	)
 	cmd := exec.Command("yt-dlp", metaArgs...)
 	output, err := cmd.CombinedOutput()
@@ -880,12 +857,8 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			if len(parts) >= 2 {
 				artist = strings.TrimSpace(parts[0])
 				title = strings.TrimSpace(parts[1])
-				if artist == "NA" {
-					artist = ""
-				}
-				if title == "NA" {
-					title = ""
-				}
+				if artist == "NA" { artist = "" }
+				if title == "NA" { title = "" }
 				if artist == "" && strings.Contains(title, " - ") {
 					titleParts := strings.SplitN(title, " - ", 2)
 					if len(titleParts) == 2 {
@@ -914,48 +887,29 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		logger.L.Warnf("Failed to extract metadata: %v, output: %s", err, string(output))
 	}
 
-	// Use recognized song metadata as fallback when yt-dlp didn't provide artist/title
 	if fallbackArtist, fallbackTitle, hasMeta := getMusicMetaCache(encodedData); hasMeta {
-		if artist == "" && fallbackArtist != "" {
-			artist = fallbackArtist
-		}
-		if title == "" && fallbackTitle != "" {
-			title = fallbackTitle
-		}
-		if artist != "" || title != "" {
-			logger.L.Debugf("Using fallback metadata: artist=%q, title=%q", artist, title)
-		}
+		if artist == "" && fallbackArtist != "" { artist = fallbackArtist }
+		if title == "" && fallbackTitle != "" { title = fallbackTitle }
 	}
 
 	if durationSec == 0 && audioFile != "" {
 		_, _, d := libav.ExtractVideoMetadata(audioFile)
-		if d > 0 {
-			durationSec = int(d)
-		}
+		if d > 0 { durationSec = int(d) }
 	}
 
-	if title == "" {
-		title = "Qo'shiq"
-	}
+	if title == "" { title = "Qo'shiq" }
 	
-	// Get chat to use correct language for caption
 	chat, err := util.ChatFromContext(ctx)
 	if err != nil {
-		logger.L.Warnf("Failed to get chat from context: %v", err)
 		chat = nil
 	}
-	
-	// Use localized caption based on chat language
-	language := "uz" // Default to Uzbek
+	language := "uz"
 	if chat != nil && chat.Language != "" && chat.Language != "XX" {
 		language = chat.Language
 	}
 	localizer := localization.New(language)
-	caption := localizer.T(&i18n.LocalizeConfig{
-		MessageID: localization.DownloadedViaBotCaption.ID,
-	})
+	caption := localizer.T(&i18n.LocalizeConfig{MessageID: localization.DownloadedViaBotCaption.ID})
 
-	// If configured, publish a short-lived public URL and let Telegram fetch it anonymously.
 	if config.Env.PublicMediaBaseURL != "" && audioFile != "" {
 		if publishedURL, pubErr := publicmedia.PublishFile(audioFile); pubErr == nil && publishedURL != "" {
 			statusMsg.Delete(bot, nil)
@@ -965,14 +919,10 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 				Caption:   caption,
 				ParseMode: gotgbot.ParseModeMarkdown,
 			}
-			if durationSec > 0 {
-				urlOpts.Duration = int64(durationSec)
-			}
+			if durationSec > 0 { urlOpts.Duration = int64(durationSec) }
 			if sentURLMsg, sendURLErr := bot.SendAudio(chatID, gotgbot.InputFileByURL(publishedURL), urlOpts); sendURLErr == nil {
 				if sentURLMsg != nil && sentURLMsg.Audio != nil && sentURLMsg.Audio.FileId != "" {
 					storeMusicFileIDForAllKeys(songCacheKeys, sentURLMsg.Audio.FileId)
-				}
-				if sentURLMsg != nil && sentURLMsg.Audio != nil && sentURLMsg.Audio.FileId != "" {
 					shortID := mustShortID()
 					dbCtx := context.Background()
 					if _, insErr := database.Q().InsertPlaylistPending(dbCtx, database.InsertPlaylistPendingParams{
@@ -1011,7 +961,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	defer file.Close()
 
 	statusMsg.Delete(bot, nil)
-
 	audioInput := gotgbot.InputFileByReader(filepath.Base(audioFile), file)
 	opts := &gotgbot.SendAudioOpts{
 		Title:     title,
@@ -1019,9 +968,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		Caption:   caption,
 		ParseMode: gotgbot.ParseModeMarkdown,
 	}
-	if durationSec > 0 {
-		opts.Duration = int64(durationSec)
-	}
+	if durationSec > 0 { opts.Duration = int64(durationSec) }
 	msg, err = bot.SendAudio(chatID, audioInput, opts)
 	if err != nil {
 		logger.L.Errorf("Failed to send audio: %v", err)
@@ -1031,10 +978,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	if msg != nil && msg.Audio != nil && msg.Audio.FileId != "" {
 		storeMusicFileIDForAllKeys(songCacheKeys, msg.Audio.FileId)
-	}
-
-	// Add "Add to playlist" button: store pending row and edit message with inline keyboard
-	if msg != nil && msg.Audio != nil && msg.Audio.FileId != "" {
 		shortID := mustShortID()
 		dbCtx := context.Background()
 		if _, insErr := database.Q().InsertPlaylistPending(dbCtx, database.InsertPlaylistPendingParams{
@@ -1061,10 +1004,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	logger.L.Infof("Audio sent successfully to chat %d (Title: %s, Artist: %s)", chatID, title, artist)
-
-	// Increment songs downloaded counter
 	statistics.IncrementSongsDownloaded()
-
 	return ext.EndGroups
 }
 
