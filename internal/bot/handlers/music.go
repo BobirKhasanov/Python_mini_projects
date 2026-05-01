@@ -222,22 +222,11 @@ func runMusicRecognitionAsync(bot *gotgbot.Bot, chatID int64, statusMsg *gotgbot
 	statistics.IncrementSongRecognitionSuccess()
 	filteredResults := make([]*music.SongResult, 0, len(results))
 	for _, result := range results {
-		if !isLongSong(result.Duration, 10) {
+		if !isLongHourSong(result.Duration) {
 			filteredResults = append(filteredResults, result)
 		}
 	}
 	results = filteredResults
-	if len(results) == 0 {
-		localizer := localization.New(language)
-		title := localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundTitle.ID})
-		body := localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundNoVariants.ID})
-		errorMsg := title + "\n\n" + body
-		_, _, editErr := statusMsg.EditText(bot, errorMsg, &gotgbot.EditMessageTextOpts{ParseMode: gotgbot.ParseModeMarkdown})
-		if editErr != nil {
-			bot.SendMessage(chatID, errorMsg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
-		}
-		return
-	}
 	if len(results) > 5 {
 		results = results[:5]
 	}
@@ -286,11 +275,6 @@ func runMusicRecognitionAsync(bot *gotgbot.Bot, chatID int64, statusMsg *gotgbot
 	})
 	if err != nil {
 		logger.L.Errorf("Failed to send song variants: %v", err)
-	}
-
-	// Prefetch the first result in the background — most likely to be tapped
-	if len(results) > 0 {
-		go prefetchAudio(results[0].URL)
 	}
 }
 // MusicRecognitionHandler handles music recognition from video messages
