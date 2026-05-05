@@ -16,7 +16,9 @@ import (
 const videoURLBase = "https://www.tiktok.com/@_/video/"
 
 var (
-	universalDataPattern = regexp.MustCompile(`<script[^>]+\bid="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)<\/script>`)
+	universalDataPattern = regexp.MustCompile(`(?s)<script[^>]+\bid=["']__UNIVERSAL_DATA_FOR_REHYDRATION__["'][^>]*>(.*?)<\/script>`)
+	sigiStatePattern     = regexp.MustCompile(`(?s)<script[^>]+\bid=["']SIGI_STATE["'][^>]*>(.*?)<\/script>`)
+	nextDataPattern      = regexp.MustCompile(`(?s)<script[^>]+\bid=["']__NEXT_DATA__["'][^>]*>(.*?)<\/script>`)
 
 	webHeaders = map[string]string{
 		"Host":            "www.tiktok.com",
@@ -60,39 +62,72 @@ func GetVideoWeb(ctx *models.ExtractorContext) (*WebItemStruct, []*http.Cookie, 
 }
 
 func ParseUniversalData(body []byte) (*WebItemStruct, error) {
-	matches := universalDataPattern.FindSubmatch(body)
-	if len(matches) < 2 {
+	candidates := make([]any, 0, 3)
+	for _, p := range []*regexp.Regexp{universalDataPattern, sigiStatePattern, nextDataPattern} {
+		matches := p.FindSubmatch(body)
+		if len(matches) < 2 {
+			continue
+		}
+
+		var data any
+		if err := sonic.ConfigFastest.Unmarshal(matches[1], &data); err == nil {
+			candidates = append(candidates, data)
+		}
+	}
+
+	if len(candidates) == 0 {
 		return nil, fmt.Errorf("universal data not found")
 	}
 
-	var data any
-	err := sonic.ConfigFastest.Unmarshal(matches[1], &data)
-	if err != nil {
-		return nil, fmt.Errorf("failed to unmarshal universal data: %w", err)
-	}
-	logger.WriteFile("tt_universal_data", data)
+	for _, data := range candidates {
+		itemStruct := extractItemStruct(data)
+		if itemStruct == nil {
+			continue
+		}
+		itemStructBytes, err := sonic.ConfigFastest.Marshal(itemStruct)
+		if err != nil {
+			continue
+		}
 
-	defaultScope := util.TraverseJSON(data, "__DEFAULT_SCOPE__")
-	if defaultScope == nil {
-		return nil, fmt.Errorf("default scope not found")
-	}
-	logger.WriteFile("tt_default_scope", defaultScope)
-
-	itemStruct := util.TraverseJSON(defaultScope, "itemStruct")
-	if itemStruct == nil {
-		return nil, util.ErrUnavailable
-	}
-	logger.WriteFile("tt_item_struct", itemStruct)
-
-	itemStructBytes, err := sonic.ConfigFastest.Marshal(itemStruct)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal item struct: %w", err)
+		var webItem WebItemStruct
+		if err := sonic.ConfigFastest.Unmarshal(itemStructBytes, &webItem); err != nil {
+			continue
+		}
+		if webItem.Video != nil || webItem.ImagePost != nil {
+			return &webItem, nil
+		}
 	}
 
-	var webItem WebItemStruct
-	err = sonic.ConfigFastest.Unmarshal(itemStructBytes, &webItem)
-	if err != nil {
-		return nil, fmt.Errorf("failed to unmarshal item struct: %w", err)
+	return nil, util.ErrUnavailable
+}
+
+func extractItemStruct(data any) any {
+	// Legacy/current TikTok web payload.
+	if defaultScope := util.TraverseJSON(data, "__DEFAULT_SCOPE__"); defaultScope != nil {
+		if itemStruct := util.TraverseJSON(defaultScope, "itemStruct"); itemStruct != nil {
+			return itemStruct
+		}
 	}
-	return &webItem, nil
+
+	// Newer payload variants under webapp.video-detail.
+	if itemStruct := util.TraverseJSON(data, "__DEFAULT_SCOPE__", "webapp.video-detail", "itemInfo", "itemStruct"); itemStruct != nil {
+		return itemStruct
+	}
+
+	// SIGI_STATE / __NEXT_DATA__ often expose ItemModule keyed by aweme id.
+	if itemModule, ok := util.TraverseJSON(data, "ItemModule").(map[string]any); ok {
+		for _, v := range itemModule {
+			if v != nil {
+				return v
+			}
+		}
+	}
+	if itemModule, ok := util.TraverseJSON(data, "props", "pageProps", "ItemModule").(map[string]any); ok {
+		for _, v := range itemModule {
+			if v != nil {
+				return v
+			}
+		}
+	}
+	return nil
 }
