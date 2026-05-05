@@ -7,7 +7,6 @@ import (
 	"regexp"
 
 	"github.com/bytedance/sonic"
-	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/models"
 	"github.com/govdbot/govd/internal/networking"
 	"github.com/govdbot/govd/internal/util"
@@ -103,26 +102,26 @@ func ParseUniversalData(body []byte) (*WebItemStruct, error) {
 
 func extractItemStruct(data any) any {
 	// Legacy/current TikTok web payload.
-	if defaultScope := util.TraverseJSON(data, "__DEFAULT_SCOPE__"); defaultScope != nil {
-		if itemStruct := util.TraverseJSON(defaultScope, "itemStruct"); itemStruct != nil {
+	if defaultScope := traverseJSON(data, "__DEFAULT_SCOPE__"); defaultScope != nil {
+		if itemStruct := traverseJSON(defaultScope, "itemStruct"); itemStruct != nil {
 			return itemStruct
 		}
 	}
 
 	// Newer payload variants under webapp.video-detail.
-	if itemStruct := util.TraverseJSON(data, "__DEFAULT_SCOPE__", "webapp.video-detail", "itemInfo", "itemStruct"); itemStruct != nil {
+	if itemStruct := traverseJSONPath(data, "__DEFAULT_SCOPE__", "webapp.video-detail", "itemInfo", "itemStruct"); itemStruct != nil {
 		return itemStruct
 	}
 
 	// SIGI_STATE / __NEXT_DATA__ often expose ItemModule keyed by aweme id.
-	if itemModule, ok := util.TraverseJSON(data, "ItemModule").(map[string]any); ok {
+	if itemModule, ok := traverseJSON(data, "ItemModule").(map[string]any); ok {
 		for _, v := range itemModule {
 			if v != nil {
 				return v
 			}
 		}
 	}
-	if itemModule, ok := util.TraverseJSON(data, "props", "pageProps", "ItemModule").(map[string]any); ok {
+	if itemModule, ok := traverseJSONPath(data, "props", "pageProps", "ItemModule").(map[string]any); ok {
 		for _, v := range itemModule {
 			if v != nil {
 				return v
@@ -130,4 +129,25 @@ func extractItemStruct(data any) any {
 		}
 	}
 	return nil
+}
+
+func traverseJSONPath(data any, keys ...string) any {
+	current := data
+	for _, key := range keys {
+		current = traverseJSON(current, key)
+		if current == nil {
+			return nil
+		}
+	}
+	return current
+}
+
+func traverseJSON(data any, key string) any {
+	switch v := data.(type) {
+	case map[string]any:
+		return v[key]
+	default:
+		// Keep compatibility with any utility implementation in project.
+		return util.TraverseJSON(data, key)
+	}
 }
