@@ -1067,8 +1067,12 @@ func buildYtDlpBypassArgs() []string {
 		args = append(args,
 			"--extractor-args",
 			fmt.Sprintf("youtubepot-bgutilhttp:base_url=%s", config.Env.YTDLPPotBgutilBaseURL),
+			// Temporary diagnostics: confirm POT provider is loaded in yt-dlp output.
+			"--verbose",
 		)
-	} else if config.Env.YouTubeOAuth2CacheDir != "" {
+	}
+	// Keep auth fallback available even when bgutil is enabled.
+	if config.Env.YouTubeOAuth2CacheDir != "" {
 		args = append(args,
 			"--username", "oauth2",
 			"--password", "",
