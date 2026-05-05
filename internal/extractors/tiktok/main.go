@@ -104,8 +104,8 @@ func GetMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 				URL:        video.PlayAddr.URLList,
 				VideoCodec: database.MediaCodecAvc,
 				AudioCodec: database.MediaCodecAac,
-				Width:      video.PlayAddr.Width,
-				Height:     video.PlayAddr.Height,
+				Width:      int32(video.PlayAddr.Width),
+				Height:     int32(video.PlayAddr.Height),
 				Duration:   video.Duration,
 			})
 			return media, nil
