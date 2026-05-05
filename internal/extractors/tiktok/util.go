@@ -13,6 +13,7 @@ import (
 )
 
 const videoURLBase = "https://www.tiktok.com/@_/video/"
+const apiDetailURLBase = "https://www.tiktok.com/api/item/detail/?itemId="
 
 var (
 	universalDataPattern = regexp.MustCompile(`(?s)<script[^>]+\bid=["']__UNIVERSAL_DATA_FOR_REHYDRATION__["'][^>]*>(.*?)<\/script>`)
@@ -58,6 +59,42 @@ func GetVideoWeb(ctx *models.ExtractorContext) (*WebItemStruct, []*http.Cookie, 
 		return nil, nil, fmt.Errorf("failed to parse universal data: %w", err)
 	}
 	return itemStruct, resp.Cookies(), nil
+}
+
+func GetVideoAPI(ctx *models.ExtractorContext) (*AwemeDetail, error) {
+	awemeID := ctx.ContentID
+
+	resp, err := ctx.Fetch(
+		http.MethodGet,
+		apiDetailURLBase+awemeID,
+		&networking.RequestParams{
+			Headers: webHeaders,
+		},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to send api request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read api response body: %w", err)
+	}
+
+	var apiResp Response
+	if err := sonic.ConfigFastest.Unmarshal(body, &apiResp); err != nil {
+		return nil, fmt.Errorf("failed to decode api response: %w", err)
+	}
+	if apiResp.StatusCode != 0 {
+		if apiResp.StatusMsg != "" {
+			return nil, fmt.Errorf("api status %d: %s", apiResp.StatusCode, apiResp.StatusMsg)
+		}
+		return nil, fmt.Errorf("api status %d", apiResp.StatusCode)
+	}
+	if len(apiResp.AwemeDetails) == 0 || apiResp.AwemeDetails[0] == nil {
+		return nil, util.ErrUnavailable
+	}
+	return apiResp.AwemeDetails[0], nil
 }
 
 func ParseUniversalData(body []byte) (*WebItemStruct, error) {

@@ -66,6 +66,7 @@ var Extractor = &models.Extractor{
 
 func GetMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 	var details *WebItemStruct
+	var apiDetails *AwemeDetail
 	var cookies []*http.Cookie
 	var err error
 
@@ -79,11 +80,52 @@ func GetMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("failed to get from web: %w", err)
+		webErr := err
+		apiDetails, err = GetVideoAPI(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("failed to get from web: %w; failed to get from api: %v", webErr, err)
+		}
 	}
 
 	media := ctx.NewMedia()
-	media.SetCaption(details.Desc)
+	if details != nil {
+		media.SetCaption(details.Desc)
+	} else {
+		media.SetCaption(apiDetails.Desc)
+	}
+
+	if details == nil && apiDetails != nil {
+		item := media.NewItem()
+		video := apiDetails.Video
+		if video != nil && video.PlayAddr != nil {
+			item.AddFormats(&models.MediaFormat{
+				Type:       database.MediaTypeVideo,
+				FormatID:   video.PlayAddr.URI,
+				URL:        video.PlayAddr.URLList,
+				VideoCodec: database.MediaCodecAvc,
+				AudioCodec: database.MediaCodecAac,
+				Width:      video.PlayAddr.Width,
+				Height:     video.PlayAddr.Height,
+				Duration:   video.Duration,
+			})
+			return media, nil
+		}
+		if apiDetails.ImagePostInfo != nil {
+			for _, image := range apiDetails.ImagePostInfo.Images {
+				if image == nil || image.DisplayImage == nil {
+					continue
+				}
+				item := media.NewItem()
+				item.AddFormats(&models.MediaFormat{
+					Type:     database.MediaTypePhoto,
+					FormatID: "image",
+					URL:      image.DisplayImage.URLList,
+				})
+			}
+			return media, nil
+		}
+		return nil, util.ErrUnavailable
+	}
 
 	isImageSlide := details.ImagePost != nil
 	if !isImageSlide {
