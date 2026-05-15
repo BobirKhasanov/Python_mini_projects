@@ -1,6 +1,7 @@
 package publicmedia
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -30,14 +31,13 @@ type proxyEntry struct {
 
 // streamEntry holds a source page URL (e.g. YouTube watch URL) that is resolved
 // on-demand via yt-dlp -g when Telegram CDN actually pulls the bytes.
-// This avoids signed-URL expiry: we resolve fresh right when Telegram asks.
 type streamEntry struct {
 	SourceURL string
 	ExpiresAt time.Time
 }
 
 var (
-	mu    sync.RWMutex
+	mu      sync.RWMutex
 	entries = make(map[string]mediaEntry)
 
 	proxyMu      sync.RWMutex
@@ -138,9 +138,9 @@ func PublishProxy(remoteURL string) (string, error) {
 }
 
 // PublishYtStream registers a source page URL (e.g. YouTube watch URL) and
-// returns a proxy URL. When Telegram CDN fetches the proxy URL, the handler
-// calls yt-dlp -g right then to get a fresh signed CDN URL, avoiding expiry.
-// TTL controls how long the token stays valid (10 min is plenty).
+// returns a proxy URL. When Telegram fetches the URL, the handler resolves a
+// fresh CDN URL via yt-dlp -g, buffers the audio in RAM, and serves it with
+// a known Content-Length — which Telegram requires for sendAudio by URL.
 func PublishYtStream(sourceURL string, ttl time.Duration) (string, error) {
 	if strings.TrimSpace(config.Env.PublicMediaBaseURL) == "" {
 		return "", fmt.Errorf("PUBLIC_MEDIA_BASE_URL not configured")
@@ -227,10 +227,11 @@ func serveProxy(w http.ResponseWriter, r *http.Request) {
 	io.Copy(w, resp.Body)
 }
 
-// serveYtStream resolves a fresh signed CDN audio URL via yt-dlp -g at request
-// time and returns a 302 redirect to it. Telegram follows the redirect and
-// fetches directly from the CDN — zero bytes flow through our server.
-// The URL is resolved fresh on every request so it never expires before use.
+// serveYtStream resolves a fresh signed CDN audio URL via yt-dlp -g, downloads
+// the full audio into a RAM buffer, then serves it with a known Content-Length.
+// Telegram requires Content-Length upfront for sendAudio with a URL.
+// YouTube CDN uses chunked encoding with no size header, so we must buffer first.
+// No data is written to disk — typical song is 3–8 MB in memory.
 func serveYtStream(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/media/ytstream/")
 	if id == "" {
@@ -245,7 +246,7 @@ func serveYtStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Resolve a fresh direct CDN URL right now, at the moment Telegram asks.
+	// Resolve a fresh direct CDN URL at the moment Telegram requests.
 	directURL, err := resolveDirectURL(r.Context(), entry.SourceURL)
 	if err != nil {
 		logger.L.Errorf("ytstream: yt-dlp -g failed for %s: %v", entry.SourceURL, err)
@@ -253,10 +254,43 @@ func serveYtStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 302 redirect — Telegram follows it and fetches from YouTube CDN directly.
-	// No bytes flow through our server at all.
-	logger.L.Infof("ytstream: redirecting %s → CDN", entry.SourceURL)
-	http.Redirect(w, r, directURL, http.StatusFound)
+	// Fetch audio from YouTube CDN into RAM.
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, directURL, nil)
+	if err != nil {
+		http.Error(w, "bad upstream URL", http.StatusBadGateway)
+		return
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible)")
+
+	client := &http.Client{Timeout: 5 * time.Minute}
+	resp, err := client.Do(req)
+	if err != nil {
+		logger.L.Errorf("ytstream: CDN fetch failed: %v", err)
+		http.Error(w, "upstream error", http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+
+	// Buffer fully so we know the exact size for Content-Length.
+	buf := &bytes.Buffer{}
+	if _, err := io.Copy(buf, resp.Body); err != nil {
+		logger.L.Errorf("ytstream: buffer read failed: %v", err)
+		http.Error(w, "read error", http.StatusBadGateway)
+		return
+	}
+
+	contentType := resp.Header.Get("Content-Type")
+	if contentType == "" {
+		contentType = "audio/mpeg"
+	}
+
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Length", fmt.Sprintf("%d", buf.Len()))
+	w.Header().Set("Accept-Ranges", "none")
+	w.WriteHeader(http.StatusOK)
+	w.Write(buf.Bytes())
+
+	logger.L.Infof("ytstream: served %d bytes for %s", buf.Len(), entry.SourceURL)
 }
 
 // resolveDirectURL runs yt-dlp -g to get a direct CDN audio URL from sourceURL.
@@ -271,7 +305,7 @@ func resolveDirectURL(ctx context.Context, sourceURL string) (string, error) {
 		if err != nil {
 			continue
 		}
-		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\\n") {
 			line = strings.TrimSpace(line)
 			if strings.HasPrefix(line, "http://") || strings.HasPrefix(line, "https://") {
 				return line, nil
