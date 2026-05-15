@@ -227,9 +227,10 @@ func serveProxy(w http.ResponseWriter, r *http.Request) {
 	io.Copy(w, resp.Body)
 }
 
-// serveYtStream is the key handler for YouTube (and any signed-URL source).
-// It resolves a fresh CDN URL via yt-dlp -g at request time, then proxies
-// the bytes — so the signed URL is always brand new when Telegram fetches it.
+// serveYtStream resolves a fresh signed CDN audio URL via yt-dlp -g at request
+// time and returns a 302 redirect to it. Telegram follows the redirect and
+// fetches directly from the CDN — zero bytes flow through our server.
+// The URL is resolved fresh on every request so it never expires before use.
 func serveYtStream(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/media/ytstream/")
 	if id == "" {
@@ -244,7 +245,7 @@ func serveYtStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Resolve a fresh direct CDN URL right now.
+	// Resolve a fresh direct CDN URL right now, at the moment Telegram asks.
 	directURL, err := resolveDirectURL(r.Context(), entry.SourceURL)
 	if err != nil {
 		logger.L.Errorf("ytstream: yt-dlp -g failed for %s: %v", entry.SourceURL, err)
@@ -252,52 +253,10 @@ func serveYtStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Proxy the bytes from the fresh CDN URL.
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, directURL, nil)
-	if err != nil {
-		http.Error(w, "bad upstream URL", http.StatusBadGateway)
-		return
-	}
-	if rangeH := r.Header.Get("Range"); rangeH != "" {
-		req.Header.Set("Range", rangeH)
-	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible)")
-
-	client := &http.Client{Timeout: 0} // no timeout — Telegram fetches at its own pace
-	resp, err := client.Do(req)
-	if err != nil {
-		logger.L.Errorf("ytstream: upstream fetch failed: %v", err)
-		http.Error(w, "upstream error", http.StatusBadGateway)
-		return
-	}
-	defer resp.Body.Close()
-
-	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
-	if cl := resp.Header.Get("Content-Length"); cl != "" {
-		w.Header().Set("Content-Length", cl)
-	}
-	if cr := resp.Header.Get("Content-Range"); cr != "" {
-		w.Header().Set("Content-Range", cr)
-	}
-	w.Header().Set("Accept-Ranges", "bytes")
-	w.WriteHeader(resp.StatusCode)
-
-	buf := make([]byte, 32*1024)
-	for {
-		n, readErr := resp.Body.Read(buf)
-		if n > 0 {
-			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
-				return // client disconnected — normal
-			}
-			if f, ok := w.(http.Flusher); ok {
-				f.Flush()
-			}
-		}
-		if readErr != nil {
-			break
-		}
-	}
-	logger.L.Infof("ytstream: finished streaming %s", entry.SourceURL)
+	// 302 redirect — Telegram follows it and fetches from YouTube CDN directly.
+	// No bytes flow through our server at all.
+	logger.L.Infof("ytstream: redirecting %s → CDN", entry.SourceURL)
+	http.Redirect(w, r, directURL, http.StatusFound)
 }
 
 // resolveDirectURL runs yt-dlp -g to get a direct CDN audio URL from sourceURL.
