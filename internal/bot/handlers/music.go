@@ -2,8 +2,8 @@ package handlers
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/md5"
+	"crypto/rand"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -18,6 +18,7 @@ import (
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
+	"github.com/bogem/id3v2/v2"
 	"github.com/govdbot/govd/internal/cache"
 	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/database"
@@ -29,61 +30,55 @@ import (
 	"github.com/govdbot/govd/internal/util"
 	"github.com/govdbot/govd/internal/util/libav"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
-	"github.com/bogem/id3v2/v2"
 )
 
-// Fallback in-memory cache for URL mapping (used when Redis is not available)
+// ─── In-memory fallback caches (used when Redis is unavailable) ──────────────
+
 var urlCache = make(map[string]string)
 var urlCacheMutex sync.RWMutex
 
-// Fallback in-memory cache for recognized song metadata (artist|title) per variant hash
 var musicMetaCache = make(map[string]string)
 var musicMetaCacheMutex sync.RWMutex
 
-const urlCacheTTL = 24 * time.Hour // Cache URLs for 24 hours
-const musicMetaCachePrefix = "music_meta:"
-const musicFileIDCachePrefix = "music_file_id:" // Telegram file_id cache for sent audio
+var musicFileIDCache = make(map[string]string)
+var musicFileIDCacheMutex sync.RWMutex
 
-func storeURLCache(key, url string) {
+const urlCacheTTL = 24 * time.Hour
+const musicMetaCachePrefix = "music_meta:"
+const musicFileIDCachePrefix = "music_file_id:"
+
+// ─── URL cache ────────────────────────────────────────────────────────────────
+
+func storeURLCache(key, value string) {
 	ctx := context.Background()
-	
-	// Try Redis first
 	if cache.IsRedisAvailable() {
-		if err := cache.Set(ctx, key, url, urlCacheTTL); err != nil {
-			logger.L.Warnf("Failed to store URL in Redis, using in-memory cache: %v", err)
-			// Fallback to in-memory cache
+		if err := cache.Set(ctx, key, value, urlCacheTTL); err != nil {
+			logger.L.Warnf("Redis URL cache set failed, using in-memory: %v", err)
 			urlCacheMutex.Lock()
-			defer urlCacheMutex.Unlock()
-			urlCache[key] = url
+			urlCache[key] = value
+			urlCacheMutex.Unlock()
 		}
 		return
 	}
-	
-	// Fallback to in-memory cache
 	urlCacheMutex.Lock()
-	defer urlCacheMutex.Unlock()
-	urlCache[key] = url
+	urlCache[key] = value
+	urlCacheMutex.Unlock()
 }
 
 func getURLCache(key string) (string, bool) {
 	ctx := context.Background()
-	
-	// Try Redis first
 	if cache.IsRedisAvailable() {
-		url, err := cache.Get(ctx, key)
-		if err == nil {
-			return url, true
+		if v, err := cache.Get(ctx, key); err == nil {
+			return v, true
 		}
-		// If Redis lookup failed, try in-memory cache as fallback
-		logger.L.Debugf("Redis lookup failed for key %s, trying in-memory cache: %v", key, err)
 	}
-	
-	// Fallback to in-memory cache
 	urlCacheMutex.RLock()
-	defer urlCacheMutex.RUnlock()
-	url, ok := urlCache[key]
-	return url, ok
+	v, ok := urlCache[key]
+	urlCacheMutex.RUnlock()
+	return v, ok
 }
+
+// ─── Music metadata cache (artist|title from Shazam/ACRCloud) ────────────────
 
 func storeMusicMetaCache(hash, artist, title string) {
 	if hash == "" {
@@ -112,13 +107,12 @@ func getMusicMetaCache(hash string) (artist, title string, ok bool) {
 	ctx := context.Background()
 	key := musicMetaCachePrefix + hash
 	if cache.IsRedisAvailable() {
-		val, err := cache.Get(ctx, key)
-		if err == nil && val != "" {
+		if val, err := cache.Get(ctx, key); err == nil && val != "" {
 			parts := strings.SplitN(val, "|", 2)
-			if len(parts) >= 2 {
+			if len(parts) == 2 {
 				return strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]), true
 			}
-			if len(parts) == 1 && parts[0] != "" {
+			if len(parts) == 1 {
 				return "", strings.TrimSpace(parts[0]), true
 			}
 		}
@@ -130,15 +124,13 @@ func getMusicMetaCache(hash string) (artist, title string, ok bool) {
 		return "", "", false
 	}
 	parts := strings.SplitN(val, "|", 2)
-	if len(parts) >= 2 {
+	if len(parts) == 2 {
 		return strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]), true
 	}
 	return "", strings.TrimSpace(parts[0]), true
 }
 
-// Fallback in-memory cache for Telegram audio file_id (used when Redis is not available)
-var musicFileIDCache = make(map[string]string)
-var musicFileIDCacheMutex sync.RWMutex
+// ─── Telegram file_id cache ───────────────────────────────────────────────────
 
 func storeMusicFileIDCache(key, fileID string) {
 	if key == "" || fileID == "" {
@@ -148,7 +140,7 @@ func storeMusicFileIDCache(key, fileID string) {
 	fullKey := musicFileIDCachePrefix + key
 	if cache.IsRedisAvailable() {
 		if err := cache.Set(ctx, fullKey, fileID, urlCacheTTL); err != nil {
-			logger.L.Warnf("Failed to store music file_id in Redis, using in-memory cache: %v", err)
+			logger.L.Warnf("Redis file_id cache set failed, using in-memory: %v", err)
 			musicFileIDCacheMutex.Lock()
 			musicFileIDCache[key] = fileID
 			musicFileIDCacheMutex.Unlock()
@@ -167,8 +159,7 @@ func getMusicFileIDCache(key string) (string, bool) {
 	ctx := context.Background()
 	fullKey := musicFileIDCachePrefix + key
 	if cache.IsRedisAvailable() {
-		fileID, err := cache.Get(ctx, fullKey)
-		if err == nil && fileID != "" {
+		if fileID, err := cache.Get(ctx, fullKey); err == nil && fileID != "" {
 			return fileID, true
 		}
 	}
@@ -178,835 +169,8 @@ func getMusicFileIDCache(key string) (string, bool) {
 	return fileID, fileID != ""
 }
 
-var (
-	musicRecognizer     *music.Recognizer
-	musicRecognizerOnce sync.Once
-)
-
-// getMusicRecognizer returns the music recognizer, initializing it lazily
-func getMusicRecognizer() *music.Recognizer {
-	musicRecognizerOnce.Do(func() {
-		musicRecognizer = music.NewRecognizer()
-	})
-	return musicRecognizer
-}
-
-// runMusicRecognitionAsync runs recognition in the background and edits the status message with result or error.
-func runMusicRecognitionAsync(bot *gotgbot.Bot, chatID int64, statusMsg *gotgbot.Message, publicFileURL, language string) {
-	results, recognizedSong, recognitionErr := music.RecognizeAndSearchWithACRCloud(publicFileURL)
-	if recognitionErr != nil {
-		logger.L.Warnf("Music recognition failed: %v", recognitionErr)
-	}
-	if recognitionErr != nil || len(results) == 0 {
-		localizer := localization.New(language)
-		title := localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundTitle.ID})
-		var body string
-		if recognitionErr != nil {
-			if strings.Contains(recognitionErr.Error(), "timeout") {
-				body = localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundTimeout.ID})
-			} else if strings.Contains(recognitionErr.Error(), "502") || strings.Contains(recognitionErr.Error(), "temporarily unavailable") {
-				body = localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundServiceUnavailable.ID})
-			} else {
-				body = localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundGeneric.ID})
-			}
-		} else {
-			body = localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundNoVariants.ID})
-		}
-		errorMsg := title + "\n\n" + body
-		_, _, editErr := statusMsg.EditText(bot, errorMsg, &gotgbot.EditMessageTextOpts{ParseMode: gotgbot.ParseModeMarkdown})
-		if editErr != nil {
-			bot.SendMessage(chatID, errorMsg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
-		}
-		return
-	}
-	statistics.IncrementSongRecognitionSuccess()
-	filteredResults := make([]*music.SongResult, 0, len(results))
-	for _, result := range results {
-		if !isLongHourSong(result.Duration) {
-			filteredResults = append(filteredResults, result)
-		}
-	}
-	results = filteredResults
-	if len(results) > 5 {
-		results = results[:5]
-	}
-	var resultLines []string
-	for i, result := range results {
-		line := ""
-		if result.Artist != "" {
-			line = fmt.Sprintf("%s - %s", result.Artist, result.Title)
-		} else {
-			line = result.Title
-		}
-		if result.Duration != "" {
-			line += fmt.Sprintf(" <b>%s</b>", result.Duration)
-		}
-		resultLines = append(resultLines, fmt.Sprintf("%d. %s", i+1, line))
-	}
-	resultText := ""
-	if recognizedSong != nil && recognizedSong.Artist != "" && recognizedSong.Title != "" {
-		resultText = fmt.Sprintf("🎵<b>%s — %s</b>\n\n", recognizedSong.Artist, recognizedSong.Title)
-	} else if recognizedSong != nil && recognizedSong.Title != "" {
-		resultText = fmt.Sprintf("🎵<b>%s</b>\n\n", recognizedSong.Title)
-	} else {
-		resultText = "🎵<b>Topilgan qo'shiqlar:</b>\n\n"
-	}
-	resultText += strings.Join(resultLines, "\n")
-	var keyboardButtons []gotgbot.InlineKeyboardButton
-	for i, result := range results {
-		hash := fmt.Sprintf("%x", md5.Sum([]byte(result.URL)))
-		storeURLCache(hash, result.URL)
-		if recognizedSong != nil {
-			storeMusicMetaCache(hash, recognizedSong.Artist, recognizedSong.Title)
-		}
-		keyboardButtons = append(keyboardButtons, gotgbot.InlineKeyboardButton{
-			Text:         fmt.Sprintf("%d", i+1),
-			CallbackData: fmt.Sprintf("music:download:%s", hash),
-		})
-	}
-	var keyboard [][]gotgbot.InlineKeyboardButton
-	if len(keyboardButtons) > 0 {
-		keyboard = [][]gotgbot.InlineKeyboardButton{keyboardButtons}
-	}
-	statusMsg.Delete(bot, nil)
-	_, err := bot.SendMessage(chatID, resultText, &gotgbot.SendMessageOpts{
-		ParseMode:   gotgbot.ParseModeHTML,
-		ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
-	})
-	if err != nil {
-		logger.L.Errorf("Failed to send song variants: %v", err)
-	}
-}
-// MusicRecognitionHandler handles music recognition from video messages
-func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
-	logger.L.Infof("MusicRecognitionHandler called with callback data: %s", func() string {
-		if ctx.CallbackQuery != nil {
-			return ctx.CallbackQuery.Data
-		}
-		return "nil"
-	}())
-	
-	callback := ctx.CallbackQuery
-	if callback == nil {
-		logger.L.Warn("MusicRecognitionHandler: callback is nil")
-		return ext.EndGroups
-	}
-
-	// Increment analyze song presses counter
-	statistics.IncrementAnalyzeSongPresses()
-
-	// Answer callback to remove loading state
-	_, err := callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
-		Text: "🎵 Qo'shiq aniqlanmoqda...",
-	})
-	if err != nil {
-		logger.L.Warnf("failed to answer callback: %v", err)
-	}
-
-	// Use EffectiveMessage which handles MaybeInaccessibleMessage automatically
-	msg := ctx.EffectiveMessage
-	if msg == nil {
-		logger.L.Error("EffectiveMessage is nil")
-		return ext.EndGroups
-	}
-
-	chatID := msg.GetChat().Id
-	logger.L.Infof("Processing music recognition request from chat %d, message ID %d", chatID, msg.MessageId)
-
-	// Check if message has video
-	var video *gotgbot.Video
-	if msg.Video != nil {
-		video = msg.Video
-		logger.L.Infof("Found video in message: FileID=%s, Duration=%d", video.FileId, video.Duration)
-	} else if msg.Document != nil && strings.HasPrefix(msg.Document.MimeType, "video/") {
-		// Handle video as document
-		logger.L.Warnf("Video found as document, not supported yet")
-		return sendError(bot, chatID, "❌ Bu funksiya faqat videolar uchun!")
-	} else {
-		logger.L.Errorf("No video found in message. Video=%v, Document=%v, Photo=%v", 
-			msg.Video != nil, msg.Document != nil, len(msg.Photo) > 0)
-		return sendError(bot, chatID, "❌ Bu funksiya faqat videolar uchun!")
-	}
-
-	// Send processing message
-	statusMsg, err := bot.SendMessage(chatID, "⏳", &gotgbot.SendMessageOpts{
-		ParseMode: gotgbot.ParseModeMarkdown,
-	})
-	if err != nil {
-		logger.L.Errorf("failed to send status message: %v", err)
-		return ext.EndGroups
-	}
-
-	// Get file info to construct public URL (Telegram file URLs are publicly accessible)
-	videoFile, err := bot.GetFile(video.FileId, nil)
-	if err != nil {
-		logger.L.Errorf("Failed to get video file info: %v", err)
-		_, _, editErr := statusMsg.EditText(bot, "❌ Video fayli ma'lumotlari olinmadi", &gotgbot.EditMessageTextOpts{
-			ParseMode: gotgbot.ParseModeMarkdown,
-		})
-		if editErr != nil {
-			bot.SendMessage(chatID, "❌ Video fayli ma'lumotlari olinmadi", nil)
-		}
-		return ext.EndGroups
-	}
-
-	// Construct publicly accessible Telegram file URL
-	publicFileURL := fmt.Sprintf("https://api.telegram.org/file/bot%s/%s", config.Env.BotToken, videoFile.FilePath)
-	logger.L.Infof("Using public file URL for recognition: %s", publicFileURL)
-
-	hasShazamio := config.Env.ShazamioServiceURL != ""
-	hasACRCloud := config.Env.ACRCloudHost != "" && config.Env.ACRCloudAccessKey != "" && config.Env.ACRCloudSecret != ""
-	hasAudD := config.Env.AuddToken != ""
-	hasAnyRecognizer := hasShazamio || hasACRCloud || hasAudD
-
-	language := "uz"
-	if chat, chatErr := util.ChatFromContext(ctx); chatErr == nil && chat != nil && chat.Language != "" && chat.Language != "XX" {
-		language = chat.Language
-	}
-
-	if !hasAnyRecognizer {
-		localizer := localization.New(language)
-		title := localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundTitle.ID})
-		body := localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundGeneric.ID})
-		errorMsg := title + "\n\n" + body
-		_, _, editErr := statusMsg.EditText(bot, errorMsg, &gotgbot.EditMessageTextOpts{ParseMode: gotgbot.ParseModeMarkdown})
-		if editErr != nil {
-			bot.SendMessage(chatID, errorMsg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
-		}
-		return ext.EndGroups
-	}
-
-	logger.L.Infof("Starting async music recognition for video: %s (Shazamio=%v, ACRCloud=%v, AudD=%v)", publicFileURL, hasShazamio, hasACRCloud, hasAudD)
-	go runMusicRecognitionAsync(bot, chatID, statusMsg, publicFileURL, language)
-	return ext.EndGroups
-}
-
-// MusicSearchHandler handles song search
-func MusicSearchHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
-	callback := ctx.CallbackQuery
-	if callback == nil {
-		return ext.EndGroups
-	}
-
-	data := callback.Data
-	if !strings.HasPrefix(data, "music:search:") {
-		return ext.EndGroups
-	}
-
-	query := strings.TrimPrefix(data, "music:search:")
-	
-	if query == "direct" {
-		msg := ctx.EffectiveMessage
-		if msg == nil {
-			return ext.EndGroups
-		}
-		chatID := msg.GetChat().Id
-		
-		_, err := callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
-			Text: "Qo'shiq nomini yuboring",
-		})
-		if err != nil {
-			logger.L.Warnf("failed to answer callback: %v", err)
-		}
-		
-		_, err = bot.SendMessage(chatID, 
-			"🔍 **Qo'shiq qidirish**\n\nQo'shiq nomi yoki ijrochi ismini yuboring:", 
-			&gotgbot.SendMessageOpts{
-				ParseMode: gotgbot.ParseModeMarkdown,
-			})
-		return ext.EndGroups
-	}
-	
-	_, err := callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
-		Text: "🔍 Qidirilmoqda...",
-	})
-	if err != nil {
-		logger.L.Warnf("failed to answer callback: %v", err)
-	}
-
-	msg := ctx.EffectiveMessage
-	if msg == nil {
-		return ext.EndGroups
-	}
-	chatID := msg.GetChat().Id
-
-	statusMsg, err := bot.SendMessage(chatID, "🔍 **Qo'shiq qidirilmoqda...**", &gotgbot.SendMessageOpts{
-		ParseMode: gotgbot.ParseModeMarkdown,
-	})
-	if err != nil {
-		return ext.EndGroups
-	}
-
-	results, err := music.SearchSong(query)
-	if err != nil || len(results) == 0 {
-		// Get chat to use correct language
-		chat, chatErr := util.ChatFromContext(ctx)
-		if chatErr != nil {
-			logger.L.Warnf("Failed to get chat from context: %v", chatErr)
-			chat = nil
-		}
-		
-		// Use localized error message based on chat language
-		language := "uz" // Default to Uzbek
-		if chat != nil && chat.Language != "" && chat.Language != "XX" {
-			language = chat.Language
-		}
-		localizer := localization.New(language)
-		
-		errorMsg := localizer.T(&i18n.LocalizeConfig{
-			MessageID: localization.MusicSearchNotFound.ID,
-			TemplateData: map[string]interface{}{
-				"Query": escapeMarkdown(query),
-			},
-		})
-		
-		statusMsg.EditText(bot, errorMsg, &gotgbot.EditMessageTextOpts{
-			ParseMode: gotgbot.ParseModeMarkdown,
-		})
-		return ext.EndGroups
-	}
-
-	var resultLines []string
-	resultLines = append(resultLines, fmt.Sprintf("🎵 **Topilgan qo'shiqlar:**\n"))
-
-	for i, result := range results {
-		if i >= 5 {
-			break
-		}
-		line := fmt.Sprintf("%d. %s", i+1, escapeMarkdown(result.Title))
-		if result.Artist != "" {
-			line += fmt.Sprintf(" - %s", escapeMarkdown(result.Artist))
-		}
-		if result.Duration != "" {
-			line += fmt.Sprintf(" (%s)", result.Duration)
-		}
-		resultLines = append(resultLines, line)
-	}
-
-	resultText := strings.Join(resultLines, "\n")
-	resultText += "\n\n📥 Qo'shiqni yuklab olish uchun raqamni tanlang:"
-
-	var keyboard [][]gotgbot.InlineKeyboardButton
-	for i, result := range results {
-		if i >= 5 {
-			break
-		}
-		hash := fmt.Sprintf("%x", md5.Sum([]byte(result.URL)))
-		storeURLCache(hash, result.URL)
-		keyboard = append(keyboard, []gotgbot.InlineKeyboardButton{
-			{
-				Text:         fmt.Sprintf("%d. %s", i+1, result.Title),
-				CallbackData: fmt.Sprintf("music:download:%s", hash),
-			},
-		})
-	}
-
-	statusMsg.EditText(bot, resultText, &gotgbot.EditMessageTextOpts{
-		ParseMode:   gotgbot.ParseModeMarkdown,
-		ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
-	})
-
-	return ext.EndGroups
-}
-
-// MusicDownloadHandler handles song download
-func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
-	callback := ctx.CallbackQuery
-	if callback == nil {
-		return ext.EndGroups
-	}
-
-	data := callback.Data
-	if !strings.HasPrefix(data, "music:download:") {
-		return ext.EndGroups
-	}
-
-	encodedData := strings.TrimPrefix(data, "music:download:")
-
-	logger.L.Infof("MusicDownloadHandler: callback data length=%d, encodedData length=%d, encodedData=%s",
-		len(data), len(encodedData), encodedData)
-
-	var songURL string
-	var decodeErr error
-
-	if decoded, err := base64.StdEncoding.DecodeString(encodedData); err == nil {
-		decodedStr := string(decoded)
-		if strings.HasPrefix(decodedStr, "http://") || strings.HasPrefix(decodedStr, "https://") {
-			songURL = decodedStr
-			logger.L.Infof("Successfully decoded URL from base64: %s", songURL)
-		} else {
-			logger.L.Debugf("Base64 decoded but not a URL, will try cache lookup")
-			decodeErr = fmt.Errorf("decoded string is not a valid URL")
-		}
-	} else {
-		logger.L.Debugf("Base64 decode failed (callback_data may be hash): %v", err)
-		decodeErr = err
-	}
-
-	if songURL == "" {
-		if url, ok := getURLCache(encodedData); ok {
-			songURL = url
-			logger.L.Infof("Found URL in cache for hash: %s -> %s", encodedData, songURL)
-		} else {
-			logger.L.Warnf("URL not found in cache for hash: %s", encodedData)
-		}
-	}
-
-	if songURL == "" {
-		logger.L.Errorf("Failed to decode song URL from callback data. encodedData=%s, decodeErr=%v", encodedData, decodeErr)
-		_, err := callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
-			Text: "❌ Xatolik: URL topilmadi",
-		})
-		if err != nil {
-			logger.L.Warnf("failed to answer callback: %v", err)
-		}
-		return ext.EndGroups
-	}
-
-	logger.L.Infof("Final song URL: %s", songURL)
-
-	songCacheKeys := buildMusicFileIDCacheKeys(songURL)
-	if cachedFileID, ok := getMusicFileIDFromAnyKey(songCacheKeys); ok {
-		_, _ = callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "📥"})
-		msg := ctx.EffectiveMessage
-		if msg == nil {
-			return ext.EndGroups
-		}
-		chatID := msg.GetChat().Id
-		chat, _ := util.ChatFromContext(ctx)
-		language := "uz"
-		if chat != nil && chat.Language != "" && chat.Language != "XX" {
-			language = chat.Language
-		}
-		localizer := localization.New(language)
-		caption := localizer.T(&i18n.LocalizeConfig{MessageID: localization.DownloadedViaBotCaption.ID})
-		artist, title, _ := getMusicMetaCache(encodedData)
-		if title == "" {
-			title = "Qo'shiq"
-		}
-		opts := &gotgbot.SendAudioOpts{
-			Title:     title,
-			Performer: artist,
-			Caption:   caption,
-			ParseMode: gotgbot.ParseModeMarkdown,
-		}
-		sentMsg, err := bot.SendAudio(chatID, gotgbot.InputFileByID(cachedFileID), opts)
-		if err != nil {
-			logger.L.Warnf("Failed to send cached audio by file_id: %v", err)
-		} else {
-			if sentMsg != nil && sentMsg.Audio != nil && sentMsg.Audio.FileId != "" {
-				shortID := mustShortID()
-				dbCtx := context.Background()
-				if _, insErr := database.Q().InsertPlaylistPending(dbCtx, database.InsertPlaylistPendingParams{
-					ID:     shortID,
-					FileID: sentMsg.Audio.FileId,
-					Title:  title,
-					Artist: artist,
-				}); insErr == nil {
-					addToPlaylistLabel := localizer.T(&i18n.LocalizeConfig{MessageID: localization.AddToPlaylistButton.ID})
-					keyboard := [][]gotgbot.InlineKeyboardButton{
-						{{Text: addToPlaylistLabel, CallbackData: fmt.Sprintf("playlist:add:%s", shortID)}},
-					}
-					_, _, _ = bot.EditMessageReplyMarkup(&gotgbot.EditMessageReplyMarkupOpts{
-						ChatId:      chatID,
-						MessageId:   sentMsg.MessageId,
-						ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
-					})
-				}
-			}
-			statistics.IncrementSongsDownloaded()
-			logger.L.Infof("Audio sent from cache (file_id) to chat %d", chatID)
-			return ext.EndGroups
-		}
-	}
-
-	_, err := callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
-		Text: "📥 Yuklanmoqda...",
-	})
-	if err != nil {
-		logger.L.Warnf("failed to answer callback: %v", err)
-	}
-
-	msg := ctx.EffectiveMessage
-	if msg == nil {
-		return ext.EndGroups
-	}
-	chatID := msg.GetChat().Id
-
-	statusMsg, err := bot.SendMessage(chatID, "⏳", &gotgbot.SendMessageOpts{
-		ParseMode: gotgbot.ParseModeMarkdown,
-	})
-	if err != nil {
-		return ext.EndGroups
-	}
-
-	videoID := extractYouTubeVideoID(songURL)
-	cacheDir := filepath.Join(os.TempDir(), "music_cache")
-	os.MkdirAll(cacheDir, 0755)
-
-	// Try resolving direct audio URL and proxying through our server.
-	// Skip for YouTube — Telegram cannot fetch signed YT audio URLs server-to-server.
-	if !isYouTubeURL(songURL) {
-		if directAudioURL, resolveErr := resolveDirectAudioURL(songURL); resolveErr == nil && directAudioURL != "" {
-			chat, chatErr := util.ChatFromContext(ctx)
-			if chatErr != nil {
-				chat = nil
-			}
-			language := "uz"
-			if chat != nil && chat.Language != "" && chat.Language != "XX" {
-				language = chat.Language
-			}
-			localizer := localization.New(language)
-			caption := localizer.T(&i18n.LocalizeConfig{MessageID: localization.DownloadedViaBotCaption.ID})
-			artist, title, _ := getMusicMetaCache(encodedData)
-			if title == "" {
-				title = "Qo'shiq"
-			}
-			opts := &gotgbot.SendAudioOpts{
-				Title:     title,
-				Performer: artist,
-				Caption:   caption,
-				ParseMode: gotgbot.ParseModeMarkdown,
-			}
-
-			if proxyURL, proxyErr := publicmedia.PublishProxy(directAudioURL); proxyErr == nil {
-				statusMsg.Delete(bot, nil)
-				sentMsg, sendErr := bot.SendAudio(chatID, gotgbot.InputFileByURL(proxyURL), opts)
-				if sendErr == nil {
-					if sentMsg != nil && sentMsg.Audio != nil && sentMsg.Audio.FileId != "" {
-						storeMusicFileIDForAllKeys(songCacheKeys, sentMsg.Audio.FileId)
-						shortID := mustShortID()
-						dbCtx := context.Background()
-						if _, insErr := database.Q().InsertPlaylistPending(dbCtx, database.InsertPlaylistPendingParams{
-							ID:     shortID,
-							FileID: sentMsg.Audio.FileId,
-							Title:  title,
-							Artist: artist,
-						}); insErr == nil {
-							addToPlaylistLabel := localizer.T(&i18n.LocalizeConfig{MessageID: localization.AddToPlaylistButton.ID})
-							keyboard := [][]gotgbot.InlineKeyboardButton{
-								{{Text: addToPlaylistLabel, CallbackData: fmt.Sprintf("playlist:add:%s", shortID)}},
-							}
-							_, _, _ = bot.EditMessageReplyMarkup(&gotgbot.EditMessageReplyMarkupOpts{
-								ChatId:      chatID,
-								MessageId:   sentMsg.MessageId,
-								ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
-							})
-						}
-					}
-					logger.L.Infof("Audio sent via proxy URL to chat %d", chatID)
-					statistics.IncrementSongsDownloaded()
-					return ext.EndGroups
-				}
-				logger.L.Warnf("Proxy send failed, falling back to local download: %v", sendErr)
-				statusMsg, _ = bot.SendMessage(chatID, "⏳", &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
-			}
-		} else if resolveErr != nil {
-			logger.L.Warnf("Failed to resolve direct audio URL, falling back to local download/upload: %v", resolveErr)
-		}
-	} // end !isYouTubeURL
-
-	// Local download fallback
-	uniqueID := videoID
-	if uniqueID == "" {
-		uniqueID = fmt.Sprintf("%x", md5.Sum([]byte(songURL)))[:16]
-	}
-
-	var audioFile string
-	var artist, title string
-
-	if videoID != "" {
-		cachedFile := filepath.Join(cacheDir, fmt.Sprintf("%s.mp3", videoID))
-		if _, err := os.Stat(cachedFile); err == nil {
-			logger.L.Infof("Using cached audio file: %s", cachedFile)
-			audioFile = cachedFile
-		}
-	}
-
-	if audioFile == "" {
-		tempDir := filepath.Join(os.TempDir(), fmt.Sprintf("music_download_%d_%s", chatID, uniqueID))
-		os.MkdirAll(tempDir, 0755)
-		defer os.RemoveAll(tempDir)
-
-		audioPath := filepath.Join(tempDir, "audio.%(ext)s")
-		logger.L.Infof("Downloading audio from: %s", songURL)
-
-		var baseArgs []string
-		if isYouTubeURL(songURL) {
-			baseArgs = buildYtDlpBypassArgs()
-		}
-		runYtDlp := func(extraArgs ...string) ([]byte, error) {
-			args := append(append([]string{}, baseArgs...), extraArgs...)
-			args = append(args, "-o", audioPath, songURL)
-			return exec.Command("yt-dlp", args...).CombinedOutput()
-		}
-
-		var output []byte
-		if isYouTubeURL(songURL) {
-			output, err = runYtDlp(
-				"-f", "bestaudio/best", "-x",
-				"--audio-format", "mp3", "--audio-quality", "128K",
-				"--no-playlist", "--embed-metadata", "--no-warnings",
-			)
-			if err != nil {
-				logger.L.Warnf("yt-dlp YouTube attempt 1 failed, retrying with best: %v", err)
-				output, err = runYtDlp(
-					"-f", "best[ext=m4a]/best[ext=mp4]/best", "-x",
-					"--audio-format", "mp3", "--audio-quality", "128K",
-					"--no-playlist", "--embed-metadata", "--no-warnings",
-				)
-			}
-		} else {
-			output, err = runYtDlp(
-				"-f", "bestaudio/best", "-x",
-				"--audio-format", "mp3", "--audio-quality", "128K",
-				"--no-playlist", "--embed-metadata", "--no-warnings",
-			)
-			if err != nil {
-				logger.L.Warnf("yt-dlp direct download failed, retrying: %v, output: %s", err, string(output))
-				output, err = runYtDlp(
-					"-f", "best", "-x",
-					"--audio-format", "mp3", "--audio-quality", "128K",
-					"--no-playlist", "--embed-metadata", "--no-warnings",
-				)
-			}
-		}
-		if err != nil {
-			logger.L.Errorf("yt-dlp failed: %v, output: %s", err, string(output))
-			statusMsg.Delete(bot, nil)
-			chat, chatErr := util.ChatFromContext(ctx)
-			if chatErr != nil {
-				chat = nil
-			}
-			language := "uz"
-			if chat != nil && chat.Language != "" && chat.Language != "XX" {
-				language = chat.Language
-			}
-			localizer := localization.New(language)
-			errorMsg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundGeneric.ID})
-			_, _ = bot.SendMessage(chatID, errorMsg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
-			return ext.EndGroups
-		}
-
-		files, _ := os.ReadDir(tempDir)
-		for _, file := range files {
-			if !file.IsDir() {
-				name := strings.ToLower(file.Name())
-				if strings.HasSuffix(name, ".m4a") ||
-					strings.HasSuffix(name, ".mp3") ||
-					strings.HasSuffix(name, ".mp4") ||
-					strings.HasSuffix(name, ".ogg") ||
-					strings.HasSuffix(name, ".webm") ||
-					strings.HasSuffix(name, ".opus") {
-					audioFile = filepath.Join(tempDir, file.Name())
-					logger.L.Debugf("Found audio file: %s", audioFile)
-					break
-				}
-			}
-		}
-
-		if audioFile == "" {
-			logger.L.Errorf("Audio file not found after download")
-			_, _, editErr := statusMsg.EditText(bot,
-				"❌ **Xatolik**\n\nYuklangan fayl topilmadi.",
-				&gotgbot.EditMessageTextOpts{ParseMode: gotgbot.ParseModeMarkdown})
-			if editErr != nil {
-				bot.SendMessage(chatID, "❌ Xatolik yuz berdi.", nil)
-			}
-			return ext.EndGroups
-		}
-
-		if videoID != "" {
-			cachedFile := filepath.Join(cacheDir, fmt.Sprintf("%s.mp3", videoID))
-			if strings.HasSuffix(strings.ToLower(audioFile), ".mp3") {
-				if err := copyFile(audioFile, cachedFile); err == nil {
-					logger.L.Infof("Cached audio file: %s", cachedFile)
-				} else {
-					logger.L.Warnf("Failed to cache audio file: %v", err)
-				}
-			} else {
-				convertCmd := exec.Command("ffmpeg",
-					"-i", audioFile,
-					"-codec:a", "libmp3lame",
-					"-ab", "128k",
-					"-y", cachedFile,
-				)
-				if err := convertCmd.Run(); err == nil {
-					logger.L.Infof("Converted and cached audio file: %s", cachedFile)
-				} else {
-					logger.L.Warnf("Failed to convert and cache audio file: %v", err)
-				}
-			}
-		}
-
-		logger.L.Infof("Audio downloaded successfully: %s", audioFile)
-	}
-
-	// Read metadata from embedded ID3 tags — avoids a second yt-dlp network call
-	var durationSec int
-	if audioFile != "" {
-		if tag, tagErr := id3v2.Open(audioFile, id3v2.Options{Parse: true}); tagErr == nil {
-			artist = strings.TrimSpace(tag.Artist())
-			title = strings.TrimSpace(tag.Title())
-			tag.Close()
-			if artist == "NA" {
-				artist = ""
-			}
-			if title == "NA" {
-				title = ""
-			}
-			// Split "Artist - Title" from title field if artist is missing
-			if artist == "" && strings.Contains(title, " - ") {
-				titleParts := strings.SplitN(title, " - ", 2)
-				if len(titleParts) == 2 {
-					artist = strings.TrimSpace(titleParts[0])
-					title = strings.TrimSpace(titleParts[1])
-				}
-			}
-			logger.L.Infof("Read metadata from ID3 tags: artist='%s', title='%s'", artist, title)
-		} else {
-			logger.L.Warnf("Failed to read ID3 tags from %s: %v", audioFile, tagErr)
-		}
-	}
-
-	// Fill any gaps from the recognition cache (artist/title from Shazam/ACRCloud)
-	if fallbackArtist, fallbackTitle, hasMeta := getMusicMetaCache(encodedData); hasMeta {
-		if artist == "" && fallbackArtist != "" {
-			artist = fallbackArtist
-		}
-		if title == "" && fallbackTitle != "" {
-			title = fallbackTitle
-		}
-	}
-
-	// Get duration from libav since ID3 duration is unreliable
-	if audioFile != "" {
-		_, _, d := libav.ExtractVideoMetadata(audioFile)
-		if d > 0 {
-			durationSec = int(d)
-		}
-	}
-
-	if title == "" {
-		title = "Qo'shiq"
-	}
-
-	chat, err := util.ChatFromContext(ctx)
-	if err != nil {
-		chat = nil
-	}
-	language := "uz"
-	if chat != nil && chat.Language != "" && chat.Language != "XX" {
-		language = chat.Language
-	}
-	localizer := localization.New(language)
-	caption := localizer.T(&i18n.LocalizeConfig{MessageID: localization.DownloadedViaBotCaption.ID})
-
-	if config.Env.PublicMediaBaseURL != "" && audioFile != "" {
-		if publishedURL, pubErr := publicmedia.PublishFile(audioFile); pubErr == nil && publishedURL != "" {
-			statusMsg.Delete(bot, nil)
-			urlOpts := &gotgbot.SendAudioOpts{
-				Title:     title,
-				Performer: artist,
-				Caption:   caption,
-				ParseMode: gotgbot.ParseModeMarkdown,
-			}
-			if durationSec > 0 {
-				urlOpts.Duration = int64(durationSec)
-			}
-			if sentURLMsg, sendURLErr := bot.SendAudio(chatID, gotgbot.InputFileByURL(publishedURL), urlOpts); sendURLErr == nil {
-				if sentURLMsg != nil && sentURLMsg.Audio != nil && sentURLMsg.Audio.FileId != "" {
-					storeMusicFileIDForAllKeys(songCacheKeys, sentURLMsg.Audio.FileId)
-					shortID := mustShortID()
-					dbCtx := context.Background()
-					if _, insErr := database.Q().InsertPlaylistPending(dbCtx, database.InsertPlaylistPendingParams{
-						ID:     shortID,
-						FileID: sentURLMsg.Audio.FileId,
-						Title:  title,
-						Artist: artist,
-					}); insErr == nil {
-						addToPlaylistLabel := localizer.T(&i18n.LocalizeConfig{MessageID: localization.AddToPlaylistButton.ID})
-						keyboard := [][]gotgbot.InlineKeyboardButton{
-							{{Text: addToPlaylistLabel, CallbackData: fmt.Sprintf("playlist:add:%s", shortID)}},
-						}
-						_, _, _ = bot.EditMessageReplyMarkup(&gotgbot.EditMessageReplyMarkupOpts{
-							ChatId:      chatID,
-							MessageId:   sentURLMsg.MessageId,
-							ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
-						})
-					}
-				}
-				logger.L.Infof("Audio sent via bot-hosted public URL to chat %d", chatID)
-				statistics.IncrementSongsDownloaded()
-				return ext.EndGroups
-			} else if sendURLErr != nil {
-				logger.L.Warnf("Bot-hosted URL send failed, falling back to upload: %v", sendURLErr)
-			}
-		} else if pubErr != nil {
-			logger.L.Warnf("Failed to publish audio for Telegram remote fetch: %v", pubErr)
-		}
-	}
-
-	file, err := os.Open(audioFile)
-	if err != nil {
-		logger.L.Errorf("Failed to open audio file: %v", err)
-		return ext.EndGroups
-	}
-	defer file.Close()
-
-	statusMsg.Delete(bot, nil)
-	audioInput := gotgbot.InputFileByReader(filepath.Base(audioFile), file)
-	opts := &gotgbot.SendAudioOpts{
-		Title:     title,
-		Performer: artist,
-		Caption:   caption,
-		ParseMode: gotgbot.ParseModeMarkdown,
-	}
-	if durationSec > 0 {
-		opts.Duration = int64(durationSec)
-	}
-	msg, err = bot.SendAudio(chatID, audioInput, opts)
-	if err != nil {
-		logger.L.Errorf("Failed to send audio: %v", err)
-		bot.SendMessage(chatID, "❌ Qo'shiqni yuborishda xatolik yuz berdi.", nil)
-		return ext.EndGroups
-	}
-
-	if msg != nil && msg.Audio != nil && msg.Audio.FileId != "" {
-		storeMusicFileIDForAllKeys(songCacheKeys, msg.Audio.FileId)
-		shortID := mustShortID()
-		dbCtx := context.Background()
-		if _, insErr := database.Q().InsertPlaylistPending(dbCtx, database.InsertPlaylistPendingParams{
-			ID:     shortID,
-			FileID: msg.Audio.FileId,
-			Title:  title,
-			Artist: artist,
-		}); insErr != nil {
-			logger.L.Warnf("Failed to insert playlist pending: %v", insErr)
-		} else {
-			addToPlaylistLabel := localizer.T(&i18n.LocalizeConfig{MessageID: localization.AddToPlaylistButton.ID})
-			keyboard := [][]gotgbot.InlineKeyboardButton{
-				{{Text: addToPlaylistLabel, CallbackData: fmt.Sprintf("playlist:add:%s", shortID)}},
-			}
-			_, _, editErr := bot.EditMessageReplyMarkup(&gotgbot.EditMessageReplyMarkupOpts{
-				ChatId:      chatID,
-				MessageId:   msg.MessageId,
-				ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
-			})
-			if editErr != nil {
-				logger.L.Warnf("Failed to add playlist button to message: %v", editErr)
-			}
-		}
-	}
-
-	logger.L.Infof("Audio sent successfully to chat %d (Title: %s, Artist: %s)", chatID, title, artist)
-	statistics.IncrementSongsDownloaded()
-	return ext.EndGroups
-}
 func buildMusicFileIDCacheKeys(songURL string) []string {
-	keys := []string{
-		fmt.Sprintf("%x", md5.Sum([]byte(songURL))),
-	}
+	keys := []string{fmt.Sprintf("%x", md5.Sum([]byte(songURL)))}
 	if videoID := extractYouTubeVideoID(songURL); videoID != "" {
 		keys = append(keys, "ytid:"+videoID)
 	}
@@ -1015,9 +179,6 @@ func buildMusicFileIDCacheKeys(songURL string) []string {
 
 func getMusicFileIDFromAnyKey(keys []string) (string, bool) {
 	for _, key := range keys {
-		if key == "" {
-			continue
-		}
 		if fileID, ok := getMusicFileIDCache(key); ok {
 			return fileID, true
 		}
@@ -1030,11 +191,773 @@ func storeMusicFileIDForAllKeys(keys []string, fileID string) {
 		return
 	}
 	for _, key := range keys {
-		if key == "" {
-			continue
-		}
 		storeMusicFileIDCache(key, fileID)
 	}
+}
+
+// ─── Music recognition (async) ────────────────────────────────────────────────
+
+func runMusicRecognitionAsync(bot *gotgbot.Bot, chatID int64, statusMsg *gotgbot.Message, publicFileURL, language string) {
+	results, recognizedSong, recognitionErr := music.RecognizeAndSearchWithACRCloud(publicFileURL)
+	if recognitionErr != nil {
+		logger.L.Warnf("Music recognition failed: %v", recognitionErr)
+	}
+	if recognitionErr != nil || len(results) == 0 {
+		localizer := localization.New(language)
+		title := localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundTitle.ID})
+		var body string
+		switch {
+		case recognitionErr != nil && strings.Contains(recognitionErr.Error(), "timeout"):
+			body = localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundTimeout.ID})
+		case recognitionErr != nil && (strings.Contains(recognitionErr.Error(), "502") || strings.Contains(recognitionErr.Error(), "temporarily unavailable")):
+			body = localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundServiceUnavailable.ID})
+		case recognitionErr != nil:
+			body = localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundGeneric.ID})
+		default:
+			body = localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundNoVariants.ID})
+		}
+		errMsg := title + "\n\n" + body
+		if _, _, err := statusMsg.EditText(bot, errMsg, &gotgbot.EditMessageTextOpts{ParseMode: gotgbot.ParseModeMarkdown}); err != nil {
+			bot.SendMessage(chatID, errMsg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
+		}
+		return
+	}
+
+	statistics.IncrementSongRecognitionSuccess()
+
+	// Filter out songs >= 1 hour and cap at 5 results.
+	filtered := make([]*music.SongResult, 0, len(results))
+	for _, r := range results {
+		if !isLongHourSong(r.Duration) {
+			filtered = append(filtered, r)
+		}
+	}
+	if len(filtered) > 5 {
+		filtered = filtered[:5]
+	}
+	results = filtered
+
+	var lines []string
+	for i, r := range results {
+		line := r.Title
+		if r.Artist != "" {
+			line = fmt.Sprintf("%s - %s", r.Artist, r.Title)
+		}
+		if r.Duration != "" {
+			line += fmt.Sprintf(" <b>%s</b>", r.Duration)
+		}
+		lines = append(lines, fmt.Sprintf("%d. %s", i+1, line))
+	}
+
+	var resultText string
+	if recognizedSong != nil && recognizedSong.Artist != "" && recognizedSong.Title != "" {
+		resultText = fmt.Sprintf("🎵<b>%s — %s</b>\n\n", recognizedSong.Artist, recognizedSong.Title)
+	} else if recognizedSong != nil && recognizedSong.Title != "" {
+		resultText = fmt.Sprintf("🎵<b>%s</b>\n\n", recognizedSong.Title)
+	} else {
+		resultText = "🎵<b>Topilgan qo'shiqlar:</b>\n\n"
+	}
+	resultText += strings.Join(lines, "\n")
+
+	var keyboardButtons []gotgbot.InlineKeyboardButton
+	for i, r := range results {
+		hash := fmt.Sprintf("%x", md5.Sum([]byte(r.URL)))
+		storeURLCache(hash, r.URL)
+		if recognizedSong != nil {
+			storeMusicMetaCache(hash, recognizedSong.Artist, recognizedSong.Title)
+		}
+		keyboardButtons = append(keyboardButtons, gotgbot.InlineKeyboardButton{
+			Text:         fmt.Sprintf("%d", i+1),
+			CallbackData: fmt.Sprintf("music:download:%s", hash),
+		})
+	}
+
+	var keyboard [][]gotgbot.InlineKeyboardButton
+	if len(keyboardButtons) > 0 {
+		keyboard = [][]gotgbot.InlineKeyboardButton{keyboardButtons}
+	}
+
+	statusMsg.Delete(bot, nil)
+	if _, err := bot.SendMessage(chatID, resultText, &gotgbot.SendMessageOpts{
+		ParseMode:   gotgbot.ParseModeHTML,
+		ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+	}); err != nil {
+		logger.L.Errorf("Failed to send song variants: %v", err)
+	}
+}
+
+// ─── MusicRecognitionHandler ──────────────────────────────────────────────────
+
+func MusicRecognitionHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	logger.L.Infof("MusicRecognitionHandler called with callback data: %s", func() string {
+		if ctx.CallbackQuery != nil {
+			return ctx.CallbackQuery.Data
+		}
+		return "nil"
+	}())
+
+	callback := ctx.CallbackQuery
+	if callback == nil {
+		return ext.EndGroups
+	}
+
+	statistics.IncrementAnalyzeSongPresses()
+
+	if _, err := callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "🎵 Qo'shiq aniqlanmoqda..."}); err != nil {
+		logger.L.Warnf("failed to answer callback: %v", err)
+	}
+
+	msg := ctx.EffectiveMessage
+	if msg == nil {
+		return ext.EndGroups
+	}
+	chatID := msg.GetChat().Id
+
+	var video *gotgbot.Video
+	if msg.Video != nil {
+		video = msg.Video
+	} else if msg.Document != nil && strings.HasPrefix(msg.Document.MimeType, "video/") {
+		return sendError(bot, chatID, "❌ Bu funksiya faqat videolar uchun!")
+	} else {
+		return sendError(bot, chatID, "❌ Bu funksiya faqat videolar uchun!")
+	}
+
+	statusMsg, err := bot.SendMessage(chatID, "⏳", &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
+	if err != nil {
+		return ext.EndGroups
+	}
+
+	videoFile, err := bot.GetFile(video.FileId, nil)
+	if err != nil {
+		logger.L.Errorf("Failed to get video file info: %v", err)
+		if _, _, editErr := statusMsg.EditText(bot, "❌ Video fayli ma'lumotlari olinmadi", &gotgbot.EditMessageTextOpts{ParseMode: gotgbot.ParseModeMarkdown}); editErr != nil {
+			bot.SendMessage(chatID, "❌ Video fayli ma'lumotlari olinmadi", nil)
+		}
+		return ext.EndGroups
+	}
+
+	publicFileURL := fmt.Sprintf("https://api.telegram.org/file/bot%s/%s", config.Env.BotToken, videoFile.FilePath)
+
+	language := resolveLanguage(ctx)
+
+	hasAny := config.Env.ShazamioServiceURL != "" || (config.Env.ACRCloudHost != "" && config.Env.ACRCloudAccessKey != "" && config.Env.ACRCloudSecret != "") || config.Env.AuddToken != ""
+	if !hasAny {
+		localizer := localization.New(language)
+		errMsg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundTitle.ID}) + "\n\n" +
+			localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundGeneric.ID})
+		if _, _, editErr := statusMsg.EditText(bot, errMsg, &gotgbot.EditMessageTextOpts{ParseMode: gotgbot.ParseModeMarkdown}); editErr != nil {
+			bot.SendMessage(chatID, errMsg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
+		}
+		return ext.EndGroups
+	}
+
+	go runMusicRecognitionAsync(bot, chatID, statusMsg, publicFileURL, language)
+	return ext.EndGroups
+}
+
+// ─── MusicSearchHandler ───────────────────────────────────────────────────────
+
+func MusicSearchHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	callback := ctx.CallbackQuery
+	if callback == nil {
+		return ext.EndGroups
+	}
+	data := callback.Data
+	if !strings.HasPrefix(data, "music:search:") {
+		return ext.EndGroups
+	}
+
+	query := strings.TrimPrefix(data, "music:search:")
+	msg := ctx.EffectiveMessage
+	if msg == nil {
+		return ext.EndGroups
+	}
+	chatID := msg.GetChat().Id
+
+	if query == "direct" {
+		if _, err := callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "Qo'shiq nomini yuboring"}); err != nil {
+			logger.L.Warnf("failed to answer callback: %v", err)
+		}
+		bot.SendMessage(chatID, "🔍 **Qo'shiq qidirish**\n\nQo'shiq nomi yoki ijrochi ismini yuboring:", &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
+		return ext.EndGroups
+	}
+
+	if _, err := callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "🔍 Qidirilmoqda..."}); err != nil {
+		logger.L.Warnf("failed to answer callback: %v", err)
+	}
+
+	statusMsg, err := bot.SendMessage(chatID, "🔍 **Qo'shiq qidirilmoqda...**", &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
+	if err != nil {
+		return ext.EndGroups
+	}
+
+	results, err := music.SearchSong(query)
+	if err != nil || len(results) == 0 {
+		language := resolveLanguage(ctx)
+		localizer := localization.New(language)
+		errMsg := localizer.T(&i18n.LocalizeConfig{
+			MessageID:    localization.MusicSearchNotFound.ID,
+			TemplateData: map[string]interface{}{"Query": escapeMarkdown(query)},
+		})
+		statusMsg.EditText(bot, errMsg, &gotgbot.EditMessageTextOpts{ParseMode: gotgbot.ParseModeMarkdown})
+		return ext.EndGroups
+	}
+
+	var lines []string
+	lines = append(lines, "🎵 **Topilgan qo'shiqlar:**\n")
+	for i, r := range results {
+		if i >= 5 {
+			break
+		}
+		line := fmt.Sprintf("%d. %s", i+1, escapeMarkdown(r.Title))
+		if r.Artist != "" {
+			line += fmt.Sprintf(" - %s", escapeMarkdown(r.Artist))
+		}
+		if r.Duration != "" {
+			line += fmt.Sprintf(" (%s)", r.Duration)
+		}
+		lines = append(lines, line)
+	}
+	resultText := strings.Join(lines, "\n") + "\n\n📥 Qo'shiqni yuklab olish uchun raqamni tanlang:"
+
+	var keyboard [][]gotgbot.InlineKeyboardButton
+	for i, r := range results {
+		if i >= 5 {
+			break
+		}
+		hash := fmt.Sprintf("%x", md5.Sum([]byte(r.URL)))
+		storeURLCache(hash, r.URL)
+		keyboard = append(keyboard, []gotgbot.InlineKeyboardButton{
+			{Text: fmt.Sprintf("%d. %s", i+1, r.Title), CallbackData: fmt.Sprintf("music:download:%s", hash)},
+		})
+	}
+
+	statusMsg.EditText(bot, resultText, &gotgbot.EditMessageTextOpts{
+		ParseMode:   gotgbot.ParseModeMarkdown,
+		ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+	})
+	return ext.EndGroups
+}
+
+// ─── MusicDownloadHandler ─────────────────────────────────────────────────────
+
+func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	callback := ctx.CallbackQuery
+	if callback == nil {
+		return ext.EndGroups
+	}
+	data := callback.Data
+	if !strings.HasPrefix(data, "music:download:") {
+		return ext.EndGroups
+	}
+	encodedData := strings.TrimPrefix(data, "music:download:")
+
+	// Resolve the song URL from base64 or hash cache.
+	var songURL string
+	if decoded, err := base64.StdEncoding.DecodeString(encodedData); err == nil {
+		s := string(decoded)
+		if strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://") {
+			songURL = s
+		}
+	}
+	if songURL == "" {
+		if u, ok := getURLCache(encodedData); ok {
+			songURL = u
+		}
+	}
+	if songURL == "" {
+		callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "❌ Xatolik: URL topilmadi"})
+		return ext.EndGroups
+	}
+
+	songCacheKeys := buildMusicFileIDCacheKeys(songURL)
+
+	// ── Fast path: already sent before, re-use Telegram file_id ──────────────
+	if cachedFileID, ok := getMusicFileIDFromAnyKey(songCacheKeys); ok {
+		callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "📥"})
+		msg := ctx.EffectiveMessage
+		if msg == nil {
+			return ext.EndGroups
+		}
+		chatID := msg.GetChat().Id
+		language := resolveLanguage(ctx)
+		localizer := localization.New(language)
+		caption := localizer.T(&i18n.LocalizeConfig{MessageID: localization.DownloadedViaBotCaption.ID})
+		artist, title, _ := getMusicMetaCache(encodedData)
+		if title == "" {
+			title = "Qo'shiq"
+		}
+		sentMsg, err := bot.SendAudio(chatID, gotgbot.InputFileByID(cachedFileID), &gotgbot.SendAudioOpts{
+			Title:     title,
+			Performer: artist,
+			Caption:   caption,
+			ParseMode: gotgbot.ParseModeMarkdown,
+		})
+		if err != nil {
+			logger.L.Warnf("Cached file_id send failed, will re-download: %v", err)
+		} else {
+			attachPlaylistButton(bot, chatID, sentMsg, title, artist, localizer)
+			statistics.IncrementSongsDownloaded()
+			return ext.EndGroups
+		}
+	}
+
+	// ── Slow path: need to fetch audio ───────────────────────────────────────
+	if _, err := callback.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "📥 Yuklanmoqda..."}); err != nil {
+		logger.L.Warnf("failed to answer callback: %v", err)
+	}
+	msg := ctx.EffectiveMessage
+	if msg == nil {
+		return ext.EndGroups
+	}
+	chatID := msg.GetChat().Id
+	language := resolveLanguage(ctx)
+	localizer := localization.New(language)
+	caption := localizer.T(&i18n.LocalizeConfig{MessageID: localization.DownloadedViaBotCaption.ID})
+
+	statusMsg, err := bot.SendMessage(chatID, "⏳", &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
+	if err != nil {
+		return ext.EndGroups
+	}
+
+	artist, title := resolveMetadata(encodedData)
+
+	// ── Strategy 1: PublishYtStream — resolve yt-dlp URL on-demand ───────────
+	// Works for ALL sources including YouTube. The proxy calls yt-dlp -g at the
+	// moment Telegram CDN fetches the URL, so signed URLs are always fresh.
+	if config.Env.PublicMediaBaseURL != "" {
+		proxyURL, proxyErr := publicmedia.PublishYtStream(songURL, 10*time.Minute)
+		if proxyErr == nil {
+			opts := buildAudioOpts(title, artist, caption, 0)
+			statusMsg.Delete(bot, nil)
+			sentMsg, sendErr := bot.SendAudio(chatID, gotgbot.InputFileByURL(proxyURL), opts)
+			if sendErr == nil {
+				if sentMsg != nil && sentMsg.Audio != nil && sentMsg.Audio.FileId != "" {
+					storeMusicFileIDForAllKeys(songCacheKeys, sentMsg.Audio.FileId)
+					attachPlaylistButton(bot, chatID, sentMsg, title, artist, localizer)
+				}
+				logger.L.Infof("Audio sent via yt-stream proxy to chat %d", chatID)
+				statistics.IncrementSongsDownloaded()
+				return ext.EndGroups
+			}
+			logger.L.Warnf("yt-stream proxy send failed, falling back to local download: %v", sendErr)
+			// Recreate status message for the fallback path.
+			statusMsg, _ = bot.SendMessage(chatID, "⏳", &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
+		} else {
+			logger.L.Warnf("PublishYtStream failed: %v", proxyErr)
+		}
+	}
+
+	// ── Strategy 2: PublishProxy — for non-YouTube direct CDN URLs ───────────
+	// Only attempted when yt-stream proxy is unavailable or fails.
+	if !isYouTubeURL(songURL) && config.Env.PublicMediaBaseURL != "" {
+		if directURL, resolveErr := resolveDirectAudioURL(songURL); resolveErr == nil && directURL != "" {
+			if proxyURL, proxyErr := publicmedia.PublishProxy(directURL); proxyErr == nil {
+				opts := buildAudioOpts(title, artist, caption, 0)
+				statusMsg.Delete(bot, nil)
+				sentMsg, sendErr := bot.SendAudio(chatID, gotgbot.InputFileByURL(proxyURL), opts)
+				if sendErr == nil {
+					if sentMsg != nil && sentMsg.Audio != nil && sentMsg.Audio.FileId != "" {
+						storeMusicFileIDForAllKeys(songCacheKeys, sentMsg.Audio.FileId)
+						attachPlaylistButton(bot, chatID, sentMsg, title, artist, localizer)
+					}
+					logger.L.Infof("Audio sent via proxy URL to chat %d", chatID)
+					statistics.IncrementSongsDownloaded()
+					return ext.EndGroups
+				}
+				logger.L.Warnf("Proxy send failed, falling back to local download: %v", sendErr)
+				statusMsg, _ = bot.SendMessage(chatID, "⏳", &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
+			}
+		}
+	}
+
+	// ── Strategy 3: Local download via yt-dlp + upload ───────────────────────
+	audioFile, localArtist, localTitle, durationSec := downloadAudioLocally(songURL, chatID)
+	if audioFile == "" {
+		statusMsg.Delete(bot, nil)
+		errMsg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundGeneric.ID})
+		bot.SendMessage(chatID, errMsg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
+		return ext.EndGroups
+	}
+	defer os.RemoveAll(filepath.Dir(audioFile))
+
+	// Prefer recognition metadata over yt-dlp tags.
+	if localArtist != "" && artist == "" {
+		artist = localArtist
+	}
+	if localTitle != "" && title == "" {
+		title = localTitle
+	}
+	if title == "" {
+		title = "Qo'shiq"
+	}
+
+	// Strategy 3a: serve the local file via PublishFile (bot-hosted URL).
+	if config.Env.PublicMediaBaseURL != "" {
+		if publishedURL, pubErr := publicmedia.PublishFile(audioFile); pubErr == nil {
+			opts := buildAudioOpts(title, artist, caption, durationSec)
+			statusMsg.Delete(bot, nil)
+			sentMsg, sendErr := bot.SendAudio(chatID, gotgbot.InputFileByURL(publishedURL), opts)
+			if sendErr == nil {
+				if sentMsg != nil && sentMsg.Audio != nil && sentMsg.Audio.FileId != "" {
+					storeMusicFileIDForAllKeys(songCacheKeys, sentMsg.Audio.FileId)
+					attachPlaylistButton(bot, chatID, sentMsg, title, artist, localizer)
+				}
+				logger.L.Infof("Audio sent via bot-hosted URL to chat %d", chatID)
+				statistics.IncrementSongsDownloaded()
+				return ext.EndGroups
+			}
+			logger.L.Warnf("Bot-hosted URL send failed, uploading directly: %v", sendErr)
+		}
+	}
+
+	// Strategy 3b: direct multipart upload (last resort).
+	file, err := os.Open(audioFile)
+	if err != nil {
+		logger.L.Errorf("Failed to open audio file: %v", err)
+		return ext.EndGroups
+	}
+	defer file.Close()
+
+	statusMsg.Delete(bot, nil)
+	opts := buildAudioOpts(title, artist, caption, durationSec)
+	sentMsg, err := bot.SendAudio(chatID, gotgbot.InputFileByReader(filepath.Base(audioFile), file), opts)
+	if err != nil {
+		logger.L.Errorf("Failed to send audio: %v", err)
+		bot.SendMessage(chatID, "❌ Qo'shiqni yuborishda xatolik yuz berdi.", nil)
+		return ext.EndGroups
+	}
+
+	if sentMsg != nil && sentMsg.Audio != nil && sentMsg.Audio.FileId != "" {
+		storeMusicFileIDForAllKeys(songCacheKeys, sentMsg.Audio.FileId)
+		attachPlaylistButton(bot, chatID, sentMsg, title, artist, localizer)
+	}
+
+	logger.L.Infof("Audio uploaded directly to chat %d (title=%s, artist=%s)", chatID, title, artist)
+	statistics.IncrementSongsDownloaded()
+	return ext.EndGroups
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+// resolveLanguage returns the chat language or "uz" as default.
+func resolveLanguage(ctx *ext.Context) string {
+	chat, err := util.ChatFromContext(ctx)
+	if err != nil || chat == nil || chat.Language == "" || chat.Language == "XX" {
+		return "uz"
+	}
+	return chat.Language
+}
+
+// resolveMetadata returns artist/title from recognition cache, falling back to empty strings.
+func resolveMetadata(encodedData string) (artist, title string) {
+	a, t, ok := getMusicMetaCache(encodedData)
+	if ok {
+		return a, t
+	}
+	return "", ""
+}
+
+// buildAudioOpts creates SendAudioOpts with the given fields.
+func buildAudioOpts(title, artist, caption string, durationSec int) *gotgbot.SendAudioOpts {
+	opts := &gotgbot.SendAudioOpts{
+		Title:     title,
+		Performer: artist,
+		Caption:   caption,
+		ParseMode: gotgbot.ParseModeMarkdown,
+	}
+	if durationSec > 0 {
+		opts.Duration = int64(durationSec)
+	}
+	return opts
+}
+
+// attachPlaylistButton inserts an "Add to Playlist" button on the sent message.
+func attachPlaylistButton(bot *gotgbot.Bot, chatID int64, sentMsg *gotgbot.Message, title, artist string, localizer *localization.Localizer) {
+	if sentMsg == nil || sentMsg.Audio == nil || sentMsg.Audio.FileId == "" {
+		return
+	}
+	shortID := mustShortID()
+	dbCtx := context.Background()
+	if _, err := database.Q().InsertPlaylistPending(dbCtx, database.InsertPlaylistPendingParams{
+		ID:     shortID,
+		FileID: sentMsg.Audio.FileId,
+		Title:  title,
+		Artist: artist,
+	}); err != nil {
+		logger.L.Warnf("InsertPlaylistPending failed: %v", err)
+		return
+	}
+	label := localizer.T(&i18n.LocalizeConfig{MessageID: localization.AddToPlaylistButton.ID})
+	keyboard := [][]gotgbot.InlineKeyboardButton{
+		{{Text: label, CallbackData: fmt.Sprintf("playlist:add:%s", shortID)}},
+	}
+	if _, _, err := bot.EditMessageReplyMarkup(&gotgbot.EditMessageReplyMarkupOpts{
+		ChatId:      chatID,
+		MessageId:   sentMsg.MessageId,
+		ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
+	}); err != nil {
+		logger.L.Warnf("Failed to attach playlist button: %v", err)
+	}
+}
+
+// downloadAudioLocally downloads audio via yt-dlp to a temp dir and reads metadata.
+// Returns (audioFilePath, artist, title, durationSeconds). On failure audioFilePath is "".
+func downloadAudioLocally(songURL string, chatID int64) (audioFile, artist, title string, durationSec int) {
+	videoID := extractYouTubeVideoID(songURL)
+
+	// Check local cache first (only for YouTube).
+	cacheDir := filepath.Join(os.TempDir(), "music_cache")
+	os.MkdirAll(cacheDir, 0755)
+	if videoID != "" {
+		cached := filepath.Join(cacheDir, videoID+".mp3")
+		if _, err := os.Stat(cached); err == nil {
+			logger.L.Infof("Using cached audio: %s", cached)
+			a, t, d := readAudioMetadata(cached)
+			return cached, a, t, d
+		}
+	}
+
+	uniqueID := videoID
+	if uniqueID == "" {
+		uniqueID = fmt.Sprintf("%x", md5.Sum([]byte(songURL)))[:16]
+	}
+	tempDir := filepath.Join(os.TempDir(), fmt.Sprintf("music_%d_%s", chatID, uniqueID))
+	os.MkdirAll(tempDir, 0755)
+
+	audioPath := filepath.Join(tempDir, "audio.%(ext)s")
+
+	var baseArgs []string
+	if isYouTubeURL(songURL) {
+		baseArgs = buildYtDlpBypassArgs()
+	}
+	run := func(extra ...string) ([]byte, error) {
+		args := append(append([]string{}, baseArgs...), extra...)
+		args = append(args, "-o", audioPath, songURL)
+		return exec.Command("yt-dlp", args...).CombinedOutput()
+	}
+
+	commonFlags := []string{
+		"-f", "bestaudio/best", "-x",
+		"--audio-format", "mp3", "--audio-quality", "128K",
+		"--no-playlist", "--embed-metadata", "--no-warnings",
+	}
+	out, err := run(commonFlags...)
+	if err != nil {
+		logger.L.Warnf("yt-dlp attempt 1 failed (%v), retrying: %s", err, out)
+		out, err = run(append([]string{"-f", "best"}, commonFlags[2:]...)...)
+	}
+	if err != nil {
+		logger.L.Errorf("yt-dlp failed: %v, output: %s", err, out)
+		os.RemoveAll(tempDir)
+		return "", "", "", 0
+	}
+
+	// Find the downloaded file.
+	files, _ := os.ReadDir(tempDir)
+	for _, f := range files {
+		if f.IsDir() {
+			continue
+		}
+		name := strings.ToLower(f.Name())
+		for _, ext := range []string{".mp3", ".m4a", ".mp4", ".ogg", ".webm", ".opus"} {
+			if strings.HasSuffix(name, ext) {
+				audioFile = filepath.Join(tempDir, f.Name())
+				break
+			}
+		}
+		if audioFile != "" {
+			break
+		}
+	}
+	if audioFile == "" {
+		logger.L.Errorf("No audio file found after yt-dlp download in %s", tempDir)
+		os.RemoveAll(tempDir)
+		return "", "", "", 0
+	}
+
+	// Cache YouTube mp3 for future requests.
+	if videoID != "" && strings.HasSuffix(strings.ToLower(audioFile), ".mp3") {
+		cached := filepath.Join(cacheDir, videoID+".mp3")
+		if err := copyFile(audioFile, cached); err != nil {
+			logger.L.Warnf("Failed to cache mp3: %v", err)
+		}
+	}
+
+	artist, title, durationSec = readAudioMetadata(audioFile)
+	return audioFile, artist, title, durationSec
+}
+
+// readAudioMetadata reads ID3 tags and duration from an audio file.
+func readAudioMetadata(path string) (artist, title string, durationSec int) {
+	if tag, err := id3v2.Open(path, id3v2.Options{Parse: true}); err == nil {
+		artist = strings.TrimSpace(tag.Artist())
+		title = strings.TrimSpace(tag.Title())
+		tag.Close()
+		if artist == "NA" {
+			artist = ""
+		}
+		if title == "NA" {
+			title = ""
+		}
+		// Split "Artist - Title" packed into title when artist is missing.
+		if artist == "" && strings.Contains(title, " - ") {
+			parts := strings.SplitN(title, " - ", 2)
+			artist = strings.TrimSpace(parts[0])
+			title = strings.TrimSpace(parts[1])
+		}
+	}
+	if _, _, d := libav.ExtractVideoMetadata(path); d > 0 {
+		durationSec = int(d)
+	}
+	return
+}
+
+// ─── yt-dlp helpers ───────────────────────────────────────────────────────────
+
+func buildYtDlpBypassArgs() []string {
+	args := []string{
+		"--extractor-args", "youtube:player_client=web,web_embedded,android,tv_embedded",
+	}
+	if config.Env.YTDLPPotBgutilBaseURL != "" {
+		args = append(args,
+			"--extractor-args",
+			fmt.Sprintf("youtubepot-bgutilhttp:base_url=%s", config.Env.YTDLPPotBgutilBaseURL),
+			"--verbose",
+		)
+	}
+	if config.Env.YouTubeOAuth2CacheDir != "" {
+		args = append(args, "--username", "oauth2", "--password", "", "--cache-dir", config.Env.YouTubeOAuth2CacheDir)
+	} else if config.Env.YouTubeCookiesPath != "" {
+		args = append(args, "--cookies", config.Env.YouTubeCookiesPath)
+	}
+	return args
+}
+
+func resolveDirectAudioURL(sourceURL string) (string, error) {
+	attempt := func(extra ...string) string {
+		base := []string{}
+		if isYouTubeURL(sourceURL) {
+			base = buildYtDlpBypassArgs()
+		}
+		args := append(base, extra...)
+		args = append(args, "-f", "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio[vcodec=none]/bestaudio",
+			"--no-playlist", "--no-warnings", "-g", sourceURL)
+		out, err := exec.Command("yt-dlp", args...).CombinedOutput()
+		if err != nil {
+			return ""
+		}
+		return pickFirstHTTPURL(string(out))
+	}
+
+	if u := attempt(); u != "" {
+		return u, nil
+	}
+	if u := attempt("--extractor-args", "youtube:player_client=tv_embedded"); u != "" {
+		return u, nil
+	}
+	return "", fmt.Errorf("yt-dlp -g returned no URL for %s", sourceURL)
+}
+
+func pickFirstHTTPURL(output string) string {
+	for _, raw := range strings.Split(strings.TrimSpace(output), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		parsed, err := url.Parse(line)
+		if err != nil {
+			continue
+		}
+		if parsed.Scheme == "http" || parsed.Scheme == "https" {
+			return line
+		}
+	}
+	return ""
+}
+
+// ─── Utility functions ────────────────────────────────────────────────────────
+
+func isYouTubeURL(u string) bool {
+	return strings.Contains(u, "youtube.com") || strings.Contains(u, "youtu.be")
+}
+
+func extractYouTubeVideoID(u string) string {
+	switch {
+	case strings.Contains(u, "youtube.com/watch?v="):
+		parts := strings.Split(u, "v=")
+		if len(parts) > 1 {
+			return strings.Split(parts[1], "&")[0]
+		}
+	case strings.Contains(u, "youtu.be/"):
+		parts := strings.Split(u, "youtu.be/")
+		if len(parts) > 1 {
+			return strings.Split(parts[1], "?")[0]
+		}
+	case strings.Contains(u, "youtube.com/embed/"):
+		parts := strings.Split(u, "embed/")
+		if len(parts) > 1 {
+			return strings.Split(parts[1], "?")[0]
+		}
+	}
+	return ""
+}
+
+func isLongHourSong(durationStr string) bool {
+	if durationStr == "" {
+		return false
+	}
+	parts := strings.Split(durationStr, ":")
+	var total int
+	switch len(parts) {
+	case 2:
+		m, e1 := strconv.Atoi(parts[0])
+		s, e2 := strconv.Atoi(parts[1])
+		if e1 != nil || e2 != nil {
+			return false
+		}
+		total = m*60 + s
+	case 3:
+		h, e1 := strconv.Atoi(parts[0])
+		m, e2 := strconv.Atoi(parts[1])
+		s, e3 := strconv.Atoi(parts[2])
+		if e1 != nil || e2 != nil || e3 != nil {
+			return false
+		}
+		total = h*3600 + m*60 + s
+	default:
+		return false
+	}
+	return total >= 3600
+}
+
+func isYouTubeShort(youtubeURL, duration string) bool {
+	if strings.Contains(youtubeURL, "/shorts/") {
+		return true
+	}
+	if !isYouTubeURL(youtubeURL) || duration == "" {
+		return false
+	}
+	parts := strings.Split(duration, ":")
+	var total int
+	switch len(parts) {
+	case 2:
+		m, e1 := strconv.Atoi(parts[0])
+		s, e2 := strconv.Atoi(parts[1])
+		if e1 != nil || e2 != nil {
+			return false
+		}
+		total = m*60 + s
+	case 3:
+		h, e1 := strconv.Atoi(parts[0])
+		m, e2 := strconv.Atoi(parts[1])
+		s, e3 := strconv.Atoi(parts[2])
+		if e1 != nil || e2 != nil || e3 != nil {
+			return false
+		}
+		total = h*3600 + m*60 + s
+	}
+	return total <= 60
 }
 
 func uniqueStrings(values []string) []string {
@@ -1053,38 +976,6 @@ func uniqueStrings(values []string) []string {
 	return out
 }
 
-// buildYtDlpBypassArgs returns yt-dlp args for YouTube bypass.
-// web_embedded: no bot-check, fails on non-embeddable videos.
-// android: handles non-embeddable videos, occasionally bot-checked on flagged IPs.
-// tv_embedded: last resort, limited formats but always accessible.
-// OAuth2 token is preferred over cookies when YOUTUBE_OAUTH2_CACHE_DIR is set.
-func buildYtDlpBypassArgs() []string {
-	logger.L.Infof("buildYtDlpBypassArgs: PotBgutilURL=%q", config.Env.YTDLPPotBgutilBaseURL)
-	args := []string{
-		"--extractor-args", "youtube:player_client=web,web_embedded,android,tv_embedded",
-	}
-	if config.Env.YTDLPPotBgutilBaseURL != "" {
-		args = append(args,
-			"--extractor-args",
-			fmt.Sprintf("youtubepot-bgutilhttp:base_url=%s", config.Env.YTDLPPotBgutilBaseURL),
-			// Temporary diagnostics: confirm POT provider is loaded in yt-dlp output.
-			"--verbose",
-		)
-	}
-	// Keep auth fallback available even when bgutil is enabled.
-	if config.Env.YouTubeOAuth2CacheDir != "" {
-		args = append(args,
-			"--username", "oauth2",
-			"--password", "",
-			"--cache-dir", config.Env.YouTubeOAuth2CacheDir,
-		)
-	} else if config.Env.YouTubeCookiesPath != "" {
-		args = append(args, "--cookies", config.Env.YouTubeCookiesPath)
-	}
-	return args
-}
-
-// mustShortID returns a short random id for playlist callback_data (≤64 bytes).
 func mustShortID() string {
 	b := make([]byte, 6)
 	if _, err := rand.Read(b); err != nil {
@@ -1099,193 +990,27 @@ func sendError(bot *gotgbot.Bot, chatID int64, text string) error {
 }
 
 func escapeMarkdown(text string) string {
-	replacer := strings.NewReplacer(
-		"_", "\\_",
-		"*", "\\*",
-		"[", "\\[",
-		"]", "\\]",
-		"(", "\\(",
-		")", "\\)",
-		"~", "\\~",
-		"`", "\\`",
-		">", "\\>",
-		"#", "\\#",
-		"+", "\\+",
-		"-", "\\-",
-		"=", "\\=",
-		"|", "\\|",
-		"{", "\\{",
-		"}", "\\}",
-		".", "\\.",
-		"!", "\\!",
+	r := strings.NewReplacer(
+		"_", "\\_", "*", "\\*", "[", "\\[", "]", "\\]",
+		"(", "\\(", ")", "\\)", "~", "\\~", "`", "\\`",
+		">", "\\>", "#", "\\#", "+", "\\+", "-", "\\-",
+		"=", "\\=", "|", "\\|", "{", "\\{", "}", "\\}",
+		".", "\\.", "!", "\\!",
 	)
-	return replacer.Replace(text)
-}
-
-// isLongHourSong checks if a song duration is >= 1 hour (3600 seconds)
-func isLongHourSong(durationStr string) bool {
-	if durationStr == "" {
-		return false
-	}
-	
-	// Parse duration string like "2:09" (MM:SS) or "1:00:05" (HH:MM:SS)
-	parts := strings.Split(durationStr, ":")
-	if len(parts) < 2 {
-		return false
-	}
-	
-	var totalSeconds int
-	if len(parts) == 2 {
-		// MM:SS format
-		minutes, err1 := strconv.Atoi(parts[0])
-		seconds, err2 := strconv.Atoi(parts[1])
-		if err1 != nil || err2 != nil {
-			return false
-		}
-		totalSeconds = minutes*60 + seconds
-	} else if len(parts) == 3 {
-		// HH:MM:SS format
-		hours, err1 := strconv.Atoi(parts[0])
-		minutes, err2 := strconv.Atoi(parts[1])
-		seconds, err3 := strconv.Atoi(parts[2])
-		if err1 != nil || err2 != nil || err3 != nil {
-			return false
-		}
-		totalSeconds = hours*3600 + minutes*60 + seconds
-	} else {
-		return false
-	}
-	
-	// Check if duration >= 1 hour (3600 seconds)
-	return totalSeconds >= 3600
-}
-
-func isYouTubeShort(youtubeURL, duration string) bool {
-	if strings.Contains(youtubeURL, "/shorts/") {
-		return true
-	}
-	
-	if !strings.Contains(youtubeURL, "youtube.com") && !strings.Contains(youtubeURL, "youtu.be") {
-		return false
-	}
-	
-	if duration == "" {
-		return false 
-	}
-	
-	parts := strings.Split(duration, ":")
-	if len(parts) == 2 {
-		minutes, err1 := strconv.Atoi(parts[0])
-		seconds, err2 := strconv.Atoi(parts[1])
-		if err1 == nil && err2 == nil {
-			totalSeconds := minutes*60 + seconds
-			return totalSeconds <= 60
-		}
-	} else if len(parts) == 3 {
-		hours, err1 := strconv.Atoi(parts[0])
-		minutes, err2 := strconv.Atoi(parts[1])
-		seconds, err3 := strconv.Atoi(parts[2])
-		if err1 == nil && err2 == nil && err3 == nil {
-			totalSeconds := hours*3600 + minutes*60 + seconds
-			return totalSeconds <= 60
-		}
-	}
-	
-	return false 
-}
-
-func isYouTubeURL(url string) bool {
-	return strings.Contains(url, "youtube.com") || strings.Contains(url, "youtu.be")
-}
-
-func extractYouTubeVideoID(url string) string {
-	if strings.Contains(url, "youtube.com/watch?v=") {
-		parts := strings.Split(url, "v=")
-		if len(parts) > 1 {
-			videoID := strings.Split(parts[1], "&")[0]
-			return videoID
-		}
-	} else if strings.Contains(url, "youtu.be/") {
-		parts := strings.Split(url, "youtu.be/")
-		if len(parts) > 1 {
-			videoID := strings.Split(parts[1], "?")[0]
-			return videoID
-		}
-	} else if strings.Contains(url, "youtube.com/embed/") {
-		parts := strings.Split(url, "embed/")
-		if len(parts) > 1 {
-			videoID := strings.Split(parts[1], "?")[0]
-			return videoID
-		}
-	}
-	return ""
+	return r.Replace(text)
 }
 
 func copyFile(src, dst string) error {
-	sourceFile, err := os.Open(src)
+	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
-	defer sourceFile.Close()
-
-	destFile, err := os.Create(dst)
+	defer in.Close()
+	out, err := os.Create(dst)
 	if err != nil {
 		return err
 	}
-	defer destFile.Close()
-
-	_, err = io.Copy(destFile, sourceFile)
+	defer out.Close()
+	_, err = io.Copy(out, in)
 	return err
-}
-
-// resolveDirectAudioURL resolves a source page URL (e.g. YouTube watch URL) into
-// a direct media URL that Telegram can fetch server-to-server.
-func resolveDirectAudioURL(sourceURL string) (string, error) {
-	// Attempt 1: web client audio-only
-	primaryArgs := []string{}
-	if isYouTubeURL(sourceURL) {
-		primaryArgs = buildYtDlpBypassArgs()
-	}
-	primaryArgs = append(primaryArgs,
-		"-f", "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio[vcodec=none]/bestaudio",
-		"--no-playlist", "--no-warnings", "-g", sourceURL)
-	output, err := exec.Command("yt-dlp", primaryArgs...).CombinedOutput()
-	if err == nil {
-		if directURL := pickFirstHTTPURL(string(output)); directURL != "" {
-			return directURL, nil
-		}
-	}
-
-	// Attempt 2: tv_embedded client (often has audio-only when web doesn't)
-	fallbackArgs := []string{
-		"--extractor-args", "youtube:player_client=tv_embedded",
-		"-f", "bestaudio[ext=m4a]/bestaudio[vcodec=none]/bestaudio",
-		"--no-playlist", "--no-warnings", "-g", sourceURL,
-	}
-	fallbackOutput, fallbackErr := exec.Command("yt-dlp", fallbackArgs...).CombinedOutput()
-	if fallbackErr == nil {
-		if directURL := pickFirstHTTPURL(string(fallbackOutput)); directURL != "" {
-			return directURL, nil
-		}
-	}
-
-	return "", fmt.Errorf("yt-dlp -g failed: %v, output=%s", err, strings.TrimSpace(string(output)))
-}
-
-func pickFirstHTTPURL(output string) string {
-	lines := strings.Split(strings.TrimSpace(output), "\n")
-	for _, raw := range lines {
-		line := strings.TrimSpace(raw)
-		if line == "" {
-			continue
-		}
-		parsed, err := url.Parse(line)
-		if err != nil {
-			continue
-		}
-		if parsed.Scheme == "http" || parsed.Scheme == "https" {
-			return line
-		}
-	}
-	return ""
 }
