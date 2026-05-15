@@ -1,12 +1,14 @@
 package publicmedia
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -26,14 +28,27 @@ type proxyEntry struct {
 	ExpiresAt time.Time
 }
 
+// streamEntry holds a source page URL (e.g. YouTube watch URL) that is resolved
+// on-demand via yt-dlp -g when Telegram CDN actually pulls the bytes.
+// This avoids signed-URL expiry: we resolve fresh right when Telegram asks.
+type streamEntry struct {
+	SourceURL string
+	ExpiresAt time.Time
+}
+
 var (
-	mu         sync.RWMutex
-	entries    = make(map[string]mediaEntry)
-	proxyMu    sync.RWMutex
+	mu    sync.RWMutex
+	entries = make(map[string]mediaEntry)
+
+	proxyMu      sync.RWMutex
 	proxyEntries = make(map[string]proxyEntry)
-	baseDir    = filepath.Join(os.TempDir(), "bot_public_audio")
-	started    bool
-	startMu    sync.Mutex
+
+	streamMu      sync.RWMutex
+	streamEntries = make(map[string]streamEntry)
+
+	baseDir = filepath.Join(os.TempDir(), "bot_public_audio")
+	started bool
+	startMu sync.Mutex
 )
 
 func Start() {
@@ -53,6 +68,11 @@ func Start() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/media/audio/", serveAudio)
 	mux.HandleFunc("/media/stream/", serveProxy)
+	mux.HandleFunc("/media/ytstream/", serveYtStream)
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("ok"))
+	})
 
 	go cleanupLoop()
 	go func() {
@@ -65,6 +85,8 @@ func Start() {
 	started = true
 }
 
+// PublishFile copies srcPath into the public media dir and returns a URL
+// that Telegram can fetch. TTL is config.Env.PublicMediaTTL.
 func PublishFile(srcPath string) (string, error) {
 	if strings.TrimSpace(config.Env.PublicMediaBaseURL) == "" {
 		return "", fmt.Errorf("PUBLIC_MEDIA_BASE_URL is not configured")
@@ -94,6 +116,8 @@ func PublishFile(srcPath string) (string, error) {
 	return fmt.Sprintf("%s/media/audio/%s", base, dstName), nil
 }
 
+// PublishProxy registers a remote CDN URL behind a short-lived proxy URL.
+// Use this for non-YouTube CDN URLs that Telegram can fetch server-to-server.
 func PublishProxy(remoteURL string) (string, error) {
 	if strings.TrimSpace(config.Env.PublicMediaBaseURL) == "" {
 		return "", fmt.Errorf("PUBLIC_MEDIA_BASE_URL not configured")
@@ -113,6 +137,30 @@ func PublishProxy(remoteURL string) (string, error) {
 	return fmt.Sprintf("%s/media/stream/%s", base, id), nil
 }
 
+// PublishYtStream registers a source page URL (e.g. YouTube watch URL) and
+// returns a proxy URL. When Telegram CDN fetches the proxy URL, the handler
+// calls yt-dlp -g right then to get a fresh signed CDN URL, avoiding expiry.
+// TTL controls how long the token stays valid (10 min is plenty).
+func PublishYtStream(sourceURL string, ttl time.Duration) (string, error) {
+	if strings.TrimSpace(config.Env.PublicMediaBaseURL) == "" {
+		return "", fmt.Errorf("PUBLIC_MEDIA_BASE_URL not configured")
+	}
+	id, err := randomID()
+	if err != nil {
+		return "", err
+	}
+	streamMu.Lock()
+	streamEntries[id] = streamEntry{
+		SourceURL: sourceURL,
+		ExpiresAt: time.Now().Add(ttl),
+	}
+	streamMu.Unlock()
+
+	base := strings.TrimRight(config.Env.PublicMediaBaseURL, "/")
+	return fmt.Sprintf("%s/media/ytstream/%s", base, id), nil
+}
+
+// serveAudio serves a previously published local audio file.
 func serveAudio(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, "/media/audio/")
 	if name == "" || strings.Contains(name, "/") {
@@ -134,6 +182,8 @@ func serveAudio(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, entry.Path)
 }
 
+// serveProxy proxies bytes from a registered remote CDN URL.
+// Used for non-YouTube sources whose URLs don't expire quickly.
 func serveProxy(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/media/stream/")
 	if id == "" {
@@ -148,9 +198,19 @@ func serveProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := http.Get(entry.RemoteURL)
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, entry.RemoteURL, nil)
 	if err != nil {
-		http.Error(w, "upstream error", 502)
+		http.Error(w, "bad upstream URL", http.StatusBadGateway)
+		return
+	}
+	if rangeH := r.Header.Get("Range"); rangeH != "" {
+		req.Header.Set("Range", rangeH)
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible)")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		http.Error(w, "upstream error", http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
@@ -159,7 +219,128 @@ func serveProxy(w http.ResponseWriter, r *http.Request) {
 	if cl := resp.Header.Get("Content-Length"); cl != "" {
 		w.Header().Set("Content-Length", cl)
 	}
+	if cr := resp.Header.Get("Content-Range"); cr != "" {
+		w.Header().Set("Content-Range", cr)
+	}
+	w.Header().Set("Accept-Ranges", "bytes")
+	w.WriteHeader(resp.StatusCode)
 	io.Copy(w, resp.Body)
+}
+
+// serveYtStream is the key handler for YouTube (and any signed-URL source).
+// It resolves a fresh CDN URL via yt-dlp -g at request time, then proxies
+// the bytes — so the signed URL is always brand new when Telegram fetches it.
+func serveYtStream(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimPrefix(r.URL.Path, "/media/ytstream/")
+	if id == "" {
+		http.NotFound(w, r)
+		return
+	}
+	streamMu.RLock()
+	entry, ok := streamEntries[id]
+	streamMu.RUnlock()
+	if !ok || time.Now().After(entry.ExpiresAt) {
+		http.NotFound(w, r)
+		return
+	}
+
+	// Resolve a fresh direct CDN URL right now.
+	directURL, err := resolveDirectURL(r.Context(), entry.SourceURL)
+	if err != nil {
+		logger.L.Errorf("ytstream: yt-dlp -g failed for %s: %v", entry.SourceURL, err)
+		http.Error(w, "failed to resolve audio URL", http.StatusBadGateway)
+		return
+	}
+
+	// Proxy the bytes from the fresh CDN URL.
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, directURL, nil)
+	if err != nil {
+		http.Error(w, "bad upstream URL", http.StatusBadGateway)
+		return
+	}
+	if rangeH := r.Header.Get("Range"); rangeH != "" {
+		req.Header.Set("Range", rangeH)
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible)")
+
+	client := &http.Client{Timeout: 0} // no timeout — Telegram fetches at its own pace
+	resp, err := client.Do(req)
+	if err != nil {
+		logger.L.Errorf("ytstream: upstream fetch failed: %v", err)
+		http.Error(w, "upstream error", http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+
+	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
+	if cl := resp.Header.Get("Content-Length"); cl != "" {
+		w.Header().Set("Content-Length", cl)
+	}
+	if cr := resp.Header.Get("Content-Range"); cr != "" {
+		w.Header().Set("Content-Range", cr)
+	}
+	w.Header().Set("Accept-Ranges", "bytes")
+	w.WriteHeader(resp.StatusCode)
+
+	buf := make([]byte, 32*1024)
+	for {
+		n, readErr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+				return // client disconnected — normal
+			}
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+		}
+		if readErr != nil {
+			break
+		}
+	}
+	logger.L.Infof("ytstream: finished streaming %s", entry.SourceURL)
+}
+
+// resolveDirectURL runs yt-dlp -g to get a direct CDN audio URL from sourceURL.
+// Tries multiple player clients for reliability.
+func resolveDirectURL(ctx context.Context, sourceURL string) (string, error) {
+	attempts := [][]string{
+		buildResolveArgs(sourceURL, "web,web_embedded,android,tv_embedded"),
+		buildResolveArgs(sourceURL, "tv_embedded"),
+	}
+	for _, args := range attempts {
+		out, err := exec.CommandContext(ctx, "yt-dlp", args...).Output()
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "http://") || strings.HasPrefix(line, "https://") {
+				return line, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("yt-dlp -g returned no HTTP URL for %s", sourceURL)
+}
+
+func buildResolveArgs(sourceURL, playerClients string) []string {
+	args := []string{
+		"--extractor-args", "youtube:player_client=" + playerClients,
+		"-f", "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio[vcodec=none]/bestaudio",
+		"--no-playlist", "--no-warnings", "-g",
+	}
+	if config.Env.YTDLPPotBgutilBaseURL != "" {
+		args = append(args,
+			"--extractor-args",
+			fmt.Sprintf("youtubepot-bgutilhttp:base_url=%s", config.Env.YTDLPPotBgutilBaseURL),
+		)
+	}
+	if config.Env.YouTubeOAuth2CacheDir != "" {
+		args = append(args, "--username", "oauth2", "--password", "", "--cache-dir", config.Env.YouTubeOAuth2CacheDir)
+	} else if config.Env.YouTubeCookiesPath != "" {
+		args = append(args, "--cookies", config.Env.YouTubeCookiesPath)
+	}
+	args = append(args, sourceURL)
+	return args
 }
 
 func cleanupLoop() {
@@ -167,6 +348,7 @@ func cleanupLoop() {
 	defer ticker.Stop()
 	for range ticker.C {
 		now := time.Now()
+
 		var toDelete []string
 		mu.Lock()
 		for id, entry := range entries {
@@ -187,6 +369,14 @@ func cleanupLoop() {
 			}
 		}
 		proxyMu.Unlock()
+
+		streamMu.Lock()
+		for id, entry := range streamEntries {
+			if now.After(entry.ExpiresAt) {
+				delete(streamEntries, id)
+			}
+		}
+		streamMu.Unlock()
 	}
 }
 
