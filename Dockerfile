@@ -1,8 +1,6 @@
 FROM golang:1.24-alpine AS builder
 ENV GOCACHE=/root/.cache/go-build
 RUN apk add --no-cache \
-        --repository="https://dl-cdn.alpinelinux.org/alpine/edge/main" \
-        --repository="https://dl-cdn.alpinelinux.org/alpine/edge/community" \
         build-base \
         libheif-dev
 WORKDIR /app
@@ -18,8 +16,6 @@ RUN CGO_ENABLED=1 go build \
 FROM alpine:3.22 AS runtime
 WORKDIR /app
 RUN apk add --no-cache \
-        --repository="https://dl-cdn.alpinelinux.org/alpine/edge/main" \
-        --repository="https://dl-cdn.alpinelinux.org/alpine/edge/community" \
         ffmpeg \
         libheif \
         python3 \
