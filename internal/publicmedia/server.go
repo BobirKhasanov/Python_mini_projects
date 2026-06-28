@@ -305,7 +305,7 @@ func resolveDirectURL(ctx context.Context, sourceURL string) (string, error) {
 		if err != nil {
 			continue
 		}
-		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\\n") {
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 			line = strings.TrimSpace(line)
 			if strings.HasPrefix(line, "http://") || strings.HasPrefix(line, "https://") {
 				return line, nil
