@@ -60,88 +60,6 @@ var (
 	}
 )
 
-func isValidURL(u string) bool {
-	return strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://")
-}
-
-func validateExtractedMedia(media *models.Media) error {
-	if media == nil || len(media.Items) == 0 {
-		return fmt.Errorf("no media items")
-	}
-	for i, item := range media.Items {
-		if len(item.Formats) == 0 {
-			return fmt.Errorf("no formats in item %d", i)
-		}
-		for _, f := range item.Formats {
-			if f.FileID != "" {
-				continue
-			}
-			hasURL := false
-			for _, u := range f.URL {
-				if isValidURL(u) {
-					hasURL = true
-					break
-				}
-			}
-			if !hasURL {
-				return fmt.Errorf("empty or missing URL in format %s", f.FormatID)
-			}
-		}
-	}
-	return nil
-}
-
-func bestPhotoURL(data *Media) string {
-	if isValidURL(data.DisplayURL) {
-		return data.DisplayURL
-	}
-	if len(data.DisplayResources) > 0 {
-		best := data.DisplayResources[0]
-		for _, r := range data.DisplayResources {
-			if r.ConfigWidth > best.ConfigWidth {
-				best = r
-			}
-		}
-		if isValidURL(best.Src) {
-			return best.Src
-		}
-	}
-	return ""
-}
-
-func addVideoFormats(item *models.MediaItem, node *Media) error {
-	if !isValidURL(node.VideoURL) {
-		return fmt.Errorf("empty video url")
-	}
-	hasSeparateAudio := isValidURL(node.AudioURL)
-	videoFormat := &models.MediaFormat{
-		FormatID:   "video",
-		Type:       database.MediaTypeVideo,
-		VideoCodec: database.MediaCodecAvc,
-		URL:        []string{node.VideoURL},
-	}
-	if node.Dimensions != nil {
-		videoFormat.Width = node.Dimensions.Width
-		videoFormat.Height = node.Dimensions.Height
-	}
-	if isValidURL(node.DisplayURL) {
-		videoFormat.ThumbnailURL = []string{node.DisplayURL}
-	}
-	if !hasSeparateAudio {
-		videoFormat.AudioCodec = database.MediaCodecAac
-	}
-	item.AddFormats(videoFormat)
-	if hasSeparateAudio {
-		item.AddFormats(&models.MediaFormat{
-			FormatID:   "audio",
-			Type:       database.MediaTypeAudio,
-			AudioCodec: database.MediaCodecAac,
-			URL:        []string{node.AudioURL},
-		})
-	}
-	return nil
-}
-
 func ParseGQLMedia(ctx *models.ExtractorContext, data *Media) (*models.Media, error) {
 	var caption string
 	if data.EdgeMediaToCaption != nil && len(data.EdgeMediaToCaption.Edges) > 0 {
@@ -154,58 +72,55 @@ func ParseGQLMedia(ctx *models.ExtractorContext, data *Media) (*models.Media, er
 	switch data.Typename {
 	case "GraphVideo", "XDTGraphVideo":
 		item := media.NewItem()
-		if err := addVideoFormats(item, data); err != nil {
-			return nil, err
-		}
+		item.AddFormats(&models.MediaFormat{
+			FormatID:     "video",
+			Type:         database.MediaTypeVideo,
+			VideoCodec:   database.MediaCodecAvc,
+			AudioCodec:   database.MediaCodecAac,
+			URL:          []string{data.VideoURL},
+			ThumbnailURL: []string{data.DisplayURL},
+			Width:        data.Dimensions.Width,
+			Height:       data.Dimensions.Height,
+		})
 	case "GraphImage", "XDTGraphImage":
-		photoURL := bestPhotoURL(data)
-		if !isValidURL(photoURL) {
-			return nil, fmt.Errorf("empty image url")
-		}
 		item := media.NewItem()
 		item.AddFormats(&models.MediaFormat{
 			FormatID: "image",
 			Type:     database.MediaTypePhoto,
-			URL:      []string{photoURL},
+			URL:      []string{data.DisplayURL},
 		})
 	case "GraphSidecar", "XDTGraphSidecar":
 		if data.EdgeSidecarToChildren != nil && len(data.EdgeSidecarToChildren.Edges) > 0 {
 			edges := data.EdgeSidecarToChildren.Edges
 
 			for i := range edges {
-				node := edges[i].Node
-				if node == nil {
-					continue
-				}
 				item := media.NewItem()
+				node := edges[i].Node
 
 				switch node.Typename {
 				case "GraphVideo", "XDTGraphVideo":
-					if err := addVideoFormats(item, node); err != nil {
-						media.Items = media.Items[:len(media.Items)-1]
-						continue
-					}
+					item.AddFormats(&models.MediaFormat{
+						FormatID:     "video",
+						Type:         database.MediaTypeVideo,
+						VideoCodec:   database.MediaCodecAvc,
+						AudioCodec:   database.MediaCodecAac,
+						URL:          []string{node.VideoURL},
+						ThumbnailURL: []string{node.DisplayURL},
+						Width:        node.Dimensions.Width,
+						Height:       node.Dimensions.Height,
+					})
+
 				case "GraphImage", "XDTGraphImage":
-					photoURL := bestPhotoURL(node)
-					if !isValidURL(photoURL) {
-						media.Items = media.Items[:len(media.Items)-1]
-						continue
-					}
 					item.AddFormats(&models.MediaFormat{
 						FormatID: "image",
 						Type:     database.MediaTypePhoto,
-						URL:      []string{photoURL},
+						URL:      []string{node.DisplayURL},
 					})
-				default:
-					media.Items = media.Items[:len(media.Items)-1]
 				}
 			}
 		}
 	}
 
-	if err := validateExtractedMedia(media); err != nil {
-		return nil, err
-	}
 	return media, nil
 }
 
@@ -367,9 +282,6 @@ func GetCDNURL(contentURL string) (string, error) {
 		return "", fmt.Errorf("can't unescape igram URL: %w", err)
 	}
 	cdnURL := queryParams.Get("uri")
-	if cdnURL == "" {
-		return "", fmt.Errorf("no CDN uri in igram URL")
-	}
 	return cdnURL, nil
 }
 
