@@ -68,6 +68,7 @@ func loadFromEnv() {
 	// Instagram download APIs
 	parseEnvString("SAVER_API_KEY", &Env.SaverAPIKey, false)
 	parseEnvString("INSTAGRAM_COOKIES", &Env.InstagramCookies, false)
+	resolveInstagramCookiesPath()
 	parseEnvString("IGRAM_API_KEY", &Env.IGramAPIKey, false)
 	parseEnvString("IGRAM_TIMESTAMP", &Env.IGramTimestamp, false)
 	parseEnvString("IGRAM_HOSTNAME", &Env.IGramHostname, false)
@@ -243,4 +244,69 @@ func resolveYouTubeCookiesPath() {
 
 	// Fallback: treat as file path (e.g. relative)
 	Env.YouTubeCookiesPath = s
+}
+
+// resolveInstagramCookiesPath sets Env.InstagramCookiesPath for yt-dlp.
+// INSTAGRAM_COOKIES can be: (1) path to a Netscape cookie file, or (2) raw Netscape content, or (3) base64-encoded content.
+func resolveInstagramCookiesPath() {
+	s := strings.TrimSpace(Env.InstagramCookies)
+	if s == "" {
+		return
+	}
+	content := strings.ReplaceAll(s, "\\n", "\n")
+
+	if !strings.Contains(content, "\n") {
+		if path, err := filepath.Abs(s); err == nil {
+			if _, err := os.Stat(path); err == nil {
+				Env.InstagramCookiesPath = path
+				return
+			}
+		}
+	}
+
+	if strings.Contains(content, "\n") && (strings.Contains(content, "instagram.com") || strings.Contains(content, "# Netscape")) {
+		f, err := os.CreateTemp("", "instagram_cookies_*.txt")
+		if err != nil {
+			logger.L.Warnf("Failed to create temp file for Instagram cookies: %v", err)
+			return
+		}
+		if _, err := f.WriteString(content); err != nil {
+			f.Close()
+			os.Remove(f.Name())
+			logger.L.Warnf("Failed to write Instagram cookies temp file: %v", err)
+			return
+		}
+		if err := f.Close(); err != nil {
+			os.Remove(f.Name())
+			return
+		}
+		Env.InstagramCookiesPath = f.Name()
+		logger.L.Infof("Instagram cookies loaded from env (%d bytes) -> %s", len(content), Env.InstagramCookiesPath)
+		return
+	}
+
+	if decoded, err := base64.StdEncoding.DecodeString(s); err == nil && len(decoded) > 100 {
+		decStr := string(decoded)
+		if strings.Contains(decStr, "instagram.com") || strings.Contains(decStr, "Netscape") {
+			f, err := os.CreateTemp("", "instagram_cookies_*.txt")
+			if err != nil {
+				logger.L.Warnf("Failed to create temp file for Instagram cookies (base64): %v", err)
+				return
+			}
+			if _, err := f.Write(decoded); err != nil {
+				f.Close()
+				os.Remove(f.Name())
+				return
+			}
+			if err := f.Close(); err != nil {
+				os.Remove(f.Name())
+				return
+			}
+			Env.InstagramCookiesPath = f.Name()
+			logger.L.Infof("Instagram cookies loaded from env (base64, %d bytes) -> %s", len(decoded), Env.InstagramCookiesPath)
+			return
+		}
+	}
+
+	Env.InstagramCookiesPath = s
 }

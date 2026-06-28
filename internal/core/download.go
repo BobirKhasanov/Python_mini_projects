@@ -135,6 +135,11 @@ func downloadFormat(
 	if len(format.URL) == 0 {
 		return nil, fmt.Errorf("no URL found for selected format")
 	}
+	for _, u := range format.URL {
+		if u == "" {
+			return nil, fmt.Errorf("empty URL in selected format")
+		}
+	}
 
 	fileName := format.GetFileName()
 	var filePath string

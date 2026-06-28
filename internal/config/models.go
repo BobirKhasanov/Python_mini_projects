@@ -57,7 +57,8 @@ type EnvConfig struct {
 
 	// Instagram download APIs
 	SaverAPIKey      string
-	InstagramCookies string // Instagram cookies in Netscape format for yt-dlp
+	InstagramCookies     string // Instagram cookies: path to file, or Netscape content (env), or base64-encoded content
+	InstagramCookiesPath string // Resolved path to cookie file for yt-dlp (set in loadFromEnv)
 	IGramAPIKey      string // IGram API key for stories and posts
 	IGramTimestamp   string // IGram API timestamp
 	IGramHostname    string // IGram API hostname

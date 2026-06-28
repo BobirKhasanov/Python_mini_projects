@@ -42,73 +42,32 @@ var Extractor = &models.Extractor{
 		var allErrors []error
 		var mu sync.Mutex
 
-		// Method 1: get media from GQL web API
-		wg.Add(1)
-		go func() {
+		tryMethod := func(name string, fn func() (*models.Media, error)) {
 			defer wg.Done()
-			media, err := GetGQLMedia(ctx)
-			if err == nil {
-				once.Do(func() {
-					firstSuccess = &models.ExtractorResponse{Media: media}
-					resultChan <- firstSuccess
-				})
-			} else {
+			media, err := fn()
+			if err != nil {
 				mu.Lock()
-				allErrors = append(allErrors, fmt.Errorf("method 1 (GQL): %w", err))
+				allErrors = append(allErrors, fmt.Errorf("%s: %w", name, err))
 				mu.Unlock()
+				return
 			}
-		}()
+			if err := validateExtractedMedia(media); err != nil {
+				mu.Lock()
+				allErrors = append(allErrors, fmt.Errorf("%s: %w", name, err))
+				mu.Unlock()
+				return
+			}
+			once.Do(func() {
+				firstSuccess = &models.ExtractorResponse{Media: media}
+				resultChan <- firstSuccess
+			})
+		}
 
-		// Method 2: get media from embed page
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			media, err := GetEmbedMedia(ctx)
-			if err == nil {
-				once.Do(func() {
-					firstSuccess = &models.ExtractorResponse{Media: media}
-					resultChan <- firstSuccess
-				})
-			} else {
-				mu.Lock()
-				allErrors = append(allErrors, fmt.Errorf("method 2 (embed): %w", err))
-				mu.Unlock()
-			}
-		}()
-
-		// Method 3: get media from 3rd party service
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			media, err := GetIGramPost(ctx)
-			if err == nil {
-				once.Do(func() {
-					firstSuccess = &models.ExtractorResponse{Media: media}
-					resultChan <- firstSuccess
-				})
-			} else {
-				mu.Lock()
-				allErrors = append(allErrors, fmt.Errorf("method 3 (IGram): %w", err))
-				mu.Unlock()
-			}
-		}()
-
-		// Method 4: get media using yt-dlp (fallback)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			media, err := GetYtDlpMedia(ctx)
-			if err == nil {
-				once.Do(func() {
-					firstSuccess = &models.ExtractorResponse{Media: media}
-					resultChan <- firstSuccess
-				})
-			} else {
-				mu.Lock()
-				allErrors = append(allErrors, fmt.Errorf("method 4 (yt-dlp): %w", err))
-				mu.Unlock()
-			}
-		}()
+		wg.Add(4)
+		go tryMethod("method 1 (GQL)", func() (*models.Media, error) { return GetGQLMedia(ctx) })
+		go tryMethod("method 2 (embed)", func() (*models.Media, error) { return GetEmbedMedia(ctx) })
+		go tryMethod("method 3 (IGram)", func() (*models.Media, error) { return GetIGramPost(ctx) })
+		go tryMethod("method 4 (yt-dlp)", func() (*models.Media, error) { return GetYtDlpMedia(ctx) })
 
 		// Wait for first success or all failures
 		done := make(chan struct{})
@@ -323,7 +282,7 @@ func GetIGramPost(ctx *models.ExtractorContext) (*models.Media, error) {
 		return nil, fmt.Errorf("no media found")
 	}
 
-	return media, nil
+	return media, validateExtractedMedia(media)
 }
 
 func GetIGramStory(ctx *models.ExtractorContext) (*models.Media, error) {
@@ -342,6 +301,9 @@ func GetIGramStory(ctx *models.ExtractorContext) (*models.Media, error) {
 	item := media.NewItem()
 	if isVideo {
 		video := GetBestVideoVersion(result.VideoVersions)
+		if video == nil || !isValidURL(video.URL) {
+			return nil, fmt.Errorf("no valid video url in story")
+		}
 		item.AddFormats(&models.MediaFormat{
 			FormatID:   "video",
 			Type:       database.MediaTypeVideo,
@@ -351,6 +313,9 @@ func GetIGramStory(ctx *models.ExtractorContext) (*models.Media, error) {
 		})
 	} else {
 		image := GetBestCandidate(result.ImageVersions.Candidates)
+		if image == nil || !isValidURL(image.URL) {
+			return nil, fmt.Errorf("no valid image url in story")
+		}
 		item.AddFormats(&models.MediaFormat{
 			Type:     database.MediaTypePhoto,
 			FormatID: "photo",
@@ -362,7 +327,7 @@ func GetIGramStory(ctx *models.ExtractorContext) (*models.Media, error) {
 		return nil, fmt.Errorf("no media found")
 	}
 
-	return media, nil
+	return media, validateExtractedMedia(media)
 }
 
 func GetPostFromIGram(ctx *models.ExtractorContext) (*IGramResponse, error) {
@@ -465,18 +430,18 @@ func GetYtDlpMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 	}
 	
 	// Add cookies if available
-	var cookiesFile string
-	if config.Env.InstagramCookies != "" {
-		// Create temporary cookies file
+	if config.Env.InstagramCookiesPath != "" {
+		args = append(args, "--cookies", config.Env.InstagramCookiesPath)
+		logger.L.Debugf("[instagram] Using cookies file: %s", config.Env.InstagramCookiesPath)
+	} else if config.Env.InstagramCookies != "" {
+		// Fallback: write cookies to temp file at runtime
 		tmpDir := os.TempDir()
-		cookiesFile = filepath.Join(tmpDir, fmt.Sprintf("instagram_cookies_%d.txt", os.Getpid()))
-		
-		// Write cookies to file
+		cookiesFile := filepath.Join(tmpDir, fmt.Sprintf("instagram_cookies_%d.txt", os.Getpid()))
 		if err := os.WriteFile(cookiesFile, []byte(config.Env.InstagramCookies), 0600); err != nil {
 			logger.L.Warnf("Failed to write cookies file: %v", err)
 		} else {
 			args = append(args, "--cookies", cookiesFile)
-			ctx.FilesTracker.Add(cookiesFile) // Track for cleanup
+			ctx.FilesTracker.Add(cookiesFile)
 			logger.L.Debugf("[instagram] Using cookies file: %s", cookiesFile)
 		}
 	}
@@ -645,7 +610,7 @@ func GetYtDlpMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 	}
 	
 	logger.L.Infof("[instagram] Successfully extracted media using yt-dlp")
-	return media, nil
+	return media, validateExtractedMedia(media)
 }
 
 // GetSaverAPIMedia uses saver API as fallback when other methods fail
