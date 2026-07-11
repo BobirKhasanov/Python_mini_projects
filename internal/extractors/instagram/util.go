@@ -282,6 +282,9 @@ func GetCDNURL(contentURL string) (string, error) {
 		return "", fmt.Errorf("can't unescape igram URL: %w", err)
 	}
 	cdnURL := queryParams.Get("uri")
+	if cdnURL == "" {
+		return contentURL, nil
+	}
 	return cdnURL, nil
 }
 
