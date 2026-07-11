@@ -76,6 +76,12 @@ func SendFormats(
 		chatID = ctx.CallbackQuery.Message.GetChat().Id
 	case ctx.InlineQuery != nil:
 		chatID = ctx.InlineQuery.From.Id
+	case ctx.CallbackQuery != nil:
+    	chatID = ctx.CallbackQuery.Message.GetChat().Id
+    	messageOptions = &gotgbot.SendMediaGroupOpts{}
+	case ctx.InlineQuery != nil:
+    	chatID = ctx.InlineQuery.From.Id
+    	messageOptions = &gotgbot.SendMediaGroupOpts{}
 	case ctx.ChosenInlineResult != nil:
 		chatID = ctx.ChosenInlineResult.From.Id
 		messageOptions = &gotgbot.SendMediaGroupOpts{
