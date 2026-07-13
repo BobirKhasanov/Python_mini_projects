@@ -247,8 +247,19 @@ func GetIGramPost(ctx *models.ExtractorContext) (*models.Media, error) {
 				continue
 			}
 			
-			fileExt := urlObj.Ext
-			formatType := strings.ToLower(urlObj.Type)
+			fileExt := strings.ToLower(urlObj.Ext)
+			if fileExt == "" {
+    		if strings.Contains(urlObj.URL, ".mp4") {
+        			fileExt = "mp4"
+    		} else if strings.Contains(urlObj.URL, ".jpg") || strings.Contains(urlObj.URL, ".jpeg") {
+        		fileExt = "jpg"
+    		} else if strings.Contains(urlObj.URL, ".png") {
+        		fileExt = "png"
+    		} else if strings.Contains(urlObj.URL, ".m4a") {
+        		fileExt = "m4a"
+    }
+}
+formatType := strings.ToLower(urlObj.Type)
 			
 			// Check if this is an audio stream (m4a, mp3, etc.) or if type indicates audio
 			if fileExt == "m4a" || fileExt == "mp3" || fileExt == "aac" || 
