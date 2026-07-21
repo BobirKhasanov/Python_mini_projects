@@ -56,8 +56,8 @@ func RecognizeAndSearchWithACRCloud(fileURL string) ([]*SongResult, *SongResult,
 		return nil, nil, nil, fmt.Errorf("failed to write temp file: %w", err)
 	}
 
-	// Use existing recognition engine
-	rec, err := RecognizeMedia(tmpFile)
+	// Calls the recognition function defined in your package (recognize.go/recognizer.go)
+	rec, err := RecognizeSong(tmpFile)
 	if err != nil || rec == nil {
 		return nil, nil, nil, fmt.Errorf("audio recognition failed: %w", err)
 	}
