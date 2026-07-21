@@ -41,6 +41,51 @@ func GetCaption(messageID int64) (string, error) {
 	return cache.Get(ctx, key)
 }
 
+// SendAudio sends an audio file directly from local disk to prevent Telegram URL timeouts
+func SendAudio(
+	bot *gotgbot.Bot,
+	chatID int64,
+	filePath string,
+	performer string,
+	title string,
+	durationSeconds int,
+	replyToMsgID int64,
+) (*gotgbot.Message, error) {
+	util.SendMediaAction(bot, chatID, database.MediaTypeAudio)
+
+	fileObj, err := os.Open(filePath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open audio file: %w", err)
+	}
+	defer fileObj.Close()
+
+	audioFile := gotgbot.InputFileByReader(
+		filepath.Base(filePath),
+		fileObj,
+	)
+
+	opts := &gotgbot.SendAudioOpts{
+		Performer: performer,
+		Title:     title,
+		Duration:  int64(durationSeconds),
+	}
+
+	if replyToMsgID != 0 {
+		opts.ReplyParameters = &gotgbot.ReplyParameters{
+			MessageId:                replyToMsgID,
+			AllowSendingWithoutReply: true,
+		}
+	}
+
+	// Direct multipart upload — no proxy URL, no Telegram timeout wait
+	msg, err := bot.SendAudio(chatID, audioFile, opts)
+	if err != nil {
+		return nil, fmt.Errorf("failed to send audio: %w", err)
+	}
+
+	return msg, nil
+}
+
 func SendFormats(
 	bot *gotgbot.Bot,
 	ctx *ext.Context,
@@ -73,11 +118,11 @@ func SendFormats(
 			},
 		}
 	case ctx.CallbackQuery != nil:
-    	chatID = ctx.CallbackQuery.Message.GetChat().Id
-    	messageOptions = &gotgbot.SendMediaGroupOpts{}
+		chatID = ctx.CallbackQuery.Message.GetChat().Id
+		messageOptions = &gotgbot.SendMediaGroupOpts{}
 	case ctx.InlineQuery != nil:
-    	chatID = ctx.InlineQuery.From.Id
-    	messageOptions = &gotgbot.SendMediaGroupOpts{}
+		chatID = ctx.InlineQuery.From.Id
+		messageOptions = &gotgbot.SendMediaGroupOpts{}
 	case ctx.ChosenInlineResult != nil:
 		chatID = ctx.ChosenInlineResult.From.Id
 		messageOptions = &gotgbot.SendMediaGroupOpts{
@@ -95,7 +140,7 @@ func SendFormats(
 	// If single video, always send with music recognition + caption buttons (for all extractors)
 	if len(formats) == 1 && formats[0].Format.Type == database.MediaTypeVideo {
 		format := formats[0]
-		
+
 		util.SendMediaAction(bot, chatID, format.Format.Type)
 
 		// Create keyboard with music download and caption buttons
@@ -106,7 +151,7 @@ func SendFormats(
 		getCaptionButton := localizer.T(&i18n.LocalizeConfig{
 			MessageID: localization.GetCaptionButton.ID,
 		})
-		
+
 		keyboard := [][]gotgbot.InlineKeyboardButton{
 			{
 				{
@@ -115,13 +160,12 @@ func SendFormats(
 				},
 			},
 		}
-		
-		// Add caption button if caption exists
+
 		if media.Caption != "" {
 			keyboard = append(keyboard, []gotgbot.InlineKeyboardButton{
 				{
 					Text:         getCaptionButton,
-					CallbackData: fmt.Sprintf("caption:get:%d", 0), // Will be updated with message ID
+					CallbackData: "caption:get:latest",
 				},
 			})
 		}
@@ -147,7 +191,7 @@ func SendFormats(
 				},
 			)
 		} else {
-			// New video - send from file
+			// New video - send directly from file reader
 			inputMedia, err := format.Format.GetInputMedia(
 				format.FilePath, format.ThumbnailFilePath,
 				options.Caption, options.IsSpoiler,
@@ -161,12 +205,11 @@ func SendFormats(
 				return nil, fmt.Errorf("expected video media")
 			}
 
-			// Use InputFileByReader - the library will handle file closing
 			fileObj, err := os.Open(format.FilePath)
 			if err != nil {
 				return nil, fmt.Errorf("failed to open file: %w", err)
 			}
-			// Don't defer close - let gotgbot handle it after sending
+
 			fileInputMedia := gotgbot.InputFileByReader(
 				filepath.Base(format.FilePath),
 				fileObj,
@@ -176,7 +219,6 @@ func SendFormats(
 			if format.ThumbnailFilePath != "" {
 				thumbObj, err := os.Open(format.ThumbnailFilePath)
 				if err == nil {
-					// Don't defer close - let gotgbot handle it
 					thumbInputMedia = gotgbot.InputFileByReader(
 						filepath.Base(format.ThumbnailFilePath),
 						thumbObj,
@@ -201,30 +243,14 @@ func SendFormats(
 				},
 			)
 		}
-		
+
 		if err != nil {
 			return nil, fmt.Errorf("failed to send video: %w", err)
 		}
 
-		// Store caption in cache if it exists
+		// Store caption in cache tied to sent message ID
 		if media.Caption != "" && msg != nil {
 			storeCaption(msg.MessageId, media.Caption)
-		}
-		
-		// Update keyboard with actual message ID for caption button
-		if media.Caption != "" && msg != nil && len(keyboard) > 1 {
-			keyboard[1][0].CallbackData = fmt.Sprintf("caption:get:%d", msg.MessageId)
-			_, _, err = bot.EditMessageReplyMarkup(
-				&gotgbot.EditMessageReplyMarkupOpts{
-					ChatId:      chatID,
-					MessageId:   msg.MessageId,
-					ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
-				},
-			)
-			if err != nil {
-				// Log error but don't fail - caption button might not work but media is sent
-				logger.L.Warnf("Failed to update caption button callback data: %v", err)
-			}
 		}
 
 		if options.Delete && ctx.Message != nil {
@@ -315,100 +341,71 @@ func SendFormats(
 			}
 
 			for _, chunk := range batches {
-			var inputMediaList []gotgbot.InputMedia
-			for i, f := range chunk {
-				var caption string
-				// Add carousel caption to first item of each batch
-				if i == 0 {
-					caption = carouselCaption
+				var inputMediaList []gotgbot.InputMedia
+				for i, f := range chunk {
+					var caption string
+					// Add carousel caption to first item of each batch
+					if i == 0 {
+						caption = carouselCaption
+					}
+					inputMedia, err := f.Format.GetInputMedia(
+						f.FilePath, f.ThumbnailFilePath,
+						caption, options.IsSpoiler,
+					)
+					if err != nil {
+						return nil, fmt.Errorf("failed to get input media: %w", err)
+					}
+					inputMediaList = append(inputMediaList, inputMedia)
 				}
-				inputMedia, err := f.Format.GetInputMedia(
-					f.FilePath, f.ThumbnailFilePath,
-					caption, options.IsSpoiler,
+
+				util.SendMediaAction(bot, chatID, chunk[0].Format.Type)
+
+				msgs, err := bot.SendMediaGroup(
+					chatID,
+					inputMediaList,
+					messageOptions,
 				)
+
+				// Store caption for first message if caption exists
+				if err == nil && len(msgs) > 0 && media.Caption != "" {
+					storeCaption(msgs[0].MessageId, media.Caption)
+				}
+
 				if err != nil {
-					return nil, fmt.Errorf("failed to get input media: %w", err)
-				}
-				inputMediaList = append(inputMediaList, inputMedia)
-			}
+					// If error is "Request Entity Too Large", try splitting this batch further
+					errStr := strings.ToLower(err.Error())
+					if strings.Contains(errStr, "entity too large") || strings.Contains(errStr, "413") || strings.Contains(errStr, "request entity too large") {
+						if len(chunk) > 1 {
+							half := len(chunk) / 2
+							firstHalf := chunk[:half]
+							secondHalf := chunk[half:]
 
-			util.SendMediaAction(bot, chatID, chunk[0].Format.Type)
+							sentMsgs1, err1 := sendMediaGroupBatch(bot, chatID, firstHalf, carouselCaption, options.IsSpoiler, messageOptions, true)
+							if err1 != nil {
+								return nil, fmt.Errorf("failed to send split batch: %w", err1)
+							}
+							sentMessages = append(sentMessages, sentMsgs1...)
 
-			msgs, err := bot.SendMediaGroup(
-				chatID,
-				inputMediaList,
-				messageOptions,
-			)
-			
-			// Store caption and add caption button to first message if caption exists
-			if err == nil && len(msgs) > 0 && media.Caption != "" {
-				storeCaption(msgs[0].MessageId, media.Caption)
-				
-				// Add caption button to first message
-				localizer := localization.New(chat.Language)
-				getCaptionButton := localizer.T(&i18n.LocalizeConfig{
-					MessageID: localization.GetCaptionButton.ID,
-				})
-				keyboard := [][]gotgbot.InlineKeyboardButton{
-					{
-						{
-							Text:         getCaptionButton,
-							CallbackData: fmt.Sprintf("caption:get:%d", msgs[0].MessageId),
-						},
-					},
-				}
-				
-				_, _, editErr := bot.EditMessageReplyMarkup(
-					&gotgbot.EditMessageReplyMarkupOpts{
-						ChatId:      chatID,
-						MessageId:   msgs[0].MessageId,
-						ReplyMarkup: gotgbot.InlineKeyboardMarkup{InlineKeyboard: keyboard},
-					},
-				)
-				if editErr != nil {
-					logger.L.Warnf("Failed to add caption button to media group: %v", editErr)
-				}
-			}
-			
-			if err != nil {
-				// If error is "Request Entity Too Large", try splitting this batch further
-				errStr := strings.ToLower(err.Error())
-				if strings.Contains(errStr, "entity too large") || strings.Contains(errStr, "413") || strings.Contains(errStr, "request entity too large") {
-					// Split this batch in half and retry recursively
-					if len(chunk) > 1 {
-						half := len(chunk) / 2
-						firstHalf := chunk[:half]
-						secondHalf := chunk[half:]
-
-						// Send first half with caption
-						sentMsgs1, err1 := sendMediaGroupBatch(bot, chatID, firstHalf, carouselCaption, options.IsSpoiler, messageOptions, true)
-						if err1 != nil {
-							return nil, fmt.Errorf("failed to send split batch: %w", err1)
+							sentMsgs2, err2 := sendMediaGroupBatch(bot, chatID, secondHalf, carouselCaption, options.IsSpoiler, messageOptions, true)
+							if err2 != nil {
+								return nil, fmt.Errorf("failed to send split batch: %w", err2)
+							}
+							sentMessages = append(sentMessages, sentMsgs2...)
+							continue
 						}
-						sentMessages = append(sentMessages, sentMsgs1...)
-
-						// Send second half with caption
-						sentMsgs2, err2 := sendMediaGroupBatch(bot, chatID, secondHalf, carouselCaption, options.IsSpoiler, messageOptions, true)
-						if err2 != nil {
-							return nil, fmt.Errorf("failed to send split batch: %w", err2)
-						}
-						sentMessages = append(sentMessages, sentMsgs2...)
-						continue
 					}
+					return nil, fmt.Errorf("failed to send media group: %w", err)
 				}
-				return nil, fmt.Errorf("failed to send media group: %w", err)
-			}
 
-			// delete original messages if needed
-			if options.Delete {
-				go func(messages []gotgbot.Message) {
-					for _, m := range messages {
-						m.Delete(bot, nil)
-					}
-				}(msgs)
-			}
+				if options.Delete {
+					go func(messages []gotgbot.Message) {
+						for _, m := range messages {
+							m.Delete(bot, nil)
+						}
+					}(msgs)
+				}
 
-			sentMessages = append(sentMessages, msgs...)
+				sentMessages = append(sentMessages, msgs...)
 			}
 		}
 	}
