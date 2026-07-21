@@ -25,8 +25,8 @@ type SongResult struct {
 }
 
 var (
-	scClientIDCache  string
-	scClientIDExpiry time.Time
+	scClientIDCache   string
+	scClientIDExpiry  time.Time
 	scClientIDPattern = regexp.MustCompile(`"clientId"\s*:\s*"([0-9a-zA-Z]{32})"`)
 )
 
@@ -89,36 +89,41 @@ func buildSCQueries(raw string) []string {
 	seen := make(map[string]bool)
 
 	add := func(q string) {
-		q = strings.TrimSpace(q)
+		// Clean up leading/trailing spaces and multiple consecutive spaces
+		q = strings.Join(strings.Fields(q), " ")
 		if q != "" && len(q) >= 2 && !seen[q] {
 			seen[q] = true
 			list = append(list, q)
 		}
 	}
 
-	// 1. Raw search string
+	// 1. Raw string
 	add(raw)
 
-	// 2. Extract Title part if formatted as "Artist - Title" or "Artist-Title"
-	titlePart := raw
+	// 2. Replace hyphens with spaces (e.g., "Artist - Title" -> "Artist Title")
+	noHyphen := strings.ReplaceAll(raw, "-", " ")
+	add(noHyphen)
+
+	// 3. Strip parentheses / brackets
+	reParens := regexp.MustCompile(`\([^)]*\)|\[[^\]]*\]`)
+	noParens := reParens.ReplaceAllString(raw, "")
+	add(noParens)
+
+	// 4. Strip parentheses AND replace hyphens with spaces
+	add(reParens.ReplaceAllString(noHyphen, ""))
+
+	// 5. Title-only fallback if hyphen existed
 	if strings.Contains(raw, "-") {
 		parts := strings.SplitN(raw, "-", 2)
-		titlePart = parts[1]
-		add(titlePart)
+		if len(parts) == 2 {
+			add(parts[1])
+			add(reParens.ReplaceAllString(parts[1], ""))
+		}
 	}
 
-	// 3. Strip parentheses / brackets (e.g., "(Slowed & Reverb Version)")
-	reParens := regexp.MustCompile(`\([^)]*\)|\[[^\]]*\]`)
-	noParensTitle := reParens.ReplaceAllString(titlePart, "")
-	add(noParensTitle)
-
-	// 4. Strip .mp3 extensions from social handles/titles
-	noMp3Title := strings.ReplaceAll(noParensTitle, ".mp3", "")
-	add(noMp3Title)
-
-	// 5. Replace special symbols with spaces
-	clean := strings.ReplaceAll(noMp3Title, "_", " ")
-	clean = strings.ReplaceAll(clean, ".", " ")
+	// 6. Clean .mp3 and special punctuation
+	clean := strings.ReplaceAll(noParens, ".mp3", "")
+	clean = strings.ReplaceAll(clean, "_", " ")
 	add(clean)
 
 	return list
