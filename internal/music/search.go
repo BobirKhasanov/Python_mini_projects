@@ -30,25 +30,26 @@ var (
 	scClientIDPattern = regexp.MustCompile(`"clientId"\s*:\s*"([0-9a-zA-Z]{32})"`)
 )
 
-// SearchSong searches strictly on SoundCloud using yt-dlp with progressive query fallbacks.
+// SearchSong searches strictly on SoundCloud, fetching top matches and picking full-length songs.
 func SearchSong(rawQuery string) ([]*SongResult, error) {
 	queries := buildSCQueries(rawQuery)
 
 	for _, q := range queries {
-		results, err := searchSoundCloud(q)
+		results, err := searchSoundCloud(q, rawQuery)
 		if err == nil && len(results) > 0 {
-			logger.L.Infof("SoundCloud search succeeded with query %q (original: %q)", q, rawQuery)
+			logger.L.Infof("SoundCloud search succeeded with query %q (found %d full tracks)", q, len(results))
 			return results, nil
 		}
 	}
 
-	return nil, fmt.Errorf("no soundcloud results found for %q", rawQuery)
+	return nil, fmt.Errorf("no suitable soundcloud results found for %q", rawQuery)
 }
 
-// searchSoundCloud executes yt-dlp scsearch1:
-func searchSoundCloud(query string) ([]*SongResult, error) {
+// searchSoundCloud executes yt-dlp scsearch5: to fetch up to 5 tracks and filter out snippets/remixes
+func searchSoundCloud(query string, rawQuery string) ([]*SongResult, error) {
+	// Request top 5 results to evaluate full songs vs short edits
 	cmd := exec.Command("yt-dlp",
-		"scsearch1:"+query,
+		"scsearch5:"+query,
 		"--dump-json",
 		"--no-playlist",
 		"--skip-download",
@@ -61,26 +62,52 @@ func searchSoundCloud(query string) ([]*SongResult, error) {
 		return nil, fmt.Errorf("zero soundcloud results or search failed for %q", query)
 	}
 
-	var item struct {
-		Title    string  `json:"title"`
-		Uploader string  `json:"uploader"`
-		Duration float64 `json:"duration"`
-		Webpage  string  `json:"webpage_url"`
-	}
+	decoder := json.NewDecoder(&out)
+	var candidates []*SongResult
 
-	if err := json.NewDecoder(&out).Decode(&item); err != nil || item.Webpage == "" {
-		return nil, fmt.Errorf("failed to parse soundcloud result")
-	}
+	rawLower := strings.ToLower(rawQuery)
+	wantsSlowed := strings.Contains(rawLower, "slowed") || strings.Contains(rawLower, "reverb")
 
-	return []*SongResult{
-		{
+	for decoder.More() {
+		var item struct {
+			Title    string  `json:"title"`
+			Uploader string  `json:"uploader"`
+			Duration float64 `json:"duration"`
+			Webpage  string  `json:"webpage_url"`
+		}
+
+		if err := decoder.Decode(&item); err != nil || item.Webpage == "" {
+			continue
+		}
+
+		// 1. Skip short previews/snippets (< 60 seconds)
+		if item.Duration < 60 {
+			logger.L.Debugf("Skipping SC track %q: duration too short (%.0fs)", item.Title, item.Duration)
+			continue
+		}
+
+		titleLower := strings.ToLower(item.Title)
+
+		// 2. Unless requested, avoid slowed/reverb edits if looking for full official tracks
+		if !wantsSlowed && (strings.Contains(titleLower, "slowed") || strings.Contains(titleLower, "reverb") || strings.Contains(titleLower, "nightcore")) {
+			logger.L.Debugf("Skipping modified track %q for clean query %q", item.Title, rawQuery)
+			continue
+		}
+
+		candidates = append(candidates, &SongResult{
 			Title:    item.Title,
 			Artist:   item.Uploader,
 			Duration: FormatDuration(int(item.Duration)),
 			URL:      item.Webpage,
 			Source:   "soundcloud",
-		},
-	}, nil
+		})
+	}
+
+	if len(candidates) == 0 {
+		return nil, fmt.Errorf("no full-length tracks found in search results")
+	}
+
+	return candidates, nil
 }
 
 // buildSCQueries generates cleaned query variations for SoundCloud keyword matching
@@ -89,7 +116,6 @@ func buildSCQueries(raw string) []string {
 	seen := make(map[string]bool)
 
 	add := func(q string) {
-		// Clean up leading/trailing spaces and multiple consecutive spaces
 		q = strings.Join(strings.Fields(q), " ")
 		if q != "" && len(q) >= 2 && !seen[q] {
 			seen[q] = true
