@@ -1,69 +1,37 @@
-package music
-
-import (
-	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
-	"net/url"
-	"regexp"
-	"strings"
-	"time"
-
-	"github.com/govdbot/govd/internal/logger"
-)
-
-// SongResult holds metadata for a found song.
-type SongResult struct {
-	Title    string
-	Artist   string
-	Duration string
-	URL      string
-	Source   string // "soundcloud"
-}
-
-var (
-	scClientIDCache   string
-	scClientIDExpiry  time.Time
-	scClientIDPattern = regexp.MustCompile(`"clientId"\s*:\s*"([0-9a-zA-Z]{32})"`)
-)
-
-// GetSoundCloudClientID fetches or returns a cached valid client_id from soundcloud.com
-func GetSoundCloudClientID() (string, error) {
-	if scClientIDCache != "" && time.Now().Before(scClientIDExpiry) {
-		return scClientIDCache, nil
-	}
-
-	client := &http.Client{Timeout: 10 * time.Second}
-	req, err := http.NewRequest("GET", "https://soundcloud.com", nil)
-	if err != nil {
-		return "", fmt.Errorf("failed to create request: %w", err)
-	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("failed to fetch soundcloud home: %w", err)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", fmt.Errorf("failed to read home body: %w", err)
-	}
-
-	matches := scClientIDPattern.FindSubmatch(body)
-	if len(matches) < 2 {
-		return "", fmt.Errorf("could not find client_id on soundcloud homepage")
-	}
-
-	scClientIDCache = string(matches[1])
-	scClientIDExpiry = time.Now().Add(2 * time.Hour)
-	return scClientIDCache, nil
-}
-
-// SearchSong searches for a song on SoundCloud using native API
+// SearchSong searches for a song on SoundCloud using native API with query fallback
 func SearchSong(query string) ([]*SongResult, error) {
+	// Try original search query first
+	results, err := performSCSearch(query)
+	if err == nil && len(results) > 0 {
+		return results, nil
+	}
+
+	// Fallback 1: Clean query (remove special characters like '.' in S.T.A.Y.)
+	cleanedQuery := cleanQuery(query)
+	if cleanedQuery != query {
+		results, err = performSCSearch(cleanedQuery)
+		if err == nil && len(results) > 0 {
+			return results, nil
+		}
+	}
+
+	// Fallback 2: If query contains artist and title (e.g. "studiojenna - No Lie x..."),
+	// strip known channel/artist prefixes or search title only.
+	if strings.Contains(query, "-") {
+		parts := strings.SplitN(query, "-", 2)
+		if len(parts) == 2 {
+			titleOnly := strings.TrimSpace(parts[1])
+			results, err = performSCSearch(titleOnly)
+			if err == nil && len(results) > 0 {
+				return results, nil
+			}
+		}
+	}
+
+	return nil, fmt.Errorf("no soundcloud results found for %q", query)
+}
+
+func performSCSearch(query string) ([]*SongResult, error) {
 	clientID, err := GetSoundCloudClientID()
 	if err != nil {
 		return nil, fmt.Errorf("failed to get client id: %w", err)
@@ -93,7 +61,7 @@ func SearchSong(query string) ([]*SongResult, error) {
 		Collection []struct {
 			PermalinkURL string `json:"permalink_url"`
 			Title        string `json:"title"`
-			Duration     int    `json:"duration"` // in milliseconds
+			Duration     int    `json:"duration"`
 			User         struct {
 				Username string `json:"username"`
 			} `json:"user"`
@@ -120,118 +88,11 @@ func SearchSong(query string) ([]*SongResult, error) {
 		})
 	}
 
-	if len(results) == 0 {
-		return nil, fmt.Errorf("no soundcloud results found")
-	}
-
-	logger.L.Infof("SoundCloud search found %d results for %q", len(results), query)
 	return results, nil
 }
 
-// GetSongDownloadURL fetches direct progressive MP3 link using native SoundCloud API
-func GetSongDownloadURL(songURL string) (string, error) {
-	clientID, err := GetSoundCloudClientID()
-	if err != nil {
-		return "", err
-	}
-
-	client := &http.Client{Timeout: 10 * time.Second}
-
-	// 1. Resolve webpage URL to track object
-	resolveURL := fmt.Sprintf("https://api-v2.soundcloud.com/resolve?url=%s&client_id=%s",
-		url.QueryEscape(songURL), clientID)
-
-	req, err := http.NewRequest("GET", resolveURL, nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("resolve track failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	var trackObj struct {
-		Media struct {
-			Transcodings []struct {
-				URL    string `json:"url"`
-				Preset string `json:"preset"`
-				Format struct {
-					Protocol string `json:"protocol"`
-				} `json:"format"`
-			} `json:"transcodings"`
-		} `json:"media"`
-	}
-
-	if err := json.NewDecoder(resp.Body).Decode(&trackObj); err != nil {
-		return "", fmt.Errorf("failed to decode track info: %w", err)
-	}
-
-	var targetTranscodingURL string
-	for _, tc := range trackObj.Media.Transcodings {
-		if strings.HasPrefix(tc.Preset, "mp3") && tc.Format.Protocol == "progressive" {
-			targetTranscodingURL = tc.URL
-			break
-		}
-	}
-
-	if targetTranscodingURL == "" {
-		return "", fmt.Errorf("no progressive mp3 stream available for this track")
-	}
-
-	// 2. Fetch direct CDN stream URL
-	streamReqURL := fmt.Sprintf("%s?client_id=%s", targetTranscodingURL, clientID)
-	req2, err := http.NewRequest("GET", streamReqURL, nil)
-	if err != nil {
-		return "", err
-	}
-	req2.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-
-	resp2, err := client.Do(req2)
-	if err != nil {
-		return "", fmt.Errorf("failed to fetch stream URL: %w", err)
-	}
-	defer resp2.Body.Close()
-
-	var streamObj struct {
-		URL string `json:"url"`
-	}
-
-	if err := json.NewDecoder(resp2.Body).Decode(&streamObj); err != nil {
-		return "", fmt.Errorf("failed to decode stream url: %w", err)
-	}
-
-	if streamObj.URL == "" || strings.Contains(streamObj.URL, "preview-media") {
-		return "", fmt.Errorf("track is paid/preview restricted")
-	}
-
-	return streamObj.URL, nil
-}
-
-// FormatDuration converts seconds to MM:SS or HH:MM:SS
-func FormatDuration(seconds int) string {
-	hours := seconds / 3600
-	minutes := (seconds % 3600) / 60
-	secs := seconds % 60
-
-	if hours > 0 {
-		return fmt.Sprintf("%d:%02d:%02d", hours, minutes, secs)
-	}
-	return fmt.Sprintf("%d:%02d", minutes, secs)
-}
-
-// extractVideoIDFromPage extracts video ID (kept for fastsaverapi.go compatibility)
-func extractVideoIDFromPage(html string) string {
-	startIdx := strings.Index(html, `"videoId":"`)
-	if startIdx == -1 {
-		return ""
-	}
-	startIdx += len(`"videoId":"`)
-	endIdx := strings.Index(html[startIdx:], `"`)
-	if endIdx == -1 {
-		return ""
-	}
-	return html[startIdx : startIdx+endIdx]
+// cleanQuery removes dots and extra symbols that break SoundCloud keyword matching
+func cleanQuery(q string) string {
+	q = strings.ReplaceAll(q, ".", " ")
+	return strings.Join(strings.Fields(q), " ")
 }
