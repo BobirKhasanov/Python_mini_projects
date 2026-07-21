@@ -193,30 +193,31 @@ func buildSCQueries(raw string) []string {
 		}
 	}
 
-	// 1. Raw string as-is
+	// 1. Raw string
 	add(raw)
 
-	// 2. Replace hyphens with spaces (e.g., "Uzeyir Mehdizade - Mene Gel" -> "Uzeyir Mehdizade Mene Gel")
+	// 2. Replace hyphens with spaces ("Uzeyir Mehdizade - Mene Gel" -> "Uzeyir Mehdizade Mene Gel")
 	noHyphen := strings.ReplaceAll(raw, "-", " ")
 	add(noHyphen)
 
-	// 3. Lowercase space-normalized query (Essential for older/regional SoundCloud uploads)
+	// 3. LOWERCASE version of full artist + song name (Crucial for SoundCloud)
 	add(strings.ToLower(noHyphen))
 
 	// 4. Strip parentheses / brackets
 	reParens := regexp.MustCompile(`\([^)]*\)|\[[^\]]*\]`)
 	noParens := reParens.ReplaceAllString(raw, "")
 	add(noParens)
+
+	// 5. Lowercase without parentheses
 	add(strings.ToLower(reParens.ReplaceAllString(noHyphen, "")))
 
-	// 5. Clean .mp3 and special punctuation
+	// 6. Clean .mp3 and special punctuation
 	clean := strings.ReplaceAll(noParens, ".mp3", "")
 	clean = strings.ReplaceAll(clean, "_", " ")
 	add(clean)
 
 	return list
 }
-
 // GetSoundCloudClientID fetches or returns a cached valid client_id from soundcloud.com
 func GetSoundCloudClientID() (string, error) {
 	if scClientIDCache != "" && time.Now().Before(scClientIDExpiry) {
