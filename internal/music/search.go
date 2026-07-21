@@ -67,12 +67,12 @@ func SearchSong(rawQuery string) ([]*SongResult, error) {
 	queriesToTry := buildQueryFallbacks(rawQuery)
 
 	for _, q := range queriesToTry {
-		if q == "" {
+		if strings.TrimSpace(q) == "" {
 			continue
 		}
 		results, err := performSCSearch(q)
 		if err == nil && len(results) > 0 {
-			logger.L.Infof("SoundCloud search succeeded with query: %q (original: %q)", q, rawQuery)
+			logger.L.Infof("SoundCloud search succeeded with query %q (original: %q)", q, rawQuery)
 			return results, nil
 		}
 	}
@@ -87,7 +87,7 @@ func buildQueryFallbacks(rawQuery string) []string {
 
 	add := func(q string) {
 		q = strings.TrimSpace(q)
-		if q != "" && len(q) > 2 && !seen[q] {
+		if q != "" && len(q) >= 2 && !seen[q] {
 			seen[q] = true
 			list = append(list, q)
 		}
@@ -96,40 +96,47 @@ func buildQueryFallbacks(rawQuery string) []string {
 	// 1. Direct query
 	add(rawQuery)
 
-	// 2. Extract Title if format is "Artist - Title"
+	// 2. Extract Title if format is "Artist - Title" or "Artist-Title"
 	titlePart := rawQuery
+	artistPart := ""
 	if strings.Contains(rawQuery, " - ") {
 		parts := strings.SplitN(rawQuery, " - ", 2)
+		artistPart = parts[0]
 		titlePart = parts[1]
-		add(titlePart)
 	} else if strings.Contains(rawQuery, "-") {
 		parts := strings.SplitN(rawQuery, "-", 2)
+		artistPart = parts[0]
 		titlePart = parts[1]
+	}
+
+	if titlePart != rawQuery {
 		add(titlePart)
 	}
 
-	// 3. Remove common Instagram handle extensions (.mp3, .wav)
-	cleanedRaw := regexp.MustCompile(`(?i)\.(mp3|wav|audio)`).ReplaceAllString(rawQuery, "")
-	cleanedTitle := regexp.MustCompile(`(?i)\.(mp3|wav|audio)`).ReplaceAllString(titlePart, "")
+	// 3. Strip parentheses & brackets (e.g. "(Slowed & Reverb Version)")
+	reParens := regexp.MustCompile(`\([^)]*\)|\[[^\]]*\]`)
+	noParensRaw := reParens.ReplaceAllString(rawQuery, "")
+	noParensTitle := reParens.ReplaceAllString(titlePart, "")
 
-	add(cleanedRaw)
-	add(cleanedTitle)
-
-	// 4. Strip parentheses/brackets content like "(Slowed & Reverb Version)", "(Slowed)", "[TikTok]"
-	noParensTitle := regexp.MustCompile(`\([^)]*\)|\[[^\]]*\]`).ReplaceAllString(cleanedTitle, "")
+	add(noParensRaw)
 	add(noParensTitle)
 
-	// 5. Clean punctuation entirely
-	add(cleanPunctuation(noParensTitle))
-	add(cleanPunctuation(cleanedTitle))
+	// 4. Remove .mp3 / .wav inside query names (e.g. "daniel.mp3")
+	noMp3Raw := strings.ReplaceAll(noParensRaw, ".mp3", "")
+	noMp3Title := strings.ReplaceAll(noParensTitle, ".mp3", "")
 
-	// 6. Handle mashups ("Song A x Song B") -> try searching primary song only
-	if strings.Contains(noParensTitle, " x ") || strings.Contains(noParensTitle, " X ") {
-		parts := regexp.MustCompile(`(?i)\s+x\s+`).Split(noParensTitle, 2)
-		if len(parts) > 0 {
-			add(parts[0])
-		}
+	add(noMp3Raw)
+	add(noMp3Title)
+
+	// 5. If artist had .mp3 (e.g. "daniel.mp3 - 3 am walk"), try "daniel 3 am walk"
+	if artistPart != "" {
+		cleanArtist := strings.ReplaceAll(artistPart, ".mp3", "")
+		add(cleanArtist + " " + noParensTitle)
 	}
+
+	// 6. Clean punctuation entirely
+	add(cleanPunctuation(noParensTitle))
+	add(cleanPunctuation(noParensRaw))
 
 	return list
 }
@@ -207,6 +214,7 @@ func cleanPunctuation(q string) string {
 	q = strings.ReplaceAll(q, "]", " ")
 	q = strings.ReplaceAll(q, "_", " ")
 	q = strings.ReplaceAll(q, "-", " ")
+	q = strings.ReplaceAll(q, "&", " ")
 	return strings.Join(strings.Fields(q), " ")
 }
 
