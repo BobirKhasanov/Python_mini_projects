@@ -11,44 +11,6 @@ import (
 
 const soundcloudSearchLimit = 5
 
-type SongResult struct {
-	Title    string
-	Artist   string
-	Duration string
-	URL      string
-	Source   string // "youtube", "soundcloud", etc.
-}
-
-// SearchSong searches for a song on SoundCloud.
-func SearchSong(query string) ([]*SongResult, error) {
-	results, err := searchSoundCloud(query)
-	if err != nil {
-		return nil, fmt.Errorf("no results found: %w", err)
-	}
-	if len(results) == 0 {
-		return nil, fmt.Errorf("no results found")
-	}
-	return results, nil
-}
-
-// GetSongDownloadURL gets the download URL for a song
-func GetSongDownloadURL(songURL string) (string, error) {
-	// Use yt-dlp or similar to get direct download URL
-	// For now, return the original URL
-	return songURL, nil
-}
-
-// FormatDuration formats duration in seconds to MM:SS or HH:MM:SS
-func FormatDuration(seconds int) string {
-	hours := seconds / 3600
-	minutes := (seconds % 3600) / 60
-	secs := seconds % 60
-	if hours > 0 {
-		return fmt.Sprintf("%d:%02d:%02d", hours, minutes, secs)
-	}
-	return fmt.Sprintf("%d:%02d", minutes, secs)
-}
-
 // searchSoundCloud searches SoundCloud using yt-dlp (scsearch) and returns song results.
 func searchSoundCloud(query string) ([]*SongResult, error) {
 	searchQuery := fmt.Sprintf("scsearch%d:%s", soundcloudSearchLimit, query)
