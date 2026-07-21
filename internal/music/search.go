@@ -2,6 +2,7 @@ package music
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/govdbot/govd/internal/logger"
 )
@@ -22,4 +23,30 @@ func SearchSong(query string) ([]*SongResult, error) {
 // GetSongDownloadURL gets the download URL for a song.
 func GetSongDownloadURL(songURL string) (string, error) {
 	return songURL, nil
+}
+
+// FormatDuration formats duration in seconds to MM:SS or HH:MM:SS
+func FormatDuration(seconds int) string {
+	hours := seconds / 3600
+	minutes := (seconds % 3600) / 60
+	secs := seconds % 60
+
+	if hours > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", hours, minutes, secs)
+	}
+	return fmt.Sprintf("%d:%02d", minutes, secs)
+}
+
+// extractVideoIDFromPage extracts video ID (kept for fastsaverapi.go compatibility)
+func extractVideoIDFromPage(html string) string {
+	startIdx := strings.Index(html, `"videoId":"`)
+	if startIdx == -1 {
+		return ""
+	}
+	startIdx += len(`"videoId":"`)
+	endIdx := strings.Index(html[startIdx:], `"`)
+	if endIdx == -1 {
+		return ""
+	}
+	return html[startIdx : startIdx+endIdx]
 }
