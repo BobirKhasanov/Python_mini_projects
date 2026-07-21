@@ -62,47 +62,76 @@ func GetSoundCloudClientID() (string, error) {
 	return scClientIDCache, nil
 }
 
-// SearchSong searches for a song on SoundCloud using native API with aggressive fallbacks
-func SearchSong(query string) ([]*SongResult, error) {
-	// 1. Try original search query
-	results, err := performSCSearch(query)
-	if err == nil && len(results) > 0 {
-		return results, nil
-	}
+// SearchSong searches for a song on SoundCloud using native API with multi-stage fallback
+func SearchSong(rawQuery string) ([]*SongResult, error) {
+	queriesToTry := buildQueryFallbacks(rawQuery)
 
-	// 2. If query contains a dash ("Artist - Title" or "Artist-Title"), split and search title only
-	if strings.Contains(query, "-") {
-		parts := strings.SplitN(query, "-", 2)
-		if len(parts) == 2 {
-			titleOnly := strings.TrimSpace(parts[1])
-			if titleOnly != "" {
-				results, err = performSCSearch(titleOnly)
-				if err == nil && len(results) > 0 {
-					return results, nil
-				}
-
-				// Try cleaned title only
-				cleanedTitle := cleanQuery(titleOnly)
-				if cleanedTitle != titleOnly {
-					results, err = performSCSearch(cleanedTitle)
-					if err == nil && len(results) > 0 {
-						return results, nil
-					}
-				}
-			}
+	for _, q := range queriesToTry {
+		if q == "" {
+			continue
 		}
-	}
-
-	// 3. Fallback: Clean entire query (remove dots/special characters)
-	cleanedQuery := cleanQuery(query)
-	if cleanedQuery != query {
-		results, err = performSCSearch(cleanedQuery)
+		results, err := performSCSearch(q)
 		if err == nil && len(results) > 0 {
+			logger.L.Infof("SoundCloud search succeeded with query: %q (original: %q)", q, rawQuery)
 			return results, nil
 		}
 	}
 
-	return nil, fmt.Errorf("no soundcloud results found for %q", query)
+	return nil, fmt.Errorf("no soundcloud results found for %q", rawQuery)
+}
+
+// buildQueryFallbacks generates prioritized query variations to maximize matches
+func buildQueryFallbacks(rawQuery string) []string {
+	var list []string
+	seen := make(map[string]bool)
+
+	add := func(q string) {
+		q = strings.TrimSpace(q)
+		if q != "" && !seen[q] {
+			seen[q] = true
+			list = append(list, q)
+		}
+	}
+
+	// 1. Direct query
+	add(rawQuery)
+
+	// 2. Title-only (if "Artist - Title")
+	if strings.Contains(rawQuery, "-") {
+		parts := strings.SplitN(rawQuery, "-", 2)
+		if len(parts) == 2 {
+			add(parts[1])
+		}
+	}
+
+	// 3. Remove punctuation / dots / parentheses
+	cleaned := cleanQuery(rawQuery)
+	add(cleaned)
+
+	// 4. Title-only + cleaned
+	if strings.Contains(rawQuery, "-") {
+		parts := strings.SplitN(rawQuery, "-", 2)
+		if len(parts) == 2 {
+			add(cleanQuery(parts[1]))
+		}
+	}
+
+	// 5. If mashup with 'x' or 'X', try searching primary song name
+	if strings.Contains(rawQuery, " x ") || strings.Contains(rawQuery, " X ") {
+		parts := regexp.MustCompile(`(?i)\s+x\s+`).Split(rawQuery, 2)
+		if len(parts) == 2 {
+			// e.g. "studiojenna - No Lie" -> title part
+			if strings.Contains(parts[0], "-") {
+				subParts := strings.SplitN(parts[0], "-", 2)
+				add(subParts[1] + " " + parts[1])
+				add(subParts[1])
+			} else {
+				add(parts[0])
+			}
+		}
+	}
+
+	return list
 }
 
 func performSCSearch(query string) ([]*SongResult, error) {
@@ -162,16 +191,20 @@ func performSCSearch(query string) ([]*SongResult, error) {
 		})
 	}
 
-	if len(results) > 0 {
-		logger.L.Infof("SoundCloud search found %d results for %q", len(results), query)
+	if len(results) == 0 {
+		return nil, fmt.Errorf("zero results")
 	}
 
 	return results, nil
 }
 
-// cleanQuery removes dots and extra symbols that break SoundCloud keyword matching
+// cleanQuery removes parentheses, brackets, and extra dots
 func cleanQuery(q string) string {
 	q = strings.ReplaceAll(q, ".", " ")
+	q = strings.ReplaceAll(q, "(", " ")
+	q = strings.ReplaceAll(q, ")", " ")
+	q = strings.ReplaceAll(q, "[", " ")
+	q = strings.ReplaceAll(q, "]", " ")
 	return strings.Join(strings.Fields(q), " ")
 }
 
