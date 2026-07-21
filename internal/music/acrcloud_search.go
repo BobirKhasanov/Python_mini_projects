@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// searchSoundCloudForRecognizedSong searches SoundCloud using the artist and song title
+// searchSoundCloudForRecognizedSong uses native SoundCloud search
 func searchSoundCloudForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongResult, *SongResult, error) {
 	query := strings.TrimSpace(fmt.Sprintf("%s %s", recognizedSong.Artist, recognizedSong.Title))
 	if query == "" {
@@ -32,7 +32,7 @@ func searchSoundCloudForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongR
 	return results, results[0], nil
 }
 
-// RecognizeAndSearchWithACRCloud downloads the file and searches SoundCloud for variants
+// RecognizeAndSearchWithACRCloud downloads audio and finds variants via SoundCloud native API
 func RecognizeAndSearchWithACRCloud(fileURL string) ([]*SongResult, *SongResult, error) {
 	tmpDir := os.TempDir()
 	tmpFile := filepath.Join(tmpDir, fmt.Sprintf("rec_%d.tmp", time.Now().UnixNano()))
@@ -54,7 +54,6 @@ func RecognizeAndSearchWithACRCloud(fileURL string) ([]*SongResult, *SongResult,
 		return nil, nil, fmt.Errorf("failed to write temp file: %w", err)
 	}
 
-	// Calls the recognition function defined in your package
 	rec, err := RecognizeSong(tmpFile)
 	if err != nil || rec == nil {
 		return nil, nil, fmt.Errorf("audio recognition failed: %w", err)
