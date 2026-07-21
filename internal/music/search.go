@@ -87,7 +87,7 @@ func buildQueryFallbacks(rawQuery string) []string {
 
 	add := func(q string) {
 		q = strings.TrimSpace(q)
-		if q != "" && !seen[q] {
+		if q != "" && len(q) > 2 && !seen[q] {
 			seen[q] = true
 			list = append(list, q)
 		}
@@ -96,38 +96,38 @@ func buildQueryFallbacks(rawQuery string) []string {
 	// 1. Direct query
 	add(rawQuery)
 
-	// 2. Title-only (if "Artist - Title")
-	if strings.Contains(rawQuery, "-") {
+	// 2. Extract Title if format is "Artist - Title"
+	titlePart := rawQuery
+	if strings.Contains(rawQuery, " - ") {
+		parts := strings.SplitN(rawQuery, " - ", 2)
+		titlePart = parts[1]
+		add(titlePart)
+	} else if strings.Contains(rawQuery, "-") {
 		parts := strings.SplitN(rawQuery, "-", 2)
-		if len(parts) == 2 {
-			add(parts[1])
-		}
+		titlePart = parts[1]
+		add(titlePart)
 	}
 
-	// 3. Remove punctuation / dots / parentheses
-	cleaned := cleanQuery(rawQuery)
-	add(cleaned)
+	// 3. Remove common Instagram handle extensions (.mp3, .wav)
+	cleanedRaw := regexp.MustCompile(`(?i)\.(mp3|wav|audio)`).ReplaceAllString(rawQuery, "")
+	cleanedTitle := regexp.MustCompile(`(?i)\.(mp3|wav|audio)`).ReplaceAllString(titlePart, "")
 
-	// 4. Title-only + cleaned
-	if strings.Contains(rawQuery, "-") {
-		parts := strings.SplitN(rawQuery, "-", 2)
-		if len(parts) == 2 {
-			add(cleanQuery(parts[1]))
-		}
-	}
+	add(cleanedRaw)
+	add(cleanedTitle)
 
-	// 5. If mashup with 'x' or 'X', try searching primary song name
-	if strings.Contains(rawQuery, " x ") || strings.Contains(rawQuery, " X ") {
-		parts := regexp.MustCompile(`(?i)\s+x\s+`).Split(rawQuery, 2)
-		if len(parts) == 2 {
-			// e.g. "studiojenna - No Lie" -> title part
-			if strings.Contains(parts[0], "-") {
-				subParts := strings.SplitN(parts[0], "-", 2)
-				add(subParts[1] + " " + parts[1])
-				add(subParts[1])
-			} else {
-				add(parts[0])
-			}
+	// 4. Strip parentheses/brackets content like "(Slowed & Reverb Version)", "(Slowed)", "[TikTok]"
+	noParensTitle := regexp.MustCompile(`\([^)]*\)|\[[^\]]*\]`).ReplaceAllString(cleanedTitle, "")
+	add(noParensTitle)
+
+	// 5. Clean punctuation entirely
+	add(cleanPunctuation(noParensTitle))
+	add(cleanPunctuation(cleanedTitle))
+
+	// 6. Handle mashups ("Song A x Song B") -> try searching primary song only
+	if strings.Contains(noParensTitle, " x ") || strings.Contains(noParensTitle, " X ") {
+		parts := regexp.MustCompile(`(?i)\s+x\s+`).Split(noParensTitle, 2)
+		if len(parts) > 0 {
+			add(parts[0])
 		}
 	}
 
@@ -192,19 +192,21 @@ func performSCSearch(query string) ([]*SongResult, error) {
 	}
 
 	if len(results) == 0 {
-		return nil, fmt.Errorf("zero results")
+		return nil, fmt.Errorf("zero results for %q", query)
 	}
 
 	return results, nil
 }
 
-// cleanQuery removes parentheses, brackets, and extra dots
-func cleanQuery(q string) string {
+// cleanPunctuation strips out special characters while leaving spaces
+func cleanPunctuation(q string) string {
 	q = strings.ReplaceAll(q, ".", " ")
 	q = strings.ReplaceAll(q, "(", " ")
 	q = strings.ReplaceAll(q, ")", " ")
 	q = strings.ReplaceAll(q, "[", " ")
 	q = strings.ReplaceAll(q, "]", " ")
+	q = strings.ReplaceAll(q, "_", " ")
+	q = strings.ReplaceAll(q, "-", " ")
 	return strings.Join(strings.Fields(q), " ")
 }
 
