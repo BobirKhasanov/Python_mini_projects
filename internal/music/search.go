@@ -7,6 +7,15 @@ import (
 	"github.com/govdbot/govd/internal/logger"
 )
 
+// SongResult holds search result metadata for a song.
+type SongResult struct {
+	Title    string
+	Artist   string
+	Duration string
+	URL      string
+	Source   string // "youtube", "soundcloud", etc.
+}
+
 // SearchSong searches for a song on SoundCloud using yt-dlp/scsearch.
 func SearchSong(query string) ([]*SongResult, error) {
 	results, err := searchSoundCloud(query)
