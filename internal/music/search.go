@@ -30,14 +30,25 @@ var (
 	scClientIDPattern = regexp.MustCompile(`"clientId"\s*:\s*"([0-9a-zA-Z]{32})"`)
 )
 
-// SearchSong searches strictly on SoundCloud, fetching top matches and picking full-length songs.
+// SearchSong searches SoundCloud via yt-dlp first, falling back to Native API if needed.
 func SearchSong(rawQuery string) ([]*SongResult, error) {
 	queries := buildSCQueries(rawQuery)
 
+	// 1. Attempt searching via yt-dlp scsearch5:
 	for _, q := range queries {
 		results, err := searchSoundCloud(q, rawQuery)
 		if err == nil && len(results) > 0 {
 			logger.L.Infof("SoundCloud search succeeded with query %q (found %d full tracks)", q, len(results))
+			return results, nil
+		}
+	}
+
+	// 2. Fallback to Native SoundCloud v2 REST API search
+	logger.L.Warnf("yt-dlp search returned no results for %q, attempting native SoundCloud API search", rawQuery)
+	for _, q := range queries {
+		results, err := searchNativeSC(q)
+		if err == nil && len(results) > 0 {
+			logger.L.Infof("Native SoundCloud API search succeeded with query %q (found %d full tracks)", q, len(results))
 			return results, nil
 		}
 	}
@@ -47,7 +58,6 @@ func SearchSong(rawQuery string) ([]*SongResult, error) {
 
 // searchSoundCloud executes yt-dlp scsearch5: to fetch up to 5 tracks and filter out snippets/remixes
 func searchSoundCloud(query string, rawQuery string) ([]*SongResult, error) {
-	// Request top 5 results to evaluate full songs vs short edits
 	cmd := exec.Command("yt-dlp",
 		"scsearch5:"+query,
 		"--dump-json",
@@ -66,7 +76,7 @@ func searchSoundCloud(query string, rawQuery string) ([]*SongResult, error) {
 	var candidates []*SongResult
 
 	rawLower := strings.ToLower(rawQuery)
-	wantsSlowed := strings.Contains(rawLower, "slowed") || strings.Contains(rawLower, "reverb")
+	wantsSlowed := strings.Contains(rawLower, "slowed") || strings.Contains(rawLower, "reverb") || strings.Contains(rawLower, "nightcore")
 
 	for decoder.More() {
 		var item struct {
@@ -80,7 +90,7 @@ func searchSoundCloud(query string, rawQuery string) ([]*SongResult, error) {
 			continue
 		}
 
-		// 1. Skip short previews/snippets (< 60 seconds)
+		// Skip short previews/snippets (< 60 seconds)
 		if item.Duration < 60 {
 			logger.L.Debugf("Skipping SC track %q: duration too short (%.0fs)", item.Title, item.Duration)
 			continue
@@ -88,7 +98,7 @@ func searchSoundCloud(query string, rawQuery string) ([]*SongResult, error) {
 
 		titleLower := strings.ToLower(item.Title)
 
-		// 2. Unless requested, avoid slowed/reverb edits if looking for full official tracks
+		// Unless requested, avoid slowed/reverb edits
 		if !wantsSlowed && (strings.Contains(titleLower, "slowed") || strings.Contains(titleLower, "reverb") || strings.Contains(titleLower, "nightcore")) {
 			logger.L.Debugf("Skipping modified track %q for clean query %q", item.Title, rawQuery)
 			continue
@@ -110,6 +120,66 @@ func searchSoundCloud(query string, rawQuery string) ([]*SongResult, error) {
 	return candidates, nil
 }
 
+// searchNativeSC queries SoundCloud's v2 search API directly if yt-dlp returns no results
+func searchNativeSC(query string) ([]*SongResult, error) {
+	clientID, err := GetSoundCloudClientID()
+	if err != nil {
+		return nil, err
+	}
+
+	searchURL := fmt.Sprintf("https://api-v2.soundcloud.com/search/tracks?q=%s&client_id=%s&limit=5",
+		url.QueryEscape(query), clientID)
+
+	req, err := http.NewRequest("GET", searchURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	var searchResp struct {
+		Collection []struct {
+			Title        string `json:"title"`
+			Permalink    string `json:"permalink_url"`
+			FullDuration int    `json:"full_duration"` // ms
+			User         struct {
+				Username string `json:"username"`
+			} `json:"user"`
+		} `json:"collection"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&searchResp); err != nil {
+		return nil, err
+	}
+
+	var results []*SongResult
+	for _, item := range searchResp.Collection {
+		durSec := item.FullDuration / 1000
+		if durSec < 60 {
+			continue
+		}
+		results = append(results, &SongResult{
+			Title:    item.Title,
+			Artist:   item.User.Username,
+			Duration: FormatDuration(durSec),
+			URL:      item.Permalink,
+			Source:   "soundcloud",
+		})
+	}
+
+	if len(results) == 0 {
+		return nil, fmt.Errorf("no native sc results")
+	}
+
+	return results, nil
+}
+
 // buildSCQueries generates cleaned query variations for SoundCloud keyword matching
 func buildSCQueries(raw string) []string {
 	var list []string
@@ -123,31 +193,23 @@ func buildSCQueries(raw string) []string {
 		}
 	}
 
-	// 1. Raw string
+	// 1. Raw string as-is
 	add(raw)
 
-	// 2. Replace hyphens with spaces (e.g., "Artist - Title" -> "Artist Title")
+	// 2. Replace hyphens with spaces (e.g., "Uzeyir Mehdizade - Mene Gel" -> "Uzeyir Mehdizade Mene Gel")
 	noHyphen := strings.ReplaceAll(raw, "-", " ")
 	add(noHyphen)
 
-	// 3. Strip parentheses / brackets
+	// 3. Lowercase space-normalized query (Essential for older/regional SoundCloud uploads)
+	add(strings.ToLower(noHyphen))
+
+	// 4. Strip parentheses / brackets
 	reParens := regexp.MustCompile(`\([^)]*\)|\[[^\]]*\]`)
 	noParens := reParens.ReplaceAllString(raw, "")
 	add(noParens)
+	add(strings.ToLower(reParens.ReplaceAllString(noHyphen, "")))
 
-	// 4. Strip parentheses AND replace hyphens with spaces
-	add(reParens.ReplaceAllString(noHyphen, ""))
-
-	// 5. Title-only fallback if hyphen existed
-	if strings.Contains(raw, "-") {
-		parts := strings.SplitN(raw, "-", 2)
-		if len(parts) == 2 {
-			add(parts[1])
-			add(reParens.ReplaceAllString(parts[1], ""))
-		}
-	}
-
-	// 6. Clean .mp3 and special punctuation
+	// 5. Clean .mp3 and special punctuation
 	clean := strings.ReplaceAll(noParens, ".mp3", "")
 	clean = strings.ReplaceAll(clean, "_", " ")
 	add(clean)
@@ -198,7 +260,6 @@ func GetSongDownloadURL(songURL string) (string, error) {
 
 	client := &http.Client{Timeout: 10 * time.Second}
 
-	// 1. Resolve webpage URL to track object
 	resolveURL := fmt.Sprintf("https://api-v2.soundcloud.com/resolve?url=%s&client_id=%s",
 		url.QueryEscape(songURL), clientID)
 
@@ -242,7 +303,6 @@ func GetSongDownloadURL(songURL string) (string, error) {
 		return "", fmt.Errorf("no progressive mp3 stream available for this track")
 	}
 
-	// 2. Fetch direct CDN stream URL
 	streamReqURL := fmt.Sprintf("%s?client_id=%s", targetTranscodingURL, clientID)
 	req2, err := http.NewRequest("GET", streamReqURL, nil)
 	if err != nil {
@@ -283,7 +343,6 @@ func FormatDuration(seconds int) string {
 	return fmt.Sprintf("%d:%02d", minutes, secs)
 }
 
-// extractVideoIDFromPage extracts video ID (kept for fastsaverapi.go compatibility)
 func extractVideoIDFromPage(html string) string {
 	startIdx := strings.Index(html, `"videoId":"`)
 	if startIdx == -1 {
