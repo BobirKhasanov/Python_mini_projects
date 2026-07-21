@@ -23,8 +23,8 @@ type SongResult struct {
 }
 
 var (
-	scClientIDCache string
-	scClientIDExpiry time.Time
+	scClientIDCache   string
+	scClientIDExpiry  time.Time
 	scClientIDPattern = regexp.MustCompile(`"clientId"\s*:\s*"([0-9a-zA-Z]{32})"`)
 )
 
@@ -220,4 +220,18 @@ func FormatDuration(seconds int) string {
 		return fmt.Sprintf("%d:%02d:%02d", hours, minutes, secs)
 	}
 	return fmt.Sprintf("%d:%02d", minutes, secs)
+}
+
+// extractVideoIDFromPage extracts video ID (kept for fastsaverapi.go compatibility)
+func extractVideoIDFromPage(html string) string {
+	startIdx := strings.Index(html, `"videoId":"`)
+	if startIdx == -1 {
+		return ""
+	}
+	startIdx += len(`"videoId":"`)
+	endIdx := strings.Index(html[startIdx:], `"`)
+	if endIdx == -1 {
+		return ""
+	}
+	return html[startIdx : startIdx+endIdx]
 }
