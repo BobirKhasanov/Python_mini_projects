@@ -25,7 +25,7 @@ services:
         condition: service_started
 
   bgutil-pot:
-    image: brumik/bgutil-ytdlp-pot-provider:latest
+    image: brainicism/bgutil-ytdlp-pot-provider:latest
     container_name: bgutil-pot
     restart: unless-stopped
     networks:
