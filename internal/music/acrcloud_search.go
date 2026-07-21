@@ -33,39 +33,39 @@ func searchSoundCloudForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongR
 }
 
 // RecognizeAndSearchWithACRCloud downloads the file and searches SoundCloud for variants
-func RecognizeAndSearchWithACRCloud(fileURL string) ([]*SongResult, *SongResult, *RecognizedSong, error) {
+func RecognizeAndSearchWithACRCloud(fileURL string) ([]*SongResult, *SongResult, error) {
 	tmpDir := os.TempDir()
 	tmpFile := filepath.Join(tmpDir, fmt.Sprintf("rec_%d.tmp", time.Now().UnixNano()))
 	defer os.Remove(tmpFile)
 
 	resp, err := http.Get(fileURL)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("failed to download audio file: %w", err)
+		return nil, nil, fmt.Errorf("failed to download audio file: %w", err)
 	}
 	defer resp.Body.Close()
 
 	out, err := os.Create(tmpFile)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("failed to create temp file: %w", err)
+		return nil, nil, fmt.Errorf("failed to create temp file: %w", err)
 	}
 	_, err = io.Copy(out, resp.Body)
 	out.Close()
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("failed to write temp file: %w", err)
+		return nil, nil, fmt.Errorf("failed to write temp file: %w", err)
 	}
 
 	// Calls the recognition function defined in your package
 	rec, err := RecognizeSong(tmpFile)
 	if err != nil || rec == nil {
-		return nil, nil, nil, fmt.Errorf("audio recognition failed: %w", err)
+		return nil, nil, fmt.Errorf("audio recognition failed: %w", err)
 	}
 
 	variants, bestMatch, err := searchSoundCloudForRecognizedSong(rec)
 	if err != nil {
-		return nil, nil, rec, fmt.Errorf("failed to search soundcloud: %w", err)
+		return nil, nil, fmt.Errorf("failed to search soundcloud: %w", err)
 	}
 
-	return variants, bestMatch, rec, nil
+	return variants, bestMatch, nil
 }
 
 func extractKeywords(text string) []string {
