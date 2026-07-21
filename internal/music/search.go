@@ -62,33 +62,43 @@ func GetSoundCloudClientID() (string, error) {
 	return scClientIDCache, nil
 }
 
-// SearchSong searches for a song on SoundCloud using native API with query fallbacks
+// SearchSong searches for a song on SoundCloud using native API with aggressive fallbacks
 func SearchSong(query string) ([]*SongResult, error) {
-	// Try original search query first
+	// 1. Try original search query
 	results, err := performSCSearch(query)
 	if err == nil && len(results) > 0 {
 		return results, nil
 	}
 
-	// Fallback 1: Clean query (remove dots and extra punctuation like S.T.A.Y -> STAY)
+	// 2. If query contains a dash ("Artist - Title" or "Artist-Title"), split and search title only
+	if strings.Contains(query, "-") {
+		parts := strings.SplitN(query, "-", 2)
+		if len(parts) == 2 {
+			titleOnly := strings.TrimSpace(parts[1])
+			if titleOnly != "" {
+				results, err = performSCSearch(titleOnly)
+				if err == nil && len(results) > 0 {
+					return results, nil
+				}
+
+				// Try cleaned title only
+				cleanedTitle := cleanQuery(titleOnly)
+				if cleanedTitle != titleOnly {
+					results, err = performSCSearch(cleanedTitle)
+					if err == nil && len(results) > 0 {
+						return results, nil
+					}
+				}
+			}
+		}
+	}
+
+	// 3. Fallback: Clean entire query (remove dots/special characters)
 	cleanedQuery := cleanQuery(query)
 	if cleanedQuery != query {
 		results, err = performSCSearch(cleanedQuery)
 		if err == nil && len(results) > 0 {
 			return results, nil
-		}
-	}
-
-	// Fallback 2: If query contains artist and title (e.g. "studiojenna - No Lie x..."),
-	// strip known channel/artist prefixes or search title only.
-	if strings.Contains(query, "-") {
-		parts := strings.SplitN(query, "-", 2)
-		if len(parts) == 2 {
-			titleOnly := strings.TrimSpace(parts[1])
-			results, err = performSCSearch(titleOnly)
-			if err == nil && len(results) > 0 {
-				return results, nil
-			}
 		}
 	}
 
