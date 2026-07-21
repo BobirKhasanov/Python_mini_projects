@@ -22,8 +22,8 @@ import (
 	"github.com/govdbot/govd/internal/cache"
 	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/database"
-	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/localization"
+	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/music"
 	"github.com/govdbot/govd/internal/publicmedia"
 	"github.com/govdbot/govd/internal/statistics"
@@ -84,6 +84,14 @@ func storeMusicMetaCache(hash, artist, title string) {
 	if hash == "" {
 		return
 	}
+
+	// Extract artist if it was packed into title ("Artist - Title")
+	if artist == "" && strings.Contains(title, " - ") {
+		parts := strings.SplitN(title, " - ", 2)
+		artist = strings.TrimSpace(parts[0])
+		title = strings.TrimSpace(parts[1])
+	}
+
 	val := artist + "|" + title
 	ctx := context.Background()
 	key := musicMetaCachePrefix + hash
@@ -800,11 +808,11 @@ func readAudioMetadata(path string) (artist, title string, durationSec int) {
 		if title == "NA" {
 			title = ""
 		}
-		// Split "Artist - Title" packed into title when artist is missing.
+		// Extract artist when packed as "Artist - Title", but keep full title intact if artist is empty
 		if artist == "" && strings.Contains(title, " - ") {
 			parts := strings.SplitN(title, " - ", 2)
 			artist = strings.TrimSpace(parts[0])
-			title = strings.TrimSpace(parts[1])
+			// Do NOT overwrite title = parts[1] so full query is preserved!
 		}
 	}
 	if _, _, d := libav.ExtractVideoMetadata(path); d > 0 {
