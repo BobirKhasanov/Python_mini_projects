@@ -56,22 +56,32 @@ func SearchSong(rawQuery string) ([]*SongResult, error) {
 	return nil, fmt.Errorf("no suitable soundcloud results found for %q", rawQuery)
 }
 
-// searchSoundCloud executes yt-dlp scsearch5: to fetch up to 5 tracks and filter out snippets/remixes
+// searchSoundCloud executes yt-dlp scsearch5: to fetch up to 5 tracks and filter out snippets/remixes.
+// --ignore-errors lets yt-dlp skip individual DRM-protected/unavailable tracks in the
+// batch instead of aborting the whole search when just one entry fails.
 func searchSoundCloud(query string, rawQuery string) ([]*SongResult, error) {
 	cmd := exec.Command("yt-dlp",
 		"scsearch5:"+query,
 		"--dump-json",
 		"--no-playlist",
 		"--skip-download",
+		"--ignore-errors",
 	)
 
 	var out, stderr bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &stderr
 
-	if err := cmd.Run(); err != nil || out.Len() == 0 {
+	err := cmd.Run()
+	if out.Len() == 0 {
 		logger.L.Warnf("yt-dlp scsearch failed for %q: err=%v stderr=%s", query, err, stderr.String())
 		return nil, fmt.Errorf("zero soundcloud results or search failed for %q", query)
+	}
+	if err != nil {
+		// With --ignore-errors, yt-dlp can exit non-zero because some entries
+		// failed (e.g. DRM-protected tracks) while still emitting valid JSON
+		// for the entries that succeeded. Only truly empty output is fatal.
+		logger.L.Debugf("yt-dlp scsearch had partial failures for %q (continuing with partial results): %v", query, err)
 	}
 
 	decoder := json.NewDecoder(&out)
