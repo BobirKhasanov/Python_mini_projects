@@ -88,3 +88,47 @@ func extractKeywords(text string) []string {
 	}
 	return keywords
 }
+
+// FindBestMatch picks the SongResult that best matches the recognized artist/title,
+// using keyword overlap. Returns an error if no candidate meets the minimum bar,
+// so callers can fall back to the top search result instead.
+func FindBestMatch(results []*SongResult, artist, title string) (*SongResult, error) {
+	if len(results) == 0 {
+		return nil, fmt.Errorf("no candidates to match against")
+	}
+
+	titleWords := extractKeywords(strings.ToLower(title))
+	artistWords := extractKeywords(strings.ToLower(artist))
+
+	var best *SongResult
+	bestScore := 0
+
+	for _, r := range results {
+		rTitleLower := strings.ToLower(r.Title)
+		rArtistLower := strings.ToLower(r.Artist)
+		combined := rTitleLower + " " + rArtistLower
+
+		score := 0
+		for _, w := range titleWords {
+			if strings.Contains(combined, w) {
+				score++
+			}
+		}
+		for _, w := range artistWords {
+			if strings.Contains(combined, w) {
+				score++
+			}
+		}
+
+		if score > bestScore {
+			bestScore = score
+			best = r
+		}
+	}
+
+	if best == nil || bestScore == 0 {
+		return nil, fmt.Errorf("no candidate matched artist/title keywords")
+	}
+
+	return best, nil
+}
