@@ -231,43 +231,46 @@ func GetIGramPost(ctx *models.ExtractorContext) (*models.Media, error) {
 		if len(obj.URL) == 0 {
 			return nil, fmt.Errorf("no media url found")
 		}
-		
+
 		thumbnailURL, err := GetCDNURL(obj.Thumb)
 		if err != nil {
 			return nil, err
 		}
-		
+
 		// Process all URLs - Instagram may provide separate video and audio streams
 		var videoURL string
 		var audioURL string
-		
+
 		for _, urlObj := range obj.URL {
 			contentURL, err := GetCDNURL(urlObj.URL)
 			if err != nil {
 				continue
 			}
-			
+
 			fileExt := strings.ToLower(urlObj.Ext)
 			if fileExt == "" {
-    		if strings.Contains(urlObj.URL, ".mp4") {
-        			fileExt = "mp4"
-    		} else if strings.Contains(urlObj.URL, ".jpg") || strings.Contains(urlObj.URL, ".jpeg") {
-        		fileExt = "jpg"
-    		} else if strings.Contains(urlObj.URL, ".png") {
-        		fileExt = "png"
-    		} else if strings.Contains(urlObj.URL, ".m4a") {
-        		fileExt = "m4a"
-    }
-}
-formatType := strings.ToLower(urlObj.Type)
-			
+				if strings.Contains(urlObj.URL, ".mp4") {
+					fileExt = "mp4"
+				} else if strings.Contains(urlObj.URL, ".jpg") || strings.Contains(urlObj.URL, ".jpeg") {
+					fileExt = "jpg"
+				} else if strings.Contains(urlObj.URL, ".png") {
+					fileExt = "png"
+				} else if strings.Contains(urlObj.URL, ".m4a") {
+					fileExt = "m4a"
+				}
+			}
+			formatType := strings.ToLower(urlObj.Type)
+
 			// Check if this is an audio stream (m4a, mp3, etc.) or if type indicates audio
-			if fileExt == "m4a" || fileExt == "mp3" || fileExt == "aac" || 
-			   formatType == "audio" || strings.Contains(formatType, "audio") {
+			if fileExt == "m4a" || fileExt == "mp3" || fileExt == "aac" ||
+				formatType == "audio" || strings.Contains(formatType, "audio") {
 				audioURL = contentURL
 			} else if fileExt == "mp4" || formatType == "video" || strings.Contains(formatType, "video") {
 				videoURL = contentURL
 			} else if fileExt == "jpg" || fileExt == "png" || fileExt == "webp" || fileExt == "heic" || fileExt == "jpeg" {
+				if contentURL == "" {
+					continue
+				}
 				// Image format
 				item.AddFormats(&models.MediaFormat{
 					Type:     database.MediaTypePhoto,
@@ -276,7 +279,7 @@ formatType := strings.ToLower(urlObj.Type)
 				})
 			}
 		}
-		
+
 		// Add video format if found
 		if videoURL != "" {
 			item.AddFormats(&models.MediaFormat{
@@ -288,7 +291,7 @@ formatType := strings.ToLower(urlObj.Type)
 				ThumbnailURL: []string{thumbnailURL},
 			})
 		}
-		
+
 		// Add separate audio format if found (for videos with licensed music)
 		if audioURL != "" {
 			item.AddFormats(&models.MediaFormat{
@@ -298,13 +301,16 @@ formatType := strings.ToLower(urlObj.Type)
 				URL:        []string{audioURL},
 			})
 		}
-		
+
 		// If no formats were added, fall back to first URL (backward compatibility)
 		if len(item.Formats) == 0 && len(obj.URL) > 0 {
 			urlObj := obj.URL[0]
 			contentURL, err := GetCDNURL(urlObj.URL)
 			if err != nil {
 				return nil, err
+			}
+			if contentURL == "" {
+				return nil, fmt.Errorf("resolved empty content URL for format: %s", urlObj.Ext)
 			}
 			fileExt := urlObj.Ext
 			formatID := urlObj.Type
@@ -464,7 +470,7 @@ func GetStoryFromIGram(ctx *models.ExtractorContext) (*IGramStoryResponse, error
 // GetYtDlpMedia uses yt-dlp to extract Instagram videos as fallback when other methods fail
 func GetYtDlpMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 	logger.L.Infof("[instagram] Using yt-dlp to extract media from: %s", ctx.ContentURL)
-	
+
 	// Build yt-dlp command arguments
 	args := []string{
 		"--dump-json",
@@ -474,14 +480,14 @@ func GetYtDlpMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 		"--add-header", "Referer:https://www.instagram.com/",
 		"--add-header", "Accept-Language:en-US,en;q=0.9",
 	}
-	
+
 	// Add cookies if available
 	var cookiesFile string
 	if config.Env.InstagramCookies != "" {
 		// Create temporary cookies file
 		tmpDir := os.TempDir()
 		cookiesFile = filepath.Join(tmpDir, fmt.Sprintf("instagram_cookies_%d.txt", os.Getpid()))
-		
+
 		// Write cookies to file
 		if err := os.WriteFile(cookiesFile, []byte(config.Env.InstagramCookies), 0600); err != nil {
 			logger.L.Warnf("Failed to write cookies file: %v", err)
@@ -491,10 +497,10 @@ func GetYtDlpMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 			logger.L.Debugf("[instagram] Using cookies file: %s", cookiesFile)
 		}
 	}
-	
+
 	// Use yt-dlp to get video information as JSON
 	cmd := exec.Command("yt-dlp", append(args, ctx.ContentURL)...)
-	
+
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		logger.L.Warnf("yt-dlp failed for Instagram: %v, output: %s", err, string(output))
@@ -508,7 +514,7 @@ func GetYtDlpMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 	if err := json.Unmarshal(output, &info); err != nil {
 		return nil, fmt.Errorf("failed to parse yt-dlp JSON: %w", err)
 	}
-	
+
 	media := ctx.NewMedia()
 	item := media.NewItem()
 
@@ -595,7 +601,7 @@ func GetYtDlpMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 			break
 		}
 	}
-	
+
 	// Extract thumbnail
 	var thumbnailURL string
 	if thumb, ok := info["thumbnail"].(string); ok && thumb != "" {
@@ -607,12 +613,12 @@ func GetYtDlpMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 			}
 		}
 	}
-	
+
 	// Extract caption
 	if description, ok := info["description"].(string); ok && description != "" {
 		media.SetCaption(description)
 	}
-	
+
 	// Extract dimensions
 	var width, height int32
 	if w, ok := info["width"].(float64); ok {
@@ -621,7 +627,7 @@ func GetYtDlpMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 	if h, ok := info["height"].(float64); ok {
 		height = int32(h)
 	}
-	
+
 	// Add video format. When we have separate audio, do not set AudioCodec so core always runs merge.
 	hasSeparateAudio := audioURL != ""
 	if videoURL != "" {
@@ -650,11 +656,11 @@ func GetYtDlpMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 		})
 		logger.L.Infof("[instagram] Found separate audio stream via yt-dlp, will merge")
 	}
-	
+
 	if len(item.Formats) == 0 {
 		return nil, fmt.Errorf("no media formats found from yt-dlp")
 	}
-	
+
 	logger.L.Infof("[instagram] Successfully extracted media using yt-dlp")
 	return media, nil
 }
@@ -667,7 +673,7 @@ func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 	if saverAPIKey == "" {
 		saverAPIKey = "sk_mla2ili5_69a95e19d22c61c688c1d1c9f68d208ca2e25a8aca7649ca7f51d164b16d723b" // Default fallback
 	}
-	
+
 	// Try saverapi.net endpoints with different authentication methods
 	// Try multiple endpoint paths and authentication approaches
 	apiEndpoints := []struct {
@@ -697,17 +703,17 @@ func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 		{"https://saverapi.net/api/v1/instagram", http.MethodPost, "body"},
 		{"https://saverapi.net/v1/download", http.MethodPost, "body"},
 	}
-	
+
 	var lastErr error
 	for _, endpoint := range apiEndpoints {
 		logger.L.Infof("Trying saver API: %s (method: %s, auth: %s)", endpoint.url, endpoint.method, endpoint.auth)
-		
+
 		headers := map[string]string{
 			"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
 		}
-		
+
 		var body io.Reader
-		
+
 		switch endpoint.auth {
 		case "bearer":
 			headers["Authorization"] = fmt.Sprintf("Bearer %s", saverAPIKey)
@@ -718,7 +724,7 @@ func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 			headers["Content-Type"] = "application/json"
 			body = strings.NewReader(fmt.Sprintf(`{"url":"%s","token":"%s"}`, ctx.ContentURL, saverAPIKey))
 		}
-		
+
 		resp, err := ctx.Fetch(
 			endpoint.method,
 			endpoint.url,
@@ -732,7 +738,7 @@ func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 			continue
 		}
 		defer resp.Body.Close()
-		
+
 		if resp.StatusCode != http.StatusOK {
 			// Log response body for 404 to help debug
 			if resp.StatusCode == http.StatusNotFound {
@@ -744,13 +750,13 @@ func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 			lastErr = fmt.Errorf("invalid response code: %s", resp.Status)
 			continue
 		}
-		
+
 		responseBody, err := io.ReadAll(resp.Body)
 		if err != nil {
 			lastErr = fmt.Errorf("failed to read response: %w", err)
 			continue
 		}
-		
+
 		// Try to parse as JSON response
 		var apiResp map[string]interface{}
 		if err := sonic.ConfigFastest.Unmarshal(responseBody, &apiResp); err != nil {
@@ -766,15 +772,15 @@ func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 			lastErr = fmt.Errorf("failed to parse response: %w", err)
 			continue
 		}
-		
+
 		// Parse response and create media
 		media := ctx.NewMedia()
 		item := media.NewItem()
-		
+
 		// Try to extract video/image URL from response
 		// Response format may vary, so we try multiple paths
 		var videoURL, imageURL, thumbnailURL string
-		
+
 		if data, ok := apiResp["data"].(map[string]interface{}); ok {
 			if url, ok := data["url"].(string); ok && url != "" {
 				videoURL = url
@@ -783,16 +789,16 @@ func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 				thumbnailURL = thumb
 			}
 		}
-		
+
 		if url, ok := apiResp["url"].(string); ok && url != "" {
 			videoURL = url
 		}
-		
+
 		if videoURL == "" && imageURL == "" {
 			lastErr = fmt.Errorf("no media URL found in response")
 			continue
 		}
-		
+
 		if videoURL != "" {
 			item.AddFormats(&models.MediaFormat{
 				FormatID:     "video",
@@ -809,14 +815,14 @@ func GetSaverAPIMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 				URL:      []string{imageURL},
 			})
 		}
-		
+
 		if len(media.Items) > 0 {
 			logger.L.Infof("Successfully got media from saver API")
 			return media, nil
 		}
-		
+
 		lastErr = fmt.Errorf("no media formats found in response")
 	}
-	
+
 	return nil, fmt.Errorf("saver API failed: %w", lastErr)
 }

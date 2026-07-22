@@ -9,9 +9,11 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/govdbot/govd/internal/logger"
 )
 
-// searchSoundCloudForRecognizedSong uses native SoundCloud search
+// searchSoundCloudForRecognizedSong uses native SoundCloud search with strict validation
 func searchSoundCloudForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongResult, *SongResult, error) {
 	query := strings.TrimSpace(fmt.Sprintf("%s %s", recognizedSong.Artist, recognizedSong.Title))
 	if query == "" {
@@ -29,7 +31,14 @@ func searchSoundCloudForRecognizedSong(recognizedSong *RecognizedSong) ([]*SongR
 		return nil, nil, fmt.Errorf("no soundcloud results found for %q", query)
 	}
 
-	return results, results[0], nil
+	// Pass results through FindBestMatch to prevent downloading mismatched/wrong tracks
+	bestMatch, err := FindBestMatch(results, recognizedSong.Artist, recognizedSong.Title)
+	if err != nil {
+		logger.L.Warnf("Strict artist/title validation failed (%v), falling back to top result", err)
+		bestMatch = results[0] // Safe fallback if strict filter misses
+	}
+
+	return results, bestMatch, nil
 }
 
 // RecognizeAndSearchWithACRCloud downloads audio and finds variants via SoundCloud native API

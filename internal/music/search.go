@@ -65,10 +65,12 @@ func searchSoundCloud(query string, rawQuery string) ([]*SongResult, error) {
 		"--skip-download",
 	)
 
-	var out bytes.Buffer
+	var out, stderr bytes.Buffer
 	cmd.Stdout = &out
+	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil || out.Len() == 0 {
+		logger.L.Warnf("yt-dlp scsearch failed for %q: err=%v stderr=%s", query, err, stderr.String())
 		return nil, fmt.Errorf("zero soundcloud results or search failed for %q", query)
 	}
 
