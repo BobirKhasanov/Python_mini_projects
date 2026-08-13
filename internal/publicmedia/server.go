@@ -1,7 +1,6 @@
 package publicmedia
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -254,7 +253,11 @@ func serveYtStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Fetch audio from YouTube CDN into RAM.
+	// Stream from origin straight through to Telegram — do NOT buffer the
+	// whole file first. Telegram's own fetch-by-URL has a fairly short
+	// timeout; buffering a multi-MB file before writing anything back
+	// routinely blows past it, which is why sends were failing with
+	// "Bad Request: failed to get HTTP URL content".
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, directURL, nil)
 	if err != nil {
 		http.Error(w, "bad upstream URL", http.StatusBadGateway)
@@ -271,26 +274,45 @@ func serveYtStream(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 
-	// Buffer fully so we know the exact size for Content-Length.
-	buf := &bytes.Buffer{}
-	if _, err := io.Copy(buf, resp.Body); err != nil {
-		logger.L.Errorf("ytstream: buffer read failed: %v", err)
-		http.Error(w, "read error", http.StatusBadGateway)
-		return
-	}
-
 	contentType := resp.Header.Get("Content-Type")
 	if contentType == "" {
 		contentType = "audio/mpeg"
 	}
 
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Length", fmt.Sprintf("%d", buf.Len()))
+	// If the origin gave us a size, pass it straight through — this lets
+	// Telegram show progress and avoids chunked-encoding edge cases.
+	if cl := resp.Header.Get("Content-Length"); cl != "" {
+		w.Header().Set("Content-Length", cl)
+	}
 	w.Header().Set("Accept-Ranges", "none")
 	w.WriteHeader(http.StatusOK)
-	w.Write(buf.Bytes())
 
-	logger.L.Infof("ytstream: served %d bytes for %s", buf.Len(), entry.SourceURL)
+	flusher, canFlush := w.(http.Flusher)
+	buf := make([]byte, 32*1024)
+	var written int64
+	for {
+		n, readErr := resp.Body.Read(buf)
+		if n > 0 {
+			wn, writeErr := w.Write(buf[:n])
+			written += int64(wn)
+			if writeErr != nil {
+				logger.L.Warnf("ytstream: write to client failed after %d bytes: %v", written, writeErr)
+				return
+			}
+			if canFlush {
+				flusher.Flush()
+			}
+		}
+		if readErr != nil {
+			if readErr != io.EOF {
+				logger.L.Warnf("ytstream: origin read failed after %d bytes: %v", written, readErr)
+			}
+			break
+		}
+	}
+
+	logger.L.Infof("ytstream: streamed %d bytes for %s", written, entry.SourceURL)
 }
 
 // resolveDirectURL runs yt-dlp -g to get a direct CDN audio URL from sourceURL.
