@@ -22,6 +22,7 @@ import (
 	"github.com/govdbot/govd/internal/cache"
 	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/database"
+	"github.com/govdbot/govd/internal/extractors"
 	"github.com/govdbot/govd/internal/localization"
 	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/music"
@@ -558,8 +559,18 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	// ── Strategy 2: PublishProxy — for non-YouTube direct CDN URLs ───────────
 	// Only attempted when yt-stream proxy is unavailable or fails.
+	// Prefer resolving via the bot's own extractor (SoundCloud, etc.) — it
+	// hits the source's real API and returns a genuine full-length
+	// progressive URL. yt-dlp -g is kept only as a fallback, since for some
+	// sources (SoundCloud in particular) it can resolve to a short
+	// preview/HLS-segment URL instead of the full track.
 	if !isYouTubeURL(songURL) && config.Env.PublicMediaBaseURL != "" {
-		if directURL, resolveErr := resolveDirectAudioURL(songURL); resolveErr == nil && directURL != "" {
+		directURL, resolveErr := resolveDirectAudioURLViaExtractor(songURL)
+		if resolveErr != nil || directURL == "" {
+			logger.L.Warnf("extractor resolve failed, falling back to yt-dlp -g: %v", resolveErr)
+			directURL, resolveErr = resolveDirectAudioURL(songURL)
+		}
+		if resolveErr == nil && directURL != "" {
 			if proxyURL, proxyErr := publicmedia.PublishProxy(directURL); proxyErr == nil {
 				opts := buildAudioOpts(title, artist, caption, 0)
 				statusMsg.Delete(bot, nil)
@@ -840,6 +851,37 @@ func buildYtDlpBypassArgs() []string {
 		args = append(args, "--cookies", config.Env.YouTubeCookiesPath)
 	}
 	return args
+}
+
+// resolveDirectAudioURLViaExtractor resolves a direct, full-length audio URL
+// using the bot's own extractors (SoundCloud, etc.) instead of yt-dlp -g.
+// This matters because yt-dlp -g against SoundCloud can resolve to a short
+// preview/HLS-segment URL rather than the full progressive MP3 the
+// extractor's own API call returns — that mismatch was the root cause of
+// the ~15KB "served" payloads that Telegram rejected with
+// "Bad Request: failed to get HTTP URL content".
+// Returns ("", err) if no extractor matches or no audio format is found,
+// so callers can fall back to resolveDirectAudioURL (yt-dlp -g).
+func resolveDirectAudioURLViaExtractor(sourceURL string) (string, error) {
+	extractorCtx := extractors.FromURL(sourceURL)
+	if extractorCtx == nil {
+		return "", fmt.Errorf("no extractor matched %s", sourceURL)
+	}
+	defer extractorCtx.CancelFunc()
+
+	resp, err := extractorCtx.Extractor.GetFunc(extractorCtx)
+	if err != nil {
+		return "", fmt.Errorf("extractor GetFunc failed: %w", err)
+	}
+	if resp == nil || resp.Media == nil || len(resp.Media.Items) == 0 {
+		return "", fmt.Errorf("extractor returned no media for %s", sourceURL)
+	}
+
+	format := resp.Media.Items[0].GetDefaultAudioFormat()
+	if format == nil || len(format.URL) == 0 {
+		return "", fmt.Errorf("extractor returned no audio format for %s", sourceURL)
+	}
+	return format.URL[0], nil
 }
 
 func resolveDirectAudioURL(sourceURL string) (string, error) {
