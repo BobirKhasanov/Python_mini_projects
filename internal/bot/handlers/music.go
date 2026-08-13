@@ -532,9 +532,14 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	artist, title := resolveMetadata(encodedData)
 
 	// ── Strategy 1: PublishYtStream — resolve yt-dlp URL on-demand ───────────
-	// Works for ALL sources including YouTube. The proxy calls yt-dlp -g at the
-	// moment Telegram CDN fetches the URL, so signed URLs are always fresh.
-	if config.Env.PublicMediaBaseURL != "" {
+	// YouTube only. For non-YouTube sources (SoundCloud, etc.) this always
+	// resolves via yt-dlp -g, which reliably returns a short preview/segment
+	// URL rather than the full track — Telegram then rejects it with
+	// "Bad Request: failed to get HTTP URL content" every single time,
+	// costing ~10-14s before falling through to Strategy 2 for nothing.
+	// Strategy 2's extractor-based resolver already handles those sources
+	// correctly and faster, so skip straight to it.
+	if isYouTubeURL(songURL) && config.Env.PublicMediaBaseURL != "" {
 		proxyURL, proxyErr := publicmedia.PublishYtStream(songURL, 10*time.Minute)
 		if proxyErr == nil {
 			opts := buildAudioOpts(title, artist, caption, 0)
@@ -589,7 +594,7 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 			effTitle = "Qo'shiq"
 		}
 		if resolveErr == nil && directURL != "" {
-			if proxyURL, proxyErr := publicmedia.PublishProxy(directURL); proxyErr == nil {
+			if proxyURL, proxyErr := publicmedia.PublishProxy(directURL, effTitle, effArtist); proxyErr == nil {
 				opts := buildAudioOpts(effTitle, effArtist, caption, extDuration)
 				statusMsg.Delete(bot, nil)
 				sentMsg, sendErr := bot.SendAudio(chatID, gotgbot.InputFileByURL(proxyURL), opts)
