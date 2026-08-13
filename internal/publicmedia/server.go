@@ -25,6 +25,8 @@ type mediaEntry struct {
 
 type proxyEntry struct {
 	RemoteURL string
+	Title     string
+	Artist    string
 	ExpiresAt time.Time
 }
 
@@ -117,7 +119,13 @@ func PublishFile(srcPath string) (string, error) {
 
 // PublishProxy registers a remote CDN URL behind a short-lived proxy URL.
 // Use this for non-YouTube CDN URLs that Telegram can fetch server-to-server.
-func PublishProxy(remoteURL string) (string, error) {
+// title/artist, if non-empty, are embedded as a real ID3v2 tag at the start
+// of the streamed response — this is more reliable than relying on
+// sendAudio's title/performer params alone, since some source files
+// (remixes, slowed/reverb reuploads, etc.) carry missing or wrong embedded
+// tags, and Telegram's display can be influenced by what's actually in the
+// file's own metadata.
+func PublishProxy(remoteURL, title, artist string) (string, error) {
 	if strings.TrimSpace(config.Env.PublicMediaBaseURL) == "" {
 		return "", fmt.Errorf("PUBLIC_MEDIA_BASE_URL not configured")
 	}
@@ -128,6 +136,8 @@ func PublishProxy(remoteURL string) (string, error) {
 	proxyMu.Lock()
 	proxyEntries[id] = proxyEntry{
 		RemoteURL: remoteURL,
+		Title:     title,
+		Artist:    artist,
 		ExpiresAt: time.Now().Add(5 * time.Minute),
 	}
 	proxyMu.Unlock()
@@ -214,15 +224,25 @@ func serveProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 
+	id3Tag := buildID3v2Tag(entry.Title, entry.Artist)
+
 	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
-	if cl := resp.Header.Get("Content-Length"); cl != "" {
+	if cl := resp.Header.Get("Content-Length"); cl != "" && len(id3Tag) == 0 {
+		// Only pass Content-Length through unmodified when we're not
+		// prepending a tag. Once we prepend bytes, a Range request against
+		// the origin would also throw off the math, so we drop the header
+		// entirely in that case and let the response be chunked instead.
 		w.Header().Set("Content-Length", cl)
 	}
-	if cr := resp.Header.Get("Content-Range"); cr != "" {
+	if cr := resp.Header.Get("Content-Range"); cr != "" && len(id3Tag) == 0 {
 		w.Header().Set("Content-Range", cr)
 	}
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.WriteHeader(resp.StatusCode)
+
+	if len(id3Tag) > 0 {
+		w.Write(id3Tag)
+	}
 	io.Copy(w, resp.Body)
 }
 
@@ -418,4 +438,55 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	return out.Sync()
+}
+
+// ─── Minimal ID3v2.4 tag builder ──────────────────────────────────────────
+//
+// We build this by hand instead of pulling in an ID3 library because the
+// library options here (id3v2) require a seekable file to write into, which
+// would force us back into buffering the whole stream — exactly what we're
+// trying to avoid. A raw ID3v2.4 tag is just a small header plus one frame
+// per field, and can be fully computed from title/artist alone with no
+// knowledge of the audio that follows, so it can be written to the response
+// before a single byte of audio arrives.
+
+// buildID3v2Tag returns a raw ID3v2.4 tag containing TIT2 (title) and TPE1
+// (artist) frames, ready to prepend to a raw MP3 byte stream. Returns nil if
+// both title and artist are empty.
+func buildID3v2Tag(title, artist string) []byte {
+	var frames []byte
+	if title != "" {
+		frames = append(frames, id3v2Frame("TIT2", title)...)
+	}
+	if artist != "" {
+		frames = append(frames, id3v2Frame("TPE1", artist)...)
+	}
+	if len(frames) == 0 {
+		return nil
+	}
+	size := synchsafe(len(frames))
+	header := []byte{'I', 'D', '3', 4, 0, 0, size[0], size[1], size[2], size[3]}
+	return append(header, frames...)
+}
+
+// id3v2Frame builds one ID3v2.4 text frame (UTF-8 encoded, encoding byte 0x03).
+func id3v2Frame(frameID, text string) []byte {
+	content := append([]byte{0x03}, []byte(text)...)
+	size := synchsafe(len(content))
+	frame := make([]byte, 0, 10+len(content))
+	frame = append(frame, []byte(frameID)...)
+	frame = append(frame, size[:]...)
+	frame = append(frame, 0x00, 0x00) // flags
+	frame = append(frame, content...)
+	return frame
+}
+
+// synchsafe encodes n as a 4-byte ID3v2.4 synchsafe integer (7 bits per byte).
+func synchsafe(n int) [4]byte {
+	return [4]byte{
+		byte((n >> 21) & 0x7F),
+		byte((n >> 14) & 0x7F),
+		byte((n >> 7) & 0x7F),
+		byte(n & 0x7F),
+	}
 }
