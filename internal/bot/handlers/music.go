@@ -565,20 +565,38 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	// sources (SoundCloud in particular) it can resolve to a short
 	// preview/HLS-segment URL instead of the full track.
 	if !isYouTubeURL(songURL) && config.Env.PublicMediaBaseURL != "" {
-		directURL, resolveErr := resolveDirectAudioURLViaExtractor(songURL)
+		directURL, extTitle, extArtist, extDuration, resolveErr := resolveDirectAudioURLViaExtractor(songURL)
 		if resolveErr != nil || directURL == "" {
 			logger.L.Warnf("extractor resolve failed, falling back to yt-dlp -g: %v", resolveErr)
-			directURL, resolveErr = resolveDirectAudioURL(songURL)
+			var ytErr error
+			directURL, ytErr = resolveDirectAudioURL(songURL)
+			resolveErr = ytErr
+			extTitle, extArtist, extDuration = "", "", 0
+		}
+		// Recognition-cache metadata (from Shazam) wins when present, since
+		// it's what the user was shown in the results list — but fall back
+		// to the extractor's own metadata (accurate, from the source itself)
+		// for anything the cache didn't have. This also fixes duration,
+		// which this strategy previously always sent as 0.
+		effTitle, effArtist := title, artist
+		if effTitle == "" {
+			effTitle = extTitle
+		}
+		if effArtist == "" {
+			effArtist = extArtist
+		}
+		if effTitle == "" {
+			effTitle = "Qo'shiq"
 		}
 		if resolveErr == nil && directURL != "" {
 			if proxyURL, proxyErr := publicmedia.PublishProxy(directURL); proxyErr == nil {
-				opts := buildAudioOpts(title, artist, caption, 0)
+				opts := buildAudioOpts(effTitle, effArtist, caption, extDuration)
 				statusMsg.Delete(bot, nil)
 				sentMsg, sendErr := bot.SendAudio(chatID, gotgbot.InputFileByURL(proxyURL), opts)
 				if sendErr == nil {
 					if sentMsg != nil && sentMsg.Audio != nil && sentMsg.Audio.FileId != "" {
 						storeMusicFileIDForAllKeys(songCacheKeys, sentMsg.Audio.FileId)
-						attachPlaylistButton(bot, chatID, sentMsg, title, artist, localizer)
+						attachPlaylistButton(bot, chatID, sentMsg, effTitle, effArtist, localizer)
 					}
 					logger.L.Infof("Audio sent via proxy URL to chat %d", chatID)
 					statistics.IncrementSongsDownloaded()
@@ -860,28 +878,31 @@ func buildYtDlpBypassArgs() []string {
 // extractor's own API call returns — that mismatch was the root cause of
 // the ~15KB "served" payloads that Telegram rejected with
 // "Bad Request: failed to get HTTP URL content".
-// Returns ("", err) if no extractor matches or no audio format is found,
+// It also returns the title/artist/duration the extractor resolved — this
+// is the source's own accurate metadata, not a guess, and should be
+// preferred over recognition-cache metadata when that cache is empty.
+// Returns ("", ..., err) if no extractor matches or no audio format is found,
 // so callers can fall back to resolveDirectAudioURL (yt-dlp -g).
-func resolveDirectAudioURLViaExtractor(sourceURL string) (string, error) {
+func resolveDirectAudioURLViaExtractor(sourceURL string) (directURL, title, artist string, durationSec int, err error) {
 	extractorCtx := extractors.FromURL(sourceURL)
 	if extractorCtx == nil {
-		return "", fmt.Errorf("no extractor matched %s", sourceURL)
+		return "", "", "", 0, fmt.Errorf("no extractor matched %s", sourceURL)
 	}
 	defer extractorCtx.CancelFunc()
 
 	resp, err := extractorCtx.Extractor.GetFunc(extractorCtx)
 	if err != nil {
-		return "", fmt.Errorf("extractor GetFunc failed: %w", err)
+		return "", "", "", 0, fmt.Errorf("extractor GetFunc failed: %w", err)
 	}
 	if resp == nil || resp.Media == nil || len(resp.Media.Items) == 0 {
-		return "", fmt.Errorf("extractor returned no media for %s", sourceURL)
+		return "", "", "", 0, fmt.Errorf("extractor returned no media for %s", sourceURL)
 	}
 
 	format := resp.Media.Items[0].GetDefaultAudioFormat()
 	if format == nil || len(format.URL) == 0 {
-		return "", fmt.Errorf("extractor returned no audio format for %s", sourceURL)
+		return "", "", "", 0, fmt.Errorf("extractor returned no audio format for %s", sourceURL)
 	}
-	return format.URL[0], nil
+	return format.URL[0], format.Title, format.Artist, int(format.Duration), nil
 }
 
 func resolveDirectAudioURL(sourceURL string) (string, error) {
