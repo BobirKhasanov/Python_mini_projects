@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	premiumStarsAmount   = 99
+	premiumStarsAmount   = 50
 	premiumDurationDays  = 30
 	payloadPrefixPremium = "premium:"
 	payloadPrefixDonate  = "donate:"
