@@ -101,7 +101,7 @@ func PremiumHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	// Send invoice (Telegram Stars — currency XTR, no provider_token)
 	payload := payloadPrefixPremium + strconv.FormatInt(chatID, 10)
 	buttonLabel := localizer.T(&i18n.LocalizeConfig{MessageID: localization.PremiumButton.ID})
-	if err := sendStarsInvoice(bot, chatID, "Premium 1 month", "99 Stars — 1 month", payload, premiumStarsAmount, buttonLabel); err != nil {
+	if err := sendStarsInvoice(bot, chatID, "Premium 1 month", "50 Stars — 1 month", payload, premiumStarsAmount, buttonLabel); err != nil {
 		logger.L.Warnf("failed to send premium invoice: %v", err)
 		_, _ = bot.SendMessage(chatID, localizer.T(&i18n.LocalizeConfig{MessageID: localization.ErrorMessage.ID}), nil)
 		return err
