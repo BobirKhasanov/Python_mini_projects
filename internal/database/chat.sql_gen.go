@@ -24,7 +24,7 @@ upsert_settings AS (
             WHEN settings.language = 'XX' THEN EXCLUDED.language 
             ELSE settings.language 
         END
-    RETURNING chat_id, nsfw, media_album_limit, captions, silent, language, created_at, updated_at, disabled_extractors, delete_links
+    RETURNING chat_id, nsfw, media_album_limit, captions, silent, language, created_at, updated_at, disabled_extractors, delete_links, premium_until
 ),
 final_chat AS (
     SELECT chat_id, type, created_at, updated_at FROM upsert_chat
@@ -32,7 +32,7 @@ final_chat AS (
     SELECT chat_id, type, created_at, updated_at FROM chat WHERE chat_id = $1 AND NOT EXISTS (SELECT 1 FROM upsert_chat)
 ),
 final_settings AS (
-    SELECT chat_id, nsfw, media_album_limit, captions, silent, language, created_at, updated_at, disabled_extractors, delete_links FROM upsert_settings
+    SELECT chat_id, nsfw, media_album_limit, captions, silent, language, created_at, updated_at, disabled_extractors, delete_links, premium_until FROM upsert_settings
 )
 SELECT 
     c.chat_id,

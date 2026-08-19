@@ -1,12 +1,15 @@
 package handlers
 
 import (
+	"context"
 	"slices"
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext/handlers/filters/message"
+	"github.com/govdbot/govd/internal/adgate"
 	"github.com/govdbot/govd/internal/core"
+	"github.com/govdbot/govd/internal/database"
 	"github.com/govdbot/govd/internal/extractors"
 	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/util"
@@ -56,6 +59,18 @@ func URLHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 	extractorCtx.SetChat(chat)
+
+	if chat != nil && chat.Type == database.ChatTypePrivate {
+		block, gateErr := adgate.ShouldBlock(context.Background(), chat.ChatID, true)
+		if gateErr != nil {
+			logger.L.Warnf("ad gate check failed: %v", gateErr)
+		} else if block {
+			if err := sendAdGate(bot, ctx, chat, url); err != nil {
+				logger.L.Warnf("failed to send ad gate: %v", err)
+			}
+			return ext.EndGroups
+		}
+	}
 
 	err = util.SendTypingAction(bot, chat.ChatID)
 	if err != nil {

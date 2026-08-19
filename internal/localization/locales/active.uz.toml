@@ -78,3 +78,11 @@ TopDonatorsTitle = "Eng ko'p xayriya qiluvchilar:"
 DonateButton = "⭐ Xayriya"
 ThankYouDonate = "Xayriyangiz uchun rahmat!"
 
+AdGateMessage = "Davom etish uchun reklamani ko'ring yoki Premium oling."
+WatchAdButton = "👉 Reklamani ko'rish"
+BuyPremiumButton = "⭐ Premium olish"
+SkipButton = "O'tkazib yuborish"
+AdGateSkipped = "O'tkazib yuborildi. Yuklab olish uchun havolani qayta yuboring."
+AdGateUnlocked = "✅ Ochildi. Yuklama yuborilmoqda..."
+AdGateNotConfigured = "Reklama Mini App hali sozlanmagan."
+

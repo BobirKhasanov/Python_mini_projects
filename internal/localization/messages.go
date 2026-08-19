@@ -319,4 +319,33 @@ var (
 		ID:    "ThankYouDonate",
 		Other: "Thank you for your donation!",
 	}
+
+	AdGateMessage = &i18n.Message{
+		ID:    "AdGateMessage",
+		Other: "To continue, watch an ad or buy Premium.",
+	}
+	WatchAdButton = &i18n.Message{
+		ID:    "WatchAdButton",
+		Other: "👉 Watch ad",
+	}
+	BuyPremiumButton = &i18n.Message{
+		ID:    "BuyPremiumButton",
+		Other: "⭐ Buy Premium",
+	}
+	SkipButton = &i18n.Message{
+		ID:    "SkipButton",
+		Other: "Skip",
+	}
+	AdGateSkipped = &i18n.Message{
+		ID:    "AdGateSkipped",
+		Other: "Skipped. Send the link again when you want to download.",
+	}
+	AdGateUnlocked = &i18n.Message{
+		ID:    "AdGateUnlocked",
+		Other: "✅ Unlocked. Sending your download...",
+	}
+	AdGateNotConfigured = &i18n.Message{
+		ID:    "AdGateNotConfigured",
+		Other: "The ads Mini App is not configured yet.",
+	}
 )

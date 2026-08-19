@@ -147,6 +147,60 @@ func (ns NullMediaType) Value() (driver.Value, error) {
 	return string(ns.MediaType), nil
 }
 
+type AdGateDownloads struct {
+	ID        int64
+	ChatID    int64
+	CreatedAt pgtype.Timestamptz
+}
+
+type AdGatePending struct {
+	ChatID          int64
+	Url             string
+	Token           string
+	SourceMessageID int64
+	GateMessageID   int64
+	CreatedAt       pgtype.Timestamptz
+}
+
+type AdGateSettings struct {
+	ID            int32
+	Enabled       bool
+	Mode          string
+	FreeDownloads int32
+	UpdatedAt     pgtype.Timestamptz
+}
+
+type AdGateUser struct {
+	ChatID          int64
+	LastAdWatchedAt pgtype.Timestamptz
+	AdCredits       int32
+	UpdatedAt       pgtype.Timestamptz
+}
+
+type AutoSendAdStatistics struct {
+	ID           int32
+	AdsSent      int64
+	AdsSentToday int64
+	AdsSentWeek  int64
+	AdsSentMonth int64
+	AdsFailed    int64
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+}
+
+type AutoSendAds struct {
+	ID              int32
+	TextContent     pgtype.Text
+	MediaType       pgtype.Text
+	MediaFileID     pgtype.Text
+	Caption         pgtype.Text
+	Buttons         []byte
+	IsActive        bool
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+	TargetLanguages string
+}
+
 type Chat struct {
 	ChatID    int64
 	Type      ChatType
@@ -198,6 +252,37 @@ type MediaItem struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
+type MusicStatistics struct {
+	ID                     int32
+	AnalyzeSongPresses     int64
+	SongRecognitionSuccess int64
+	SongRecognitionFailed  int64
+	SongsDownloaded        int64
+	CreatedAt              pgtype.Timestamptz
+	UpdatedAt              pgtype.Timestamptz
+	CaptionButtonPresses   int64
+}
+
+type PaymentLog struct {
+	ID           int64
+	ChatID       int64
+	UserID       int64
+	Type         string
+	AmountStars  int32
+	PremiumStart pgtype.Timestamptz
+	PremiumEnd   pgtype.Timestamptz
+	CreatedAt    pgtype.Timestamptz
+	DonorName    pgtype.Text
+}
+
+type PlaylistPending struct {
+	ID        string
+	FileID    string
+	Title     string
+	Artist    string
+	CreatedAt pgtype.Timestamptz
+}
+
 type Settings struct {
 	ChatID             int64
 	Nsfw               bool
@@ -209,4 +294,14 @@ type Settings struct {
 	UpdatedAt          pgtype.Timestamptz
 	DisabledExtractors []string
 	DeleteLinks        bool
+	PremiumUntil       pgtype.Timestamptz
+}
+
+type UserPlaylist struct {
+	ID        int32
+	UserID    int64
+	FileID    string
+	Title     string
+	Artist    string
+	CreatedAt pgtype.Timestamptz
 }

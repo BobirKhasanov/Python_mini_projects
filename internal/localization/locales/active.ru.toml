@@ -274,3 +274,18 @@ other = "Топ доноров:"
 other = "⭐ Пожертвовать"
 [ThankYouDonate]
 other = "Спасибо за ваше пожертвование!"
+
+[AdGateMessage]
+other = "Чтобы продолжить, посмотрите рекламу или купите Premium."
+[WatchAdButton]
+other = "👉 Смотреть рекламу"
+[BuyPremiumButton]
+other = "⭐ Купить Premium"
+[SkipButton]
+other = "Пропустить"
+[AdGateSkipped]
+other = "Пропущено. Отправьте ссылку ещё раз, когда захотите скачать."
+[AdGateUnlocked]
+other = "✅ Разблокировано. Отправляем загрузку..."
+[AdGateNotConfigured]
+other = "Mini App с рекламой ещё не настроен."

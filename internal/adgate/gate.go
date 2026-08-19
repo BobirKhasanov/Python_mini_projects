@@ -1,0 +1,190 @@
+package adgate
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/govdbot/govd/internal/config"
+	"github.com/govdbot/govd/internal/database"
+	"github.com/govdbot/govd/internal/logger"
+	"github.com/jackc/pgx/v5"
+)
+
+const (
+	ModeOncePerDay = "once_per_day"
+	ModeAfterN     = "after_n"
+	unlockWindow   = 24 * time.Hour
+)
+
+var (
+	rewardMu     sync.Mutex
+	onRewarded   func(chatID int64)
+	cleanupMu    sync.Mutex
+	lastCleanup  time.Time
+	cleanupEvery = time.Hour
+)
+
+func SetRewardedHandler(fn func(chatID int64)) {
+	rewardMu.Lock()
+	defer rewardMu.Unlock()
+	onRewarded = fn
+}
+
+func notifyRewarded(chatID int64) {
+	rewardMu.Lock()
+	fn := onRewarded
+	rewardMu.Unlock()
+	if fn != nil {
+		go fn(chatID)
+	}
+}
+
+func MiniAppURL(token string) string {
+	base := strings.TrimRight(strings.TrimSpace(config.Env.PublicMediaBaseURL), "/")
+	if base == "" || token == "" {
+		return ""
+	}
+	return base + "/ads?t=" + url.QueryEscape(token)
+}
+
+func MiniAppConfigured() bool {
+	return MiniAppURL("x") != "" && strings.TrimSpace(config.Env.MonetagZoneID) != ""
+}
+
+func IsPremium(ctx context.Context, chatID int64) bool {
+	until, err := database.Q().GetPremiumUntil(ctx, chatID)
+	return err == nil && until.Valid && until.Time.After(time.Now())
+}
+
+// ShouldBlock reports whether this private-chat user must watch an ad
+// (or buy premium) before the download can continue.
+func ShouldBlock(ctx context.Context, chatID int64, isPrivate bool) (bool, error) {
+	if !isPrivate {
+		return false, nil
+	}
+	if IsPremium(ctx, chatID) {
+		return false, nil
+	}
+	settings, err := database.Q().GetAdGateSettings(ctx)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	if !settings.Enabled {
+		return false, nil
+	}
+
+	switch settings.Mode {
+	case ModeOncePerDay:
+		user, err := database.Q().GetAdGateUser(ctx, chatID)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return true, nil
+			}
+			return false, err
+		}
+		if !user.LastAdWatchedAt.Valid {
+			return true, nil
+		}
+		return time.Since(user.LastAdWatchedAt.Time) >= unlockWindow, nil
+	case ModeAfterN:
+		count, err := database.Q().CountAdGateDownloads24h(ctx, chatID)
+		if err != nil {
+			return false, err
+		}
+		if count < int64(settings.FreeDownloads) {
+			return false, nil
+		}
+		user, err := database.Q().GetAdGateUser(ctx, chatID)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return true, nil
+			}
+			return false, err
+		}
+		return user.AdCredits <= 0, nil
+	default:
+		return false, nil
+	}
+}
+
+func RecordDownload(ctx context.Context, chatID int64, isPrivate bool) {
+	if !isPrivate || IsPremium(ctx, chatID) {
+		return
+	}
+	settings, err := database.Q().GetAdGateSettings(ctx)
+	if err != nil || !settings.Enabled {
+		return
+	}
+	countBefore, _ := database.Q().CountAdGateDownloads24h(ctx, chatID)
+	if err := database.Q().InsertAdGateDownload(ctx, chatID); err != nil {
+		logger.L.Warnf("ad gate: failed to record download for %d: %v", chatID, err)
+		return
+	}
+	if settings.Mode == ModeAfterN && countBefore >= int64(settings.FreeDownloads) {
+		if err := database.Q().ConsumeAdGateCredit(ctx, chatID); err != nil {
+			logger.L.Warnf("ad gate: failed to consume credit for %d: %v", chatID, err)
+		}
+	}
+	maybeCleanup(ctx)
+}
+
+func RecordAdWatched(ctx context.Context, chatID int64) error {
+	return database.Q().UpsertAdGateUserWatched(ctx, chatID)
+}
+
+func NewToken() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func SavePending(ctx context.Context, chatID int64, rawURL, token string, sourceMessageID, gateMessageID int64) error {
+	return database.Q().UpsertAdGatePending(ctx, database.UpsertAdGatePendingParams{
+		ChatID:          chatID,
+		Url:             rawURL,
+		Token:           token,
+		SourceMessageID: sourceMessageID,
+		GateMessageID:   gateMessageID,
+	})
+}
+
+func GetPendingByToken(ctx context.Context, token string) (database.AdGatePending, error) {
+	return database.Q().GetAdGatePendingByToken(ctx, token)
+}
+
+func TakePending(ctx context.Context, chatID int64) (database.AdGatePending, error) {
+	pending, err := database.Q().GetAdGatePendingByChat(ctx, chatID)
+	if err != nil {
+		return database.AdGatePending{}, err
+	}
+	_ = database.Q().DeleteAdGatePending(ctx, chatID)
+	return pending, nil
+}
+
+func DeletePending(ctx context.Context, chatID int64) error {
+	return database.Q().DeleteAdGatePending(ctx, chatID)
+}
+
+func maybeCleanup(ctx context.Context) {
+	cleanupMu.Lock()
+	if time.Since(lastCleanup) < cleanupEvery {
+		cleanupMu.Unlock()
+		return
+	}
+	lastCleanup = time.Now()
+	cleanupMu.Unlock()
+	if err := database.Q().CleanupAdGateDownloads(ctx); err != nil {
+		logger.L.Warnf("ad gate: cleanup failed: %v", err)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/govdbot/govd/internal/adgate"
 	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/logger"
 	"go.uber.org/zap/exp/zapslog"
@@ -31,6 +32,9 @@ var allowedUpdates = []string{
 
 func Start() {
 	bot := createBot()
+	adgate.SetRewardedHandler(func(chatID int64) {
+		botHandlers.ResumeGatedDownload(bot, chatID)
+	})
 	dispatcher := newDispatcher()
 
 	// prometheus monitoring
@@ -127,7 +131,7 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		callbackquery.Equal("start"),
 		botHandlers.StartHandler,
 	))
-	
+
 	// language selection
 	dispatcher.AddHandler(handlers.NewCommand(
 		"lang",
@@ -233,7 +237,7 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		callbackquery.Equal("admin:panel"),
 		botHandlers.AdminPanelHandler,
 	), -20) // Higher priority than whitelist
-	
+
 	// Statistics
 	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:stats"),
@@ -259,13 +263,13 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		callbackquery.Equal("admin:payments:premium"),
 		botHandlers.AdminPaymentsPremiumHandler,
 	), -20)
-	
+
 	// Refresh
 	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:refresh"),
 		botHandlers.AdminRefreshHandler,
 	), -20) // Higher priority than whitelist
-	
+
 	// User Search
 	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:usersearch"),
@@ -275,13 +279,13 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		message.Text,
 		botHandlers.HandleUserSearchInput,
 	), 10) // Higher priority to catch user search input
-	
+
 	// Broadcast
 	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:broadcast"),
 		botHandlers.AdminBroadcastHandler,
 	), -20) // Higher priority than whitelist
-	
+
 	// Auto-send ad
 	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:autosend"),
@@ -307,6 +311,38 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		callbackquery.Equal("admin:autosend:toggle"),
 		botHandlers.AdminAutoSendAdToggleHandler,
 	), -20)
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
+		callbackquery.Equal("admin:adgate"),
+		botHandlers.AdminAdGateHandler,
+	), -20)
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
+		callbackquery.Equal("admin:adgate:toggle"),
+		botHandlers.AdminAdGateToggleHandler,
+	), -20)
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
+		callbackquery.Prefix("admin:adgate:mode:"),
+		botHandlers.AdminAdGateModeHandler,
+	), -20)
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
+		callbackquery.Prefix("admin:adgate:n:"),
+		botHandlers.AdminAdGateNHandler,
+	), -20)
+	dispatcher.AddHandlerToGroup(handlers.NewMessage(
+		message.Text,
+		botHandlers.HandleAdGateNInput,
+	), 9)
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Equal("adgate:skip"),
+		botHandlers.AdGateSkipHandler,
+	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Equal("adgate:premium"),
+		botHandlers.AdGatePremiumHandler,
+	))
+	dispatcher.AddHandler(handlers.NewCallback(
+		callbackquery.Equal("adgate:noapp"),
+		botHandlers.AdGateNoAppHandler,
+	))
 	// Handle auto-send ad input (admin sending messages to set/edit ad)
 	// Use very high priority (60) to catch before broadcast (50) and other handlers
 	dispatcher.AddHandlerToGroup(handlers.NewMessage(

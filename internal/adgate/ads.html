@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Watch ad</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  {{if .ZoneID}}
+  <script src="{{.SDKURL}}" data-zone="{{.ZoneID}}" data-sdk="show_{{.ZoneID}}"></script>
+  {{end}}
+  <style>
+    :root {
+      --bg: var(--tg-theme-bg-color, #e8f4ea);
+      --text: var(--tg-theme-text-color, #1a1a1a);
+      --hint: var(--tg-theme-hint-color, #6b7280);
+      --btn: var(--tg-theme-button-color, #3390ec);
+      --btn-text: var(--tg-theme-button-text-color, #ffffff);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .wrap {
+      min-height: 100vh;
+      padding: 24px 20px 32px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+    }
+    .hint {
+      background: rgba(15, 40, 20, 0.78);
+      color: #fff;
+      border-radius: 16px;
+      padding: 10px 16px;
+      font-size: 15px;
+      margin-bottom: 14px;
+      text-align: center;
+    }
+    .status {
+      color: var(--hint);
+      font-size: 14px;
+      text-align: center;
+      margin-bottom: 12px;
+      min-height: 20px;
+    }
+    .continue {
+      width: 100%;
+      max-width: 420px;
+      border: 0;
+      border-radius: 14px;
+      background: var(--btn);
+      color: var(--btn-text);
+      font-size: 18px;
+      font-weight: 600;
+      padding: 16px;
+    }
+    .continue:disabled { opacity: 0.55; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hint" id="hint">Click to get the reward!</div>
+    <div class="status" id="status"></div>
+    <button class="continue" id="continue" type="button">Continue</button>
+  </div>
+  <script>
+    const ZONE = {{.ZoneIDJSON}};
+    const TOKEN = {{.TokenJSON}};
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+    }
+    const statusEl = document.getElementById("status");
+    const hintEl = document.getElementById("hint");
+    const btn = document.getElementById("continue");
+    const showAd = ZONE ? window["show_" + ZONE] : null;
+    let rewarded = false;
+
+    function setStatus(text) { statusEl.textContent = text || ""; }
+
+    function userId() {
+      try { return String(tg.initDataUnsafe.user.id); } catch (e) { return ""; }
+    }
+
+    function preload() {
+      if (typeof showAd !== "function") return;
+      showAd({ type: "preload", ymid: userId() }).catch(function () {});
+    }
+
+    async function completeReward() {
+      const initData = tg && tg.initData ? tg.initData : "";
+      const res = await fetch("/ads/complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: TOKEN, init_data: initData })
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(function () { return {}; });
+        throw new Error(data.error || "Reward failed");
+      }
+      rewarded = true;
+      hintEl.textContent = "Reward received";
+      setStatus("You can go back to the bot.");
+      btn.textContent = "Done";
+      if (tg && tg.close) {
+        setTimeout(function () { tg.close(); }, 700);
+      }
+    }
+
+    btn.addEventListener("click", async function () {
+      if (rewarded) {
+        if (tg && tg.close) tg.close();
+        return;
+      }
+      if (!TOKEN) {
+        setStatus("Missing reward token. Open Watch ad from the bot.");
+        return;
+      }
+      if (typeof showAd !== "function") {
+        setStatus("Ads are not configured yet.");
+        return;
+      }
+      btn.disabled = true;
+      setStatus("Loading ad...");
+      try {
+        await showAd({ type: "end", ymid: userId() });
+        setStatus("Unlocking download...");
+        await completeReward();
+      } catch (err) {
+        setStatus(err && err.message ? err.message : "Ad is unavailable. Try again.");
+        btn.disabled = false;
+      }
+    });
+
+    preload();
+  </script>
+</body>
+</html>

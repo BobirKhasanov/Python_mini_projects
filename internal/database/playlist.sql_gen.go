@@ -7,54 +7,11 @@ package database
 
 import (
 	"context"
-
-	"github.com/jackc/pgx/v5/pgtype"
 )
-
-const insertPlaylistPending = `-- name: InsertPlaylistPending :one
-INSERT INTO playlist_pending (id, file_id, title, artist)
-VALUES ($1, $2, $3, $4)
-RETURNING id;
-`
-
-type InsertPlaylistPendingParams struct {
-	ID     string
-	FileID string
-	Title  string
-	Artist string
-}
-
-func (q *Queries) InsertPlaylistPending(ctx context.Context, arg InsertPlaylistPendingParams) (string, error) {
-	row := q.db.QueryRow(ctx, insertPlaylistPending, arg.ID, arg.FileID, arg.Title, arg.Artist)
-	var res string
-	err := row.Scan(&res)
-	return res, err
-}
-
-const getPlaylistPending = `-- name: GetPlaylistPending :one
-SELECT id, file_id, title, artist, created_at
-FROM playlist_pending
-WHERE id = $1;
-`
-
-type GetPlaylistPendingRow struct {
-	ID        string
-	FileID    string
-	Title     string
-	Artist    string
-	CreatedAt pgtype.Timestamptz
-}
-
-func (q *Queries) GetPlaylistPending(ctx context.Context, id string) (GetPlaylistPendingRow, error) {
-	row := q.db.QueryRow(ctx, getPlaylistPending, id)
-	var i GetPlaylistPendingRow
-	err := row.Scan(&i.ID, &i.FileID, &i.Title, &i.Artist, &i.CreatedAt)
-	return i, err
-}
 
 const deletePlaylistPending = `-- name: DeletePlaylistPending :exec
 DELETE FROM playlist_pending
-WHERE id = $1;
+WHERE id = $1
 `
 
 func (q *Queries) DeletePlaylistPending(ctx context.Context, id string) error {
@@ -62,62 +19,9 @@ func (q *Queries) DeletePlaylistPending(ctx context.Context, id string) error {
 	return err
 }
 
-const insertUserPlaylist = `-- name: InsertUserPlaylist :one
-INSERT INTO user_playlist (user_id, file_id, title, artist)
-VALUES ($1, $2, $3, $4)
-RETURNING id;
-`
-
-type InsertUserPlaylistParams struct {
-	UserID int64
-	FileID string
-	Title  string
-	Artist string
-}
-
-func (q *Queries) InsertUserPlaylist(ctx context.Context, arg InsertUserPlaylistParams) (int32, error) {
-	row := q.db.QueryRow(ctx, insertUserPlaylist, arg.UserID, arg.FileID, arg.Title, arg.Artist)
-	var id int32
-	err := row.Scan(&id)
-	return id, err
-}
-
-const listUserPlaylistByUser = `-- name: ListUserPlaylistByUser :many
-SELECT id, user_id, file_id, title, artist, created_at
-FROM user_playlist
-WHERE user_id = $1
-ORDER BY created_at DESC;
-`
-
-type ListUserPlaylistByUserRow struct {
-	ID        int32
-	UserID    int64
-	FileID    string
-	Title     string
-	Artist    string
-	CreatedAt pgtype.Timestamptz
-}
-
-func (q *Queries) ListUserPlaylistByUser(ctx context.Context, userID int64) ([]ListUserPlaylistByUserRow, error) {
-	rows, err := q.db.Query(ctx, listUserPlaylistByUser, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListUserPlaylistByUserRow
-	for rows.Next() {
-		var i ListUserPlaylistByUserRow
-		if err := rows.Scan(&i.ID, &i.UserID, &i.FileID, &i.Title, &i.Artist, &i.CreatedAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	return items, rows.Err()
-}
-
 const deleteUserPlaylistItem = `-- name: DeleteUserPlaylistItem :exec
 DELETE FROM user_playlist
-WHERE id = $1 AND user_id = $2;
+WHERE id = $1 AND user_id = $2
 `
 
 type DeleteUserPlaylistItemParams struct {
@@ -130,11 +34,30 @@ func (q *Queries) DeleteUserPlaylistItem(ctx context.Context, arg DeleteUserPlay
 	return err
 }
 
+const getPlaylistPending = `-- name: GetPlaylistPending :one
+SELECT id, file_id, title, artist, created_at
+FROM playlist_pending
+WHERE id = $1
+`
+
+func (q *Queries) GetPlaylistPending(ctx context.Context, id string) (PlaylistPending, error) {
+	row := q.db.QueryRow(ctx, getPlaylistPending, id)
+	var i PlaylistPending
+	err := row.Scan(
+		&i.ID,
+		&i.FileID,
+		&i.Title,
+		&i.Artist,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getPlaylistStatsByUser = `-- name: GetPlaylistStatsByUser :many
 SELECT user_id, COUNT(*)::BIGINT AS song_count
 FROM user_playlist
 GROUP BY user_id
-ORDER BY song_count DESC;
+ORDER BY song_count DESC
 `
 
 type GetPlaylistStatsByUserRow struct {
@@ -156,5 +79,92 @@ func (q *Queries) GetPlaylistStatsByUser(ctx context.Context) ([]GetPlaylistStat
 		}
 		items = append(items, i)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertPlaylistPending = `-- name: InsertPlaylistPending :one
+INSERT INTO playlist_pending (id, file_id, title, artist)
+VALUES ($1, $2, $3, $4)
+RETURNING id
+`
+
+type InsertPlaylistPendingParams struct {
+	ID     string
+	FileID string
+	Title  string
+	Artist string
+}
+
+func (q *Queries) InsertPlaylistPending(ctx context.Context, arg InsertPlaylistPendingParams) (string, error) {
+	row := q.db.QueryRow(ctx, insertPlaylistPending,
+		arg.ID,
+		arg.FileID,
+		arg.Title,
+		arg.Artist,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertUserPlaylist = `-- name: InsertUserPlaylist :one
+INSERT INTO user_playlist (user_id, file_id, title, artist)
+VALUES ($1, $2, $3, $4)
+RETURNING id
+`
+
+type InsertUserPlaylistParams struct {
+	UserID int64
+	FileID string
+	Title  string
+	Artist string
+}
+
+func (q *Queries) InsertUserPlaylist(ctx context.Context, arg InsertUserPlaylistParams) (int32, error) {
+	row := q.db.QueryRow(ctx, insertUserPlaylist,
+		arg.UserID,
+		arg.FileID,
+		arg.Title,
+		arg.Artist,
+	)
+	var id int32
+	err := row.Scan(&id)
+	return id, err
+}
+
+const listUserPlaylistByUser = `-- name: ListUserPlaylistByUser :many
+SELECT id, user_id, file_id, title, artist, created_at
+FROM user_playlist
+WHERE user_id = $1
+ORDER BY created_at DESC
+`
+
+func (q *Queries) ListUserPlaylistByUser(ctx context.Context, userID int64) ([]UserPlaylist, error) {
+	rows, err := q.db.Query(ctx, listUserPlaylistByUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UserPlaylist
+	for rows.Next() {
+		var i UserPlaylist
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.FileID,
+			&i.Title,
+			&i.Artist,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

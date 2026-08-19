@@ -56,7 +56,7 @@ func loadFromEnv() {
 	parseEnvBool("DEFAULT_DELETE_LINKS", &Env.DefaultDeleteLinks, false)
 	parseEnvBool("AUTOMATIC_LANGUAGE_DETECTION", &Env.AutomaticLanguageDetection, false)
 	parseEnvInt64("NOTIFICATION_CHANNEL_ID", &Env.NotificationChannelID, false)
-	
+
 	// Music recognition APIs
 	parseEnvString("SHAZAMIO_SERVICE_URL", &Env.ShazamioServiceURL, false)
 	parseEnvString("ACRCLOUD_HOST", &Env.ACRCloudHost, false)
@@ -64,7 +64,7 @@ func loadFromEnv() {
 	parseEnvString("ACRCLOUD_SECRET", &Env.ACRCloudSecret, false)
 	parseEnvString("AUDD_TOKEN", &Env.AuddToken, false)
 	parseEnvString("FASTSAVERAPI_TOKEN", &Env.FastSaverAPIToken, false)
-	
+
 	// Instagram download APIs
 	parseEnvString("SAVER_API_KEY", &Env.SaverAPIKey, false)
 	parseEnvString("INSTAGRAM_COOKIES", &Env.InstagramCookies, false)
@@ -72,7 +72,7 @@ func loadFromEnv() {
 	parseEnvString("IGRAM_API_KEY", &Env.IGramAPIKey, false)
 	parseEnvString("IGRAM_TIMESTAMP", &Env.IGramTimestamp, false)
 	parseEnvString("IGRAM_HOSTNAME", &Env.IGramHostname, false)
-	
+
 	// YouTube download APIs
 	parseEnvString("COBALT_API_URL", &Env.CobaltAPIURL, false)
 	parseEnvString("YOUTUBE_COOKIES", &Env.YouTubeCookies, false)
@@ -84,7 +84,11 @@ func loadFromEnv() {
 	parseEnvString("PUBLIC_MEDIA_BASE_URL", &Env.PublicMediaBaseURL, false)
 	parseEnvInt("PUBLIC_MEDIA_PORT", &Env.PublicMediaPort, false)
 	parseEnvDuration("PUBLIC_MEDIA_TTL", &Env.PublicMediaTTL, false)
-	
+
+	// Monetag rewarded ads Mini App
+	parseEnvString("MONETAG_ZONE_ID", &Env.MonetagZoneID, false)
+	parseEnvString("MONETAG_SDK_URL", &Env.MonetagSDKURL, false)
+
 	// Upstash Redis
 	parseEnvString("UPSTASH_REDIS_REST_URL", &Env.UpstashRedisURL, false)
 	parseEnvString("UPSTASH_REDIS_REST_TOKEN", &Env.UpstashRedisToken, false)
@@ -122,6 +126,7 @@ func GetDefaultConfig() *EnvConfig {
 
 		PublicMediaPort: 8090,
 		PublicMediaTTL:  20 * time.Minute,
+		MonetagSDKURL:   "https://libtl.com/sdk.js",
 	}
 }
 

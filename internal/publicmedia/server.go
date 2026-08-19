@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/govdbot/govd/internal/adgate"
 	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/logger"
 )
@@ -70,6 +71,7 @@ func Start() {
 	mux.HandleFunc("/media/audio/", serveAudio)
 	mux.HandleFunc("/media/stream/", serveProxy)
 	mux.HandleFunc("/media/ytstream/", serveYtStream)
+	adgate.RegisterRoutes(mux)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("ok"))

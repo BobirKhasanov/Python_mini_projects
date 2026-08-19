@@ -11,94 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const insertPaymentLog = `-- name: InsertPaymentLog :one
-INSERT INTO payment_log (chat_id, user_id, type, amount_stars, premium_start, premium_end, donor_name)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, chat_id, user_id, type, amount_stars, premium_start, premium_end, created_at, donor_name
-`
-
-type InsertPaymentLogParams struct {
-	ChatID       int64
-	UserID       int64
-	Type         string
-	AmountStars  int32
-	PremiumStart pgtype.Timestamptz
-	PremiumEnd   pgtype.Timestamptz
-	DonorName    pgtype.Text
-}
-
-type InsertPaymentLogRow struct {
-	ID           int64
-	ChatID       int64
-	UserID       int64
-	Type         string
-	AmountStars  int32
-	PremiumStart pgtype.Timestamptz
-	PremiumEnd   pgtype.Timestamptz
-	CreatedAt    pgtype.Timestamptz
-	DonorName    pgtype.Text
-}
-
-func (q *Queries) InsertPaymentLog(ctx context.Context, arg InsertPaymentLogParams) (InsertPaymentLogRow, error) {
-	row := q.db.QueryRow(ctx, insertPaymentLog,
-		arg.ChatID,
-		arg.UserID,
-		arg.Type,
-		arg.AmountStars,
-		arg.PremiumStart,
-		arg.PremiumEnd,
-		arg.DonorName,
-	)
-	var i InsertPaymentLogRow
-	err := row.Scan(
-		&i.ID,
-		&i.ChatID,
-		&i.UserID,
-		&i.Type,
-		&i.AmountStars,
-		&i.PremiumStart,
-		&i.PremiumEnd,
-		&i.CreatedAt,
-		&i.DonorName,
-	)
-	return i, err
-}
-
-const getTopDonators = `-- name: GetTopDonators :many
-SELECT user_id, COALESCE(MAX(donor_name), '')::text AS donor_name, SUM(amount_stars)::int AS total_stars
-FROM payment_log
-WHERE type = 'donate'
-GROUP BY user_id
-ORDER BY total_stars DESC
-LIMIT 10
-`
-
-type GetTopDonatorsRow struct {
-	UserID     int64
-	DonorName  string
-	TotalStars int32
-}
-
-func (q *Queries) GetTopDonators(ctx context.Context) ([]GetTopDonatorsRow, error) {
-	rows, err := q.db.Query(ctx, getTopDonators)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []GetTopDonatorsRow
-	for rows.Next() {
-		var i GetTopDonatorsRow
-		if err := rows.Scan(&i.UserID, &i.DonorName, &i.TotalStars); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getDonationsByMonth = `-- name: GetDonationsByMonth :many
 SELECT user_id, amount_stars, created_at
 FROM payment_log
@@ -154,11 +66,11 @@ type GetPremiumByMonthParams struct {
 }
 
 type GetPremiumByMonthRow struct {
-	UserID      int64
-	AmountStars int32
+	UserID       int64
+	AmountStars  int32
 	PremiumStart pgtype.Timestamptz
 	PremiumEnd   pgtype.Timestamptz
-	CreatedAt   pgtype.Timestamptz
+	CreatedAt    pgtype.Timestamptz
 }
 
 func (q *Queries) GetPremiumByMonth(ctx context.Context, arg GetPremiumByMonthParams) ([]GetPremiumByMonthRow, error) {
@@ -170,7 +82,13 @@ func (q *Queries) GetPremiumByMonth(ctx context.Context, arg GetPremiumByMonthPa
 	var items []GetPremiumByMonthRow
 	for rows.Next() {
 		var i GetPremiumByMonthRow
-		if err := rows.Scan(&i.UserID, &i.AmountStars, &i.PremiumStart, &i.PremiumEnd, &i.CreatedAt); err != nil {
+		if err := rows.Scan(
+			&i.UserID,
+			&i.AmountStars,
+			&i.PremiumStart,
+			&i.PremiumEnd,
+			&i.CreatedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -179,4 +97,80 @@ func (q *Queries) GetPremiumByMonth(ctx context.Context, arg GetPremiumByMonthPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const getTopDonators = `-- name: GetTopDonators :many
+SELECT user_id, COALESCE(MAX(donor_name), '')::text AS donor_name, SUM(amount_stars)::int AS total_stars
+FROM payment_log
+WHERE type = 'donate'
+GROUP BY user_id
+ORDER BY total_stars DESC
+LIMIT 10
+`
+
+type GetTopDonatorsRow struct {
+	UserID     int64
+	DonorName  string
+	TotalStars int32
+}
+
+func (q *Queries) GetTopDonators(ctx context.Context) ([]GetTopDonatorsRow, error) {
+	rows, err := q.db.Query(ctx, getTopDonators)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetTopDonatorsRow
+	for rows.Next() {
+		var i GetTopDonatorsRow
+		if err := rows.Scan(&i.UserID, &i.DonorName, &i.TotalStars); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertPaymentLog = `-- name: InsertPaymentLog :one
+INSERT INTO payment_log (chat_id, user_id, type, amount_stars, premium_start, premium_end, donor_name)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, chat_id, user_id, type, amount_stars, premium_start, premium_end, created_at, donor_name
+`
+
+type InsertPaymentLogParams struct {
+	ChatID       int64
+	UserID       int64
+	Type         string
+	AmountStars  int32
+	PremiumStart pgtype.Timestamptz
+	PremiumEnd   pgtype.Timestamptz
+	DonorName    pgtype.Text
+}
+
+func (q *Queries) InsertPaymentLog(ctx context.Context, arg InsertPaymentLogParams) (PaymentLog, error) {
+	row := q.db.QueryRow(ctx, insertPaymentLog,
+		arg.ChatID,
+		arg.UserID,
+		arg.Type,
+		arg.AmountStars,
+		arg.PremiumStart,
+		arg.PremiumEnd,
+		arg.DonorName,
+	)
+	var i PaymentLog
+	err := row.Scan(
+		&i.ID,
+		&i.ChatID,
+		&i.UserID,
+		&i.Type,
+		&i.AmountStars,
+		&i.PremiumStart,
+		&i.PremiumEnd,
+		&i.CreatedAt,
+		&i.DonorName,
+	)
+	return i, err
 }

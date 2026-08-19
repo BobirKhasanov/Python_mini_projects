@@ -130,6 +130,16 @@ func (q *Queries) CreateMediaItem(ctx context.Context, mediaID int64) (int64, er
 	return id, err
 }
 
+const deleteExpiredMedia = `-- name: DeleteExpiredMedia :exec
+DELETE FROM media
+WHERE created_at < NOW() - INTERVAL '1 year'
+`
+
+func (q *Queries) DeleteExpiredMedia(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteExpiredMedia)
+	return err
+}
+
 const getMedia = `-- name: GetMedia :one
 SELECT 
     id,
@@ -289,14 +299,4 @@ func (q *Queries) GetMediaItems(ctx context.Context, mediaID int64) ([]GetMediaI
 		return nil, err
 	}
 	return items, nil
-}
-
-const deleteExpiredMedia = `-- name: DeleteExpiredMedia :exec
-DELETE FROM media
-WHERE created_at < NOW() - INTERVAL '1 year'
-`
-
-func (q *Queries) DeleteExpiredMedia(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, deleteExpiredMedia)
-	return err
 }

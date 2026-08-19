@@ -53,15 +53,15 @@ type EnvConfig struct {
 	ACRCloudAccessKey  string
 	ACRCloudSecret     string
 	AuddToken          string
-	FastSaverAPIToken string
+	FastSaverAPIToken  string
 
 	// Instagram download APIs
-	SaverAPIKey      string
+	SaverAPIKey          string
 	InstagramCookies     string // Instagram cookies: path to file, or Netscape content (env), or base64-encoded content
 	InstagramCookiesPath string // Resolved path to cookie file for yt-dlp (set in loadFromEnv)
-	IGramAPIKey      string // IGram API key for stories and posts
-	IGramTimestamp   string // IGram API timestamp
-	IGramHostname    string // IGram API hostname
+	IGramAPIKey          string // IGram API key for stories and posts
+	IGramTimestamp       string // IGram API timestamp
+	IGramHostname        string // IGram API hostname
 
 	// YouTube download APIs
 	YouTubeCookies        string // YouTube cookies: path to file, or Netscape content (env), or base64-encoded content
@@ -79,6 +79,10 @@ type EnvConfig struct {
 	PublicMediaBaseURL string // Public base URL, e.g. https://your-app.up.railway.app
 	PublicMediaPort    int    // Local listen port for media endpoint
 	PublicMediaTTL     time.Duration
+
+	// Monetag rewarded ads Mini App
+	MonetagZoneID string
+	MonetagSDKURL string
 }
 
 type ExtractorConfig struct {

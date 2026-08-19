@@ -615,6 +615,12 @@ func getAdminMainKeyboard() gotgbot.InlineKeyboardMarkup {
 			},
 			{
 				{
+					Text:         "📺 Watch Ad darvozasi",
+					CallbackData: "admin:adgate",
+				},
+			},
+			{
+				{
 					Text:         "🔄 Yangilash",
 					CallbackData: "admin:refresh",
 				},
@@ -641,4 +647,3 @@ func getAdminBackKeyboard() gotgbot.InlineKeyboardMarkup {
 		},
 	}
 }
-

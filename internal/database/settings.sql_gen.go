@@ -28,6 +28,17 @@ func (q *Queries) AddDisabledExtractor(ctx context.Context, arg AddDisabledExtra
 	return err
 }
 
+const getPremiumUntil = `-- name: GetPremiumUntil :one
+SELECT premium_until FROM settings WHERE chat_id = $1
+`
+
+func (q *Queries) GetPremiumUntil(ctx context.Context, chatID int64) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, getPremiumUntil, chatID)
+	var premium_until pgtype.Timestamptz
+	err := row.Scan(&premium_until)
+	return premium_until, err
+}
+
 const removeDisabledExtractor = `-- name: RemoveDisabledExtractor :exec
 UPDATE settings
 SET disabled_extractors = array_remove(disabled_extractors, $1), updated_at = CURRENT_TIMESTAMP
@@ -76,6 +87,22 @@ func (q *Queries) SetChatMediaAlbumLimit(ctx context.Context, arg SetChatMediaAl
 	return err
 }
 
+const setPremiumUntil = `-- name: SetPremiumUntil :exec
+UPDATE settings
+SET premium_until = $1, updated_at = CURRENT_TIMESTAMP
+WHERE chat_id = $2
+`
+
+type SetPremiumUntilParams struct {
+	PremiumUntil pgtype.Timestamptz
+	ChatID       int64
+}
+
+func (q *Queries) SetPremiumUntil(ctx context.Context, arg SetPremiumUntilParams) error {
+	_, err := q.db.Exec(ctx, setPremiumUntil, arg.PremiumUntil, arg.ChatID)
+	return err
+}
+
 const toggleChatCaptions = `-- name: ToggleChatCaptions :exec
 UPDATE settings
 SET captions = NOT captions, updated_at = CURRENT_TIMESTAMP
@@ -117,32 +144,5 @@ WHERE chat_id = $1
 
 func (q *Queries) ToggleChatSilentMode(ctx context.Context, chatID int64) error {
 	_, err := q.db.Exec(ctx, toggleChatSilentMode, chatID)
-	return err
-}
-
-const getPremiumUntil = `-- name: GetPremiumUntil :one
-SELECT premium_until FROM settings WHERE chat_id = $1
-`
-
-func (q *Queries) GetPremiumUntil(ctx context.Context, chatID int64) (pgtype.Timestamptz, error) {
-	row := q.db.QueryRow(ctx, getPremiumUntil, chatID)
-	var i pgtype.Timestamptz
-	err := row.Scan(&i)
-	return i, err
-}
-
-const setPremiumUntil = `-- name: SetPremiumUntil :exec
-UPDATE settings
-SET premium_until = $1, updated_at = CURRENT_TIMESTAMP
-WHERE chat_id = $2
-`
-
-type SetPremiumUntilParams struct {
-	PremiumUntil pgtype.Timestamptz
-	ChatID       int64
-}
-
-func (q *Queries) SetPremiumUntil(ctx context.Context, arg SetPremiumUntilParams) error {
-	_, err := q.db.Exec(ctx, setPremiumUntil, arg.PremiumUntil, arg.ChatID)
 	return err
 }

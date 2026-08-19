@@ -11,78 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const incrementAnalyzeSongPresses = `-- name: IncrementAnalyzeSongPresses :exec
-UPDATE music_statistics 
-SET analyze_song_presses = analyze_song_presses + 1 
-WHERE id = 1
-`
-
-func (q *Queries) IncrementAnalyzeSongPresses(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, incrementAnalyzeSongPresses)
-	return err
-}
-
-const incrementSongRecognitionSuccess = `-- name: IncrementSongRecognitionSuccess :exec
-UPDATE music_statistics 
-SET song_recognition_success = song_recognition_success + 1 
-WHERE id = 1
-`
-
-func (q *Queries) IncrementSongRecognitionSuccess(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, incrementSongRecognitionSuccess)
-	return err
-}
-
-const incrementSongRecognitionFailed = `-- name: IncrementSongRecognitionFailed :exec
-UPDATE music_statistics 
-SET song_recognition_failed = song_recognition_failed + 1 
-WHERE id = 1
-`
-
-func (q *Queries) IncrementSongRecognitionFailed(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, incrementSongRecognitionFailed)
-	return err
-}
-
-const incrementSongsDownloaded = `-- name: IncrementSongsDownloaded :exec
-UPDATE music_statistics 
-SET songs_downloaded = songs_downloaded + 1 
-WHERE id = 1
-`
-
-func (q *Queries) IncrementSongsDownloaded(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, incrementSongsDownloaded)
-	return err
-}
-
-const resetMusicStatistics = `-- name: ResetMusicStatistics :exec
-UPDATE music_statistics 
-SET 
-    analyze_song_presses = 0,
-    song_recognition_success = 0,
-    song_recognition_failed = 0,
-    songs_downloaded = 0,
-    caption_button_presses = 0,
-    updated_at = NOW()
-WHERE id = 1
-`
-
-func (q *Queries) ResetMusicStatistics(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, resetMusicStatistics)
-	return err
-}
-
-const incrementCaptionButtonPresses = `-- name: IncrementCaptionButtonPresses :exec
-UPDATE music_statistics 
-SET caption_button_presses = caption_button_presses + 1 
-WHERE id = 1
-`
-
-func (q *Queries) IncrementCaptionButtonPresses(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, incrementCaptionButtonPresses)
-	return err
-}
-
 const getMusicStatistics = `-- name: GetMusicStatistics :one
 SELECT 
     analyze_song_presses,
@@ -116,4 +44,76 @@ func (q *Queries) GetMusicStatistics(ctx context.Context) (GetMusicStatisticsRow
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const incrementAnalyzeSongPresses = `-- name: IncrementAnalyzeSongPresses :exec
+UPDATE music_statistics 
+SET analyze_song_presses = analyze_song_presses + 1 
+WHERE id = 1
+`
+
+func (q *Queries) IncrementAnalyzeSongPresses(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, incrementAnalyzeSongPresses)
+	return err
+}
+
+const incrementCaptionButtonPresses = `-- name: IncrementCaptionButtonPresses :exec
+UPDATE music_statistics 
+SET caption_button_presses = caption_button_presses + 1 
+WHERE id = 1
+`
+
+func (q *Queries) IncrementCaptionButtonPresses(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, incrementCaptionButtonPresses)
+	return err
+}
+
+const incrementSongRecognitionFailed = `-- name: IncrementSongRecognitionFailed :exec
+UPDATE music_statistics 
+SET song_recognition_failed = song_recognition_failed + 1 
+WHERE id = 1
+`
+
+func (q *Queries) IncrementSongRecognitionFailed(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, incrementSongRecognitionFailed)
+	return err
+}
+
+const incrementSongRecognitionSuccess = `-- name: IncrementSongRecognitionSuccess :exec
+UPDATE music_statistics 
+SET song_recognition_success = song_recognition_success + 1 
+WHERE id = 1
+`
+
+func (q *Queries) IncrementSongRecognitionSuccess(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, incrementSongRecognitionSuccess)
+	return err
+}
+
+const incrementSongsDownloaded = `-- name: IncrementSongsDownloaded :exec
+UPDATE music_statistics 
+SET songs_downloaded = songs_downloaded + 1 
+WHERE id = 1
+`
+
+func (q *Queries) IncrementSongsDownloaded(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, incrementSongsDownloaded)
+	return err
+}
+
+const resetMusicStatistics = `-- name: ResetMusicStatistics :exec
+UPDATE music_statistics 
+SET 
+    analyze_song_presses = 0,
+    song_recognition_success = 0,
+    song_recognition_failed = 0,
+    songs_downloaded = 0,
+    caption_button_presses = 0,
+    updated_at = NOW()
+WHERE id = 1
+`
+
+func (q *Queries) ResetMusicStatistics(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, resetMusicStatistics)
+	return err
 }

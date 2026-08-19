@@ -47,16 +47,16 @@ WHERE id = 1
 `
 
 type GetAutoSendAdRow struct {
-	ID               int64
-	TextContent      pgtype.Text
-	MediaType        pgtype.Text
-	MediaFileID      pgtype.Text
-	Caption          pgtype.Text
-	Buttons          []byte
-	IsActive         bool
-	TargetLanguages  string
-	CreatedAt        pgtype.Timestamptz
-	UpdatedAt        pgtype.Timestamptz
+	ID              int32
+	TextContent     pgtype.Text
+	MediaType       pgtype.Text
+	MediaFileID     pgtype.Text
+	Caption         pgtype.Text
+	Buttons         []byte
+	IsActive        bool
+	TargetLanguages string
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
 }
 
 func (q *Queries) GetAutoSendAd(ctx context.Context) (GetAutoSendAdRow, error) {

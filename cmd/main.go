@@ -1,8 +1,6 @@
 package main
 
 import (
-	"net/http"
-	_ "net/http/pprof" // profiler
 	"github.com/govdbot/govd/internal/bot"
 	"github.com/govdbot/govd/internal/cache"
 	"github.com/govdbot/govd/internal/config"
@@ -14,6 +12,8 @@ import (
 	"github.com/govdbot/govd/internal/util"
 	"github.com/govdbot/govd/internal/util/download"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"net/http"
+	_ "net/http/pprof" // profiler
 )
 
 func main() {
@@ -77,8 +77,7 @@ func main() {
 	//   /media/audio/   — bot-hosted local files (PublishFile)
 	//   /media/stream/  — simple CDN proxy (PublishProxy)
 	//   /media/ytstream/ — on-demand yt-dlp streaming proxy (PublishYtStream)
-	//                      resolves a fresh signed URL at fetch time, so YouTube
-	//                      signed URLs never expire before Telegram can pull them.
+	//   /ads            — Monetag rewarded-ad Mini App (Watch ad gate)
 	publicmedia.Start()
 
 	download.EnsureDownloadDir()

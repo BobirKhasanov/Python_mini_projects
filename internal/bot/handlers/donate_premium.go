@@ -277,6 +277,7 @@ func SuccessfulPaymentHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		})
 		msg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.ThankYouPremium.ID})
 		_, _ = bot.SendMessage(chatID, msg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeHTML})
+		go ResumeGatedDownload(bot, chatID)
 	case strings.HasPrefix(payload, payloadPrefixDonate):
 		donorName := donorDisplayName(ctx.Message.From, ctx.EffectiveUser)
 		_, _ = database.Q().InsertPaymentLog(context.Background(), database.InsertPaymentLogParams{

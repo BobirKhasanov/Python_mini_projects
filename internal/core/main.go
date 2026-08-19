@@ -7,10 +7,11 @@ import (
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
+	"github.com/govdbot/govd/internal/adgate"
 	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/database"
-	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/localization"
+	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/models"
 	"github.com/govdbot/govd/internal/util"
 	"github.com/nicksnyder/go-i18n/v2/i18n"
@@ -101,6 +102,10 @@ func HandleDownloadTask(
 		}()
 	} else if len(sentMessages) == 0 {
 		logger.L.Debugf("No messages sent, skipping auto-send ad (sentMessages length: %d)", len(sentMessages))
+	}
+
+	if len(sentMessages) > 0 && extractorCtx.Chat != nil {
+		adgate.RecordDownload(context.Background(), extractorCtx.Chat.ChatID, extractorCtx.Chat.Type == database.ChatTypePrivate)
 	}
 
 	return nil
