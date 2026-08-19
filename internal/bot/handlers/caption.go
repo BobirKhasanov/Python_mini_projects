@@ -3,7 +3,6 @@ package handlers
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
@@ -27,11 +26,10 @@ func CaptionDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	// Extract message ID from callback data
-	messageIDStr := strings.TrimPrefix(data, "caption:get:")
-	messageID, err := strconv.ParseInt(messageIDStr, 10, 64)
-	if err != nil {
-		logger.L.Warnf("Failed to parse message ID from callback data: %s", messageIDStr)
+	// Extract caption key from callback data
+	captionKey := strings.TrimPrefix(data, "caption:get:")
+	if captionKey == "" {
+		logger.L.Warnf("Missing caption key in callback data: %s", data)
 		ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
 			Text:      "❌ Invalid request",
 			ShowAlert: false,
@@ -40,9 +38,9 @@ func CaptionDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 
 	// Get caption from cache
-	caption, err := core.GetCaption(messageID)
+	caption, err := core.GetCaption(captionKey)
 	if err != nil {
-		logger.L.Warnf("Failed to get caption for message %d: %v", messageID, err)
+		logger.L.Warnf("Failed to get caption for key %s: %v", captionKey, err)
 		ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
 			Text:      "❌ Caption not found",
 			ShowAlert: true,
