@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,24 +23,37 @@ import (
 	"github.com/nicksnyder/go-i18n/v2/i18n"
 )
 
-// storeCaption stores caption in cache for later retrieval
-func storeCaption(messageID int64, caption string) {
-	if caption == "" {
+// generateCaptionKey creates a short random key used to reference a cached
+// caption from a callback button (Telegram callback_data is capped at 64
+// bytes, so we can't embed captions directly).
+func generateCaptionKey() (string, error) {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("failed to generate caption key: %w", err)
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// storeCaption stores caption in cache for later retrieval, keyed by a
+// random string (not the Telegram message ID, since that isn't known until
+// after the message is sent).
+func storeCaption(key string, caption string) {
+	if caption == "" || key == "" {
 		return
 	}
 	ctx := context.Background()
-	key := fmt.Sprintf("caption:%d", messageID)
+	cacheKey := fmt.Sprintf("caption:%s", key)
 	// Store for 7 days
-	if err := cache.Set(ctx, key, caption, 7*24*time.Hour); err != nil {
+	if err := cache.Set(ctx, cacheKey, caption, 7*24*time.Hour); err != nil {
 		logger.L.Warnf("Failed to store caption in cache: %v", err)
 	}
 }
 
 // GetCaption retrieves caption from cache (exported for handlers)
-func GetCaption(messageID int64) (string, error) {
+func GetCaption(key string) (string, error) {
 	ctx := context.Background()
-	key := fmt.Sprintf("caption:%d", messageID)
-	return cache.Get(ctx, key)
+	cacheKey := fmt.Sprintf("caption:%s", key)
+	return cache.Get(ctx, cacheKey)
 }
 
 // SendAudio sends an audio file directly from local disk to prevent Telegram URL timeouts
@@ -162,12 +177,21 @@ func SendFormats(
 		}
 
 		if media.Caption != "" {
-			keyboard = append(keyboard, []gotgbot.InlineKeyboardButton{
-				{
-					Text:         getCaptionButton,
-					CallbackData: "caption:get:latest",
-				},
-			})
+			captionKey, err := generateCaptionKey()
+			if err != nil {
+				logger.L.Warnf("Failed to generate caption key: %v", err)
+			} else {
+				// Store the caption immediately, keyed by a random ID we
+				// already know — no need to wait for a message ID that
+				// doesn't exist yet.
+				storeCaption(captionKey, media.Caption)
+				keyboard = append(keyboard, []gotgbot.InlineKeyboardButton{
+					{
+						Text:         getCaptionButton,
+						CallbackData: "caption:get:" + captionKey,
+					},
+				})
+			}
 		}
 
 		var msg *gotgbot.Message
@@ -246,11 +270,6 @@ func SendFormats(
 
 		if err != nil {
 			return nil, fmt.Errorf("failed to send video: %w", err)
-		}
-
-		// Store caption in cache tied to sent message ID
-		if media.Caption != "" && msg != nil {
-			storeCaption(msg.MessageId, media.Caption)
 		}
 
 		if options.Delete && ctx.Message != nil {
@@ -365,11 +384,6 @@ func SendFormats(
 					inputMediaList,
 					messageOptions,
 				)
-
-				// Store caption for first message if caption exists
-				if err == nil && len(msgs) > 0 && media.Caption != "" {
-					storeCaption(msgs[0].MessageId, media.Caption)
-				}
 
 				if err != nil {
 					// If error is "Request Entity Too Large", try splitting this batch further
