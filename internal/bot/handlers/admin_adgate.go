@@ -78,7 +78,7 @@ func AdminAdGateNHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		ctx.CallbackQuery.Answer(bot, nil)
 		_, _, _ = ctx.EffectiveMessage.EditText(
 			bot,
-			"🔢 <b>Bepul yuklab olishlar soni</b>\n\n24 soat ichidagi bepul yuklab olishlar sonini yuboring (0–1000).\n\nBekor qilish: /cancel",
+			"🔢 <b>Bepul yuklab olishlar soni</b>\n\nHar nechta bepul yuklab olishdan keyin 1 ta reklama ko'rsatilsin? (0–1000).\n\nBekor qilish: /cancel",
 			&gotgbot.EditMessageTextOpts{
 				ParseMode:   gotgbot.ParseModeHTML,
 				ReplyMarkup: getAdminBackKeyboard(),
@@ -133,7 +133,7 @@ func HandleAdGateNInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	adGateNMutex.Lock()
 	delete(adGateNStates, adminID)
 	adGateNMutex.Unlock()
-	_, _ = ctx.EffectiveMessage.Reply(bot, fmt.Sprintf("Bepul yuklab olishlar: %d / 24 soat", n), nil)
+	_, _ = ctx.EffectiveMessage.Reply(bot, fmt.Sprintf("Har %d ta bepul yuklab olishdan keyin 1 ta reklama.", n), nil)
 	return ext.EndGroups
 }
 
@@ -151,7 +151,7 @@ func renderAdGateAdmin(bot *gotgbot.Bot, ctx *ext.Context) error {
 	}
 	modeText := "1 reklama / 24 soat"
 	if settings.Mode == adgate.ModeAfterN {
-		modeText = fmt.Sprintf("%d ta bepul yuklab olish / 24 soat, keyin reklama", settings.FreeDownloads)
+		modeText = fmt.Sprintf("Har %d ta bepul yuklab olishdan keyin 1 ta reklama (takrorlanadi)", settings.FreeDownloads)
 	}
 
 	miniApp := "❌ PUBLIC_MEDIA_BASE_URL yo'q"
@@ -205,7 +205,7 @@ func adGateAdminKeyboard(settings database.AdGateSettings) gotgbot.InlineKeyboar
 	rows := [][]gotgbot.InlineKeyboardButton{
 		{{Text: toggle, CallbackData: "admin:adgate:toggle"}},
 		{{Text: onceMark + "1 reklama / 24 soat", CallbackData: "admin:adgate:mode:once_per_day"}},
-		{{Text: nMark + "N ta bepul, keyin reklama", CallbackData: "admin:adgate:mode:after_n"}},
+		{{Text: nMark + "Har N tadan keyin 1 reklama", CallbackData: "admin:adgate:mode:after_n"}},
 	}
 	if settings.Mode == adgate.ModeAfterN {
 		var nRow []gotgbot.InlineKeyboardButton

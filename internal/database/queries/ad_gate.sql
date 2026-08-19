@@ -30,7 +30,7 @@ SET free_downloads = $1,
 WHERE id = 1;
 
 -- name: GetAdGateUser :one
-SELECT chat_id, last_ad_watched_at, ad_credits, updated_at
+SELECT chat_id, last_ad_watched_at, ad_credits, downloads_since_ad, updated_at
 FROM ad_gate_user
 WHERE chat_id = $1;
 
@@ -48,6 +48,20 @@ SET ad_credits = GREATEST(ad_credits - 1, 0),
     updated_at = NOW()
 WHERE chat_id = $1
   AND ad_credits > 0;
+
+-- name: IncrementDownloadsSinceAd :exec
+INSERT INTO ad_gate_user (chat_id, downloads_since_ad, updated_at)
+VALUES ($1, 1, NOW())
+ON CONFLICT (chat_id) DO UPDATE SET
+    downloads_since_ad = ad_gate_user.downloads_since_ad + 1,
+    updated_at = NOW();
+
+-- name: ResetDownloadsSinceAd :exec
+INSERT INTO ad_gate_user (chat_id, downloads_since_ad, updated_at)
+VALUES ($1, 0, NOW())
+ON CONFLICT (chat_id) DO UPDATE SET
+    downloads_since_ad = 0,
+    updated_at = NOW();
 
 -- name: CountAdGateDownloads24h :one
 SELECT COUNT(*)::bigint AS count

@@ -171,10 +171,11 @@ type AdGateSettings struct {
 }
 
 type AdGateUser struct {
-	ChatID          int64
-	LastAdWatchedAt pgtype.Timestamptz
-	AdCredits       int32
-	UpdatedAt       pgtype.Timestamptz
+	ChatID           int64
+	LastAdWatchedAt  pgtype.Timestamptz
+	AdCredits        int32
+	UpdatedAt        pgtype.Timestamptz
+	DownloadsSinceAd int32
 }
 
 type AutoSendAdStatistics struct {

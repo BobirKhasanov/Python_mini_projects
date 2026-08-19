@@ -96,21 +96,18 @@ func ShouldBlock(ctx context.Context, chatID int64, isPrivate bool) (bool, error
 		}
 		return time.Since(user.LastAdWatchedAt.Time) >= unlockWindow, nil
 	case ModeAfterN:
-		count, err := database.Q().CountAdGateDownloads24h(ctx, chatID)
-		if err != nil {
-			return false, err
-		}
-		if count < int64(settings.FreeDownloads) {
-			return false, nil
-		}
 		user, err := database.Q().GetAdGateUser(ctx, chatID)
+		n := settings.FreeDownloads
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return true, nil
+				return n <= 0, nil
 			}
 			return false, err
 		}
-		return user.AdCredits <= 0, nil
+		if user.AdCredits > 0 {
+			return false, nil
+		}
+		return user.DownloadsSinceAd >= n, nil
 	default:
 		return false, nil
 	}
@@ -124,15 +121,21 @@ func RecordDownload(ctx context.Context, chatID int64, isPrivate bool) {
 	if err != nil || !settings.Enabled {
 		return
 	}
-	countBefore, _ := database.Q().CountAdGateDownloads24h(ctx, chatID)
+	if settings.Mode == ModeAfterN {
+		user, err := database.Q().GetAdGateUser(ctx, chatID)
+		if err == nil && user.AdCredits > 0 {
+			if err := database.Q().ConsumeAdGateCredit(ctx, chatID); err != nil {
+				logger.L.Warnf("ad gate: failed to consume credit for %d: %v", chatID, err)
+			}
+			if err := database.Q().ResetDownloadsSinceAd(ctx, chatID); err != nil {
+				logger.L.Warnf("ad gate: failed to reset cycle for %d: %v", chatID, err)
+			}
+		} else if err := database.Q().IncrementDownloadsSinceAd(ctx, chatID); err != nil {
+			logger.L.Warnf("ad gate: failed to increment cycle for %d: %v", chatID, err)
+		}
+	}
 	if err := database.Q().InsertAdGateDownload(ctx, chatID); err != nil {
 		logger.L.Warnf("ad gate: failed to record download for %d: %v", chatID, err)
-		return
-	}
-	if settings.Mode == ModeAfterN && countBefore >= int64(settings.FreeDownloads) {
-		if err := database.Q().ConsumeAdGateCredit(ctx, chatID); err != nil {
-			logger.L.Warnf("ad gate: failed to consume credit for %d: %v", chatID, err)
-		}
 	}
 	maybeCleanup(ctx)
 }

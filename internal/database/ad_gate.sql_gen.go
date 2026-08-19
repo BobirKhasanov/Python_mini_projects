@@ -7,6 +7,8 @@ package database
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const cleanupAdGateDownloads = `-- name: CleanupAdGateDownloads :exec
@@ -118,21 +120,43 @@ func (q *Queries) GetAdGateSettings(ctx context.Context) (AdGateSettings, error)
 }
 
 const getAdGateUser = `-- name: GetAdGateUser :one
-SELECT chat_id, last_ad_watched_at, ad_credits, updated_at
+SELECT chat_id, last_ad_watched_at, ad_credits, downloads_since_ad, updated_at
 FROM ad_gate_user
 WHERE chat_id = $1
 `
 
-func (q *Queries) GetAdGateUser(ctx context.Context, chatID int64) (AdGateUser, error) {
+type GetAdGateUserRow struct {
+	ChatID           int64
+	LastAdWatchedAt  pgtype.Timestamptz
+	AdCredits        int32
+	DownloadsSinceAd int32
+	UpdatedAt        pgtype.Timestamptz
+}
+
+func (q *Queries) GetAdGateUser(ctx context.Context, chatID int64) (GetAdGateUserRow, error) {
 	row := q.db.QueryRow(ctx, getAdGateUser, chatID)
-	var i AdGateUser
+	var i GetAdGateUserRow
 	err := row.Scan(
 		&i.ChatID,
 		&i.LastAdWatchedAt,
 		&i.AdCredits,
+		&i.DownloadsSinceAd,
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const incrementDownloadsSinceAd = `-- name: IncrementDownloadsSinceAd :exec
+INSERT INTO ad_gate_user (chat_id, downloads_since_ad, updated_at)
+VALUES ($1, 1, NOW())
+ON CONFLICT (chat_id) DO UPDATE SET
+    downloads_since_ad = ad_gate_user.downloads_since_ad + 1,
+    updated_at = NOW()
+`
+
+func (q *Queries) IncrementDownloadsSinceAd(ctx context.Context, chatID int64) error {
+	_, err := q.db.Exec(ctx, incrementDownloadsSinceAd, chatID)
+	return err
 }
 
 const insertAdGateDownload = `-- name: InsertAdGateDownload :exec
@@ -142,6 +166,19 @@ VALUES ($1)
 
 func (q *Queries) InsertAdGateDownload(ctx context.Context, chatID int64) error {
 	_, err := q.db.Exec(ctx, insertAdGateDownload, chatID)
+	return err
+}
+
+const resetDownloadsSinceAd = `-- name: ResetDownloadsSinceAd :exec
+INSERT INTO ad_gate_user (chat_id, downloads_since_ad, updated_at)
+VALUES ($1, 0, NOW())
+ON CONFLICT (chat_id) DO UPDATE SET
+    downloads_since_ad = 0,
+    updated_at = NOW()
+`
+
+func (q *Queries) ResetDownloadsSinceAd(ctx context.Context, chatID int64) error {
+	_, err := q.db.Exec(ctx, resetDownloadsSinceAd, chatID)
 	return err
 }
 

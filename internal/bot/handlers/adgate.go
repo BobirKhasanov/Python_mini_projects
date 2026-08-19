@@ -24,7 +24,6 @@ func sendAdGate(bot *gotgbot.Bot, ctx *ext.Context, chat *database.GetOrCreateCh
 	text := localizer.T(&i18n.LocalizeConfig{MessageID: localization.AdGateMessage.ID})
 	watch := localizer.T(&i18n.LocalizeConfig{MessageID: localization.WatchAdButton.ID})
 	premium := localizer.T(&i18n.LocalizeConfig{MessageID: localization.BuyPremiumButton.ID})
-	skip := localizer.T(&i18n.LocalizeConfig{MessageID: localization.SkipButton.ID})
 
 	token, err := adgate.NewToken()
 	if err != nil {
@@ -48,7 +47,6 @@ func sendAdGate(bot *gotgbot.Bot, ctx *ext.Context, chat *database.GetOrCreateCh
 		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
 			{watchBtn},
 			{{Text: premium, CallbackData: "adgate:premium"}},
-			{{Text: skip, CallbackData: "adgate:skip"}},
 		},
 	}
 
@@ -123,28 +121,7 @@ func ResumeGatedDownload(bot *gotgbot.Bot, chatID int64) {
 	}
 
 	if pending.GateMessageID != 0 {
-		chatRow, chatErr := database.Q().GetOrCreateChat(ctx, database.GetOrCreateChatParams{
-			ChatID:          chatID,
-			Type:            database.ChatTypePrivate,
-			Language:        config.Env.DefaultLanguage,
-			Captions:        config.Env.DefaultCaptions,
-			Silent:          config.Env.DefaultSilent,
-			Nsfw:            config.Env.DefaultNSFW,
-			MediaAlbumLimit: config.Env.DefaultMediaAlbumLimit,
-			DeleteLinks:     config.Env.DefaultDeleteLinks,
-		})
-		lang := config.Env.DefaultLanguage
-		if chatErr == nil && chatRow.Language != "" && chatRow.Language != "XX" {
-			lang = chatRow.Language
-		}
-		localizer := localization.New(lang)
-		_, _, _ = bot.EditMessageText(localizer.T(&i18n.LocalizeConfig{
-			MessageID: localization.AdGateUnlocked.ID,
-		}), &gotgbot.EditMessageTextOpts{
-			ChatId:    chatID,
-			MessageId: pending.GateMessageID,
-			ParseMode: gotgbot.ParseModeHTML,
-		})
+		_, _ = bot.DeleteMessage(chatID, pending.GateMessageID, nil)
 	}
 
 	startDownloadFromURL(bot, chatID, pending.Url, pending.SourceMessageID)
