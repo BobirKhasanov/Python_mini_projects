@@ -79,7 +79,6 @@
     const statusEl = document.getElementById("status");
     const hintEl = document.getElementById("hint");
     const btn = document.getElementById("continue");
-    const showAd = ZONE ? window["show_" + ZONE] : null;
     let rewarded = false;
 
     function setStatus(text) { statusEl.textContent = text || ""; }
@@ -88,9 +87,35 @@
       try { return String(tg.initDataUnsafe.user.id); } catch (e) { return ""; }
     }
 
-    function preload() {
-      if (typeof showAd !== "function") return;
-      showAd({ type: "preload", ymid: userId() }).catch(function () {});
+    function getShowAd() {
+      if (!ZONE) return null;
+      var fn = window["show_" + ZONE];
+      return typeof fn === "function" ? fn : null;
+    }
+
+    function waitForShowAd(ms) {
+      return new Promise(function (resolve, reject) {
+        var started = Date.now();
+        (function tick() {
+          var fn = getShowAd();
+          if (fn) return resolve(fn);
+          if (Date.now() - started > ms) {
+            return reject(new Error("Ad SDK did not load. Check MONETAG_ZONE_ID."));
+          }
+          setTimeout(tick, 200);
+        })();
+      });
+    }
+
+    function withTimeout(promise, ms) {
+      return Promise.race([
+        promise,
+        new Promise(function (_, reject) {
+          setTimeout(function () {
+            reject(new Error("No ad available yet. Activate Rewarded Interstitial in Monetag, then try again in a few minutes."));
+          }, ms);
+        })
+      ]);
     }
 
     async function completeReward() {
@@ -122,14 +147,13 @@
         setStatus("Missing reward token. Open Watch ad from the bot.");
         return;
       }
-      if (typeof showAd !== "function") {
-        setStatus("Ads are not configured yet.");
-        return;
-      }
       btn.disabled = true;
       setStatus("Loading ad...");
       try {
-        await showAd({ type: "end", ymid: userId() });
+        var showAd = await waitForShowAd(8000);
+        // Monetag dashboard: show_ZONE().then(...) — do not pass type:"end"
+        var ymid = userId();
+        await withTimeout(ymid ? showAd({ ymid: ymid }) : showAd(), 25000);
         setStatus("Unlocking download...");
         await completeReward();
       } catch (err) {
@@ -137,8 +161,6 @@
         btn.disabled = false;
       }
     });
-
-    preload();
   </script>
 </body>
 </html>
