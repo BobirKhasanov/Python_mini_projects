@@ -284,7 +284,7 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 	dispatcher.AddHandlerToGroup(handlers.NewMessage(
 		message.Text,
 		botHandlers.HandleAdminPremiumInput,
-	), 0)
+	), 8)
 
 	// Refresh
 	dispatcher.AddHandlerToGroup(handlers.NewCallback(

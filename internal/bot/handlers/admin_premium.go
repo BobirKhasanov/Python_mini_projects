@@ -240,7 +240,7 @@ func AdminPremiumRevokeCallbackHandler(bot *gotgbot.Bot, ctx *ext.Context) error
 
 func HandleAdminPremiumInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	if !util.IsBotAdmin(ctx) || ctx.Message == nil || ctx.EffectiveUser == nil {
-		return ext.EndGroups
+		return ext.ContinueGroups
 	}
 	adminID := ctx.EffectiveUser.Id
 	action, waiting := getAdminPremiumWait(adminID)
