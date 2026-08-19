@@ -562,21 +562,22 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 	}
 
-	// ── Strategy 2: PublishProxy — for non-YouTube direct CDN URLs ───────────
-	// Only attempted when yt-stream proxy is unavailable or fails.
-	// Prefer resolving via the bot's own extractor (SoundCloud, etc.) — it
-	// hits the source's real API and returns a genuine full-length
-	// progressive URL. yt-dlp -g is kept only as a fallback, since for some
-	// sources (SoundCloud in particular) it can resolve to a short
-	// preview/HLS-segment URL instead of the full track.
+	// ── Strategy 2: PublishProxy — SoundCloud CDN pass-through ──────────────
+	// Resolve a full-length progressive MP3 via the extractor, then let
+	// Telegram fetch our short-lived proxy. Do not use yt-dlp -g for
+	// SoundCloud: it often returns HLS/preview instead of progressive MP3.
 	if !isYouTubeURL(songURL) && config.Env.PublicMediaBaseURL != "" {
 		directURL, extTitle, extArtist, extDuration, resolveErr := resolveDirectAudioURLViaExtractor(songURL)
 		if resolveErr != nil || directURL == "" {
-			logger.L.Warnf("extractor resolve failed, falling back to yt-dlp -g: %v", resolveErr)
-			var ytErr error
-			directURL, ytErr = resolveDirectAudioURL(songURL)
-			resolveErr = ytErr
-			extTitle, extArtist, extDuration = "", "", 0
+			if isSoundCloudURL(songURL) {
+				logger.L.Warnf("no progressive mp3 for SoundCloud track, skipping yt-dlp -g: %v", resolveErr)
+			} else {
+				logger.L.Warnf("extractor resolve failed, falling back to yt-dlp -g: %v", resolveErr)
+				var ytErr error
+				directURL, ytErr = resolveDirectAudioURL(songURL)
+				resolveErr = ytErr
+				extTitle, extArtist, extDuration = "", "", 0
+			}
 		}
 		// Recognition-cache metadata (from Shazam) wins when present, since
 		// it's what the user was shown in the results list — but fall back
@@ -611,6 +612,15 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 				statusMsg, _ = bot.SendMessage(chatID, "⏳", &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
 			}
 		}
+	}
+
+	// SoundCloud delivery is CDN pass-through only. yt-dlp local download
+	// often resolves HLS/preview instead of a full progressive MP3.
+	if isSoundCloudURL(songURL) {
+		statusMsg.Delete(bot, nil)
+		errMsg := localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundGeneric.ID})
+		bot.SendMessage(chatID, errMsg, &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
+		return ext.EndGroups
 	}
 
 	// ── Strategy 3: Local download via yt-dlp + upload ───────────────────────
@@ -956,6 +966,10 @@ func pickFirstHTTPURL(output string) string {
 
 func isYouTubeURL(u string) bool {
 	return strings.Contains(u, "youtube.com") || strings.Contains(u, "youtu.be")
+}
+
+func isSoundCloudURL(u string) bool {
+	return strings.Contains(u, "soundcloud.com")
 }
 
 func extractYouTubeVideoID(u string) string {
