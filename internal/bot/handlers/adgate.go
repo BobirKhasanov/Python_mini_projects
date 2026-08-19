@@ -186,9 +186,11 @@ func startDownloadFromURL(bot *gotgbot.Bot, chatID int64, rawURL string, sourceM
 		Text:      rawURL,
 	}
 	dummy := &ext.Context{
+		Update: &gotgbot.Update{
+			Message: msg,
+		},
 		EffectiveChat:    &msg.Chat,
 		EffectiveMessage: msg,
-		Message:          msg,
 	}
 
 	_ = util.SendTypingAction(bot, chatID)
