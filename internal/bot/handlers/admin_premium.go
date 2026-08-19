@@ -48,15 +48,30 @@ func getAdminPremiumWait(adminID int64) (string, bool) {
 	return action, ok
 }
 
-func adminPremiumKeyboard() gotgbot.InlineKeyboardMarkup {
-	return gotgbot.InlineKeyboardMarkup{
-		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
-			{{Text: "➕ Premium qo'shish", CallbackData: "admin:premium:add"}},
-			{{Text: "➖ Premium olib tashlash", CallbackData: "admin:premium:remove"}},
-			{{Text: "🔄 Yangilash", CallbackData: "admin:premium"}},
-			{{Text: "⬅️ Admin Panelga Qaytish", CallbackData: "admin:panel"}},
-		},
+func adminPremiumKeyboard(users []database.ListActivePremiumUsersRow) gotgbot.InlineKeyboardMarkup {
+	rows := [][]gotgbot.InlineKeyboardButton{
+		{{Text: "➕ Premium qo'shish", CallbackData: "admin:premium:add"}},
+		{{Text: "➖ ID orqali olib tashlash", CallbackData: "admin:premium:remove"}},
 	}
+	const maxRevokeButtons = 20
+	for i, user := range users {
+		if i >= maxRevokeButtons {
+			break
+		}
+		until := ""
+		if user.PremiumUntil.Valid {
+			until = " · " + user.PremiumUntil.Time.In(tashkent).Format("02.01")
+		}
+		rows = append(rows, []gotgbot.InlineKeyboardButton{{
+			Text:         fmt.Sprintf("❌ %d%s", user.ChatID, until),
+			CallbackData: fmt.Sprintf("admin:premium:revoke:%d", user.ChatID),
+		}})
+	}
+	rows = append(rows,
+		[]gotgbot.InlineKeyboardButton{{Text: "🔄 Yangilash", CallbackData: "admin:premium"}},
+		[]gotgbot.InlineKeyboardButton{{Text: "⬅️ Admin Panelga Qaytish", CallbackData: "admin:panel"}},
+	)
+	return gotgbot.InlineKeyboardMarkup{InlineKeyboard: rows}
 }
 
 func adminPremiumWaitKeyboard() gotgbot.InlineKeyboardMarkup {
@@ -67,7 +82,7 @@ func adminPremiumWaitKeyboard() gotgbot.InlineKeyboardMarkup {
 	}
 }
 
-func formatAdminPremiumList() string {
+func loadActivePremiumUsers() (int64, []database.ListActivePremiumUsersRow) {
 	ctx := context.Background()
 	count, err := database.Q().CountActivePremiumUsers(ctx)
 	if err != nil {
@@ -79,7 +94,11 @@ func formatAdminPremiumList() string {
 		logger.L.Warnf("admin premium: list failed: %v", err)
 		rows = nil
 	}
+	return count, rows
+}
 
+func formatAdminPremiumList() (string, gotgbot.InlineKeyboardMarkup) {
+	count, rows := loadActivePremiumUsers()
 	var lines []string
 	for _, row := range rows {
 		until := "—"
@@ -94,35 +113,37 @@ func formatAdminPremiumList() string {
 		lines = append(lines, fmt.Sprintf("... va yana %d ta", count-int64(len(rows))))
 	}
 
-	return fmt.Sprintf(`⭐ <b>Premium foydalanuvchilar</b>
+	text := fmt.Sprintf(`⭐ <b>Premium foydalanuvchilar</b>
 
 Faol: <b>%d</b> (Toshkent vaqti)
 Muddati: 30 kun
 
 %s
 
-Telegram ID yuboring — premium qo'shish yoki olib tashlash.`,
+Ro'yxatdagi ❌ tugmasini bosing yoki ID yuboring.`,
 		count, strings.Join(lines, "\n"))
+	return text, adminPremiumKeyboard(rows)
 }
 
 func renderAdminPremium(bot *gotgbot.Bot, ctx *ext.Context) error {
 	if ctx.EffectiveUser != nil {
 		clearAdminPremiumWait(ctx.EffectiveUser.Id)
 	}
+	text, markup := formatAdminPremiumList()
 	if ctx.CallbackQuery != nil {
 		_, _ = ctx.CallbackQuery.Answer(bot, nil)
-		_, _, err := ctx.EffectiveMessage.EditText(bot, formatAdminPremiumList(), &gotgbot.EditMessageTextOpts{
+		_, _, err := ctx.EffectiveMessage.EditText(bot, text, &gotgbot.EditMessageTextOpts{
 			ParseMode:   gotgbot.ParseModeHTML,
-			ReplyMarkup: adminPremiumKeyboard(),
+			ReplyMarkup: markup,
 		})
 		if err != nil && !strings.Contains(strings.ToLower(err.Error()), "message is not modified") {
 			return err
 		}
 		return nil
 	}
-	_, err := ctx.EffectiveMessage.Reply(bot, formatAdminPremiumList(), &gotgbot.SendMessageOpts{
+	_, err := ctx.EffectiveMessage.Reply(bot, text, &gotgbot.SendMessageOpts{
 		ParseMode:   gotgbot.ParseModeHTML,
-		ReplyMarkup: adminPremiumKeyboard(),
+		ReplyMarkup: markup,
 	})
 	return err
 }
@@ -176,6 +197,47 @@ Bekor qilish: /cancel`,
 	return nil
 }
 
+func AdminPremiumRevokeCallbackHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	if !util.IsBotAdmin(ctx) || ctx.CallbackQuery == nil {
+		return ext.EndGroups
+	}
+	raw := strings.TrimPrefix(ctx.CallbackQuery.Data, "admin:premium:revoke:")
+	userID, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || userID <= 0 {
+		_, _ = ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
+			Text:      "Noto'g'ri ID",
+			ShowAlert: true,
+		})
+		return nil
+	}
+	hadPremium, err := adminRevokePremium(userID)
+	if err != nil {
+		logger.L.Warnf("admin premium: revoke callback %d failed: %v", userID, err)
+		_, _ = ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
+			Text:      "Olib tashlab bo'lmadi",
+			ShowAlert: true,
+		})
+		return nil
+	}
+	text := "✅ Premium olib tashlandi"
+	if !hadPremium {
+		text = "Bu foydalanuvchida faol premium yo'q edi"
+	}
+	_, _ = ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: text})
+	if ctx.EffectiveUser != nil {
+		clearAdminPremiumWait(ctx.EffectiveUser.Id)
+	}
+	list, markup := formatAdminPremiumList()
+	_, _, err = ctx.EffectiveMessage.EditText(bot, list, &gotgbot.EditMessageTextOpts{
+		ParseMode:   gotgbot.ParseModeHTML,
+		ReplyMarkup: markup,
+	})
+	if err != nil && !strings.Contains(strings.ToLower(err.Error()), "message is not modified") {
+		return err
+	}
+	return nil
+}
+
 func HandleAdminPremiumInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 	if !util.IsBotAdmin(ctx) || ctx.Message == nil || ctx.EffectiveUser == nil {
 		return ext.EndGroups
@@ -186,27 +248,13 @@ func HandleAdminPremiumInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.ContinueGroups
 	}
 
-	adGateNMutex.Lock()
-	waitingN := adGateNStates[adminID]
-	adGateNMutex.Unlock()
-	if waitingN || userSearchStates[adminID] {
-		return ext.ContinueGroups
-	}
-	broadcastMutex.RLock()
-	_, broadcasting := broadcastStates[adminID]
-	broadcastMutex.RUnlock()
-	autoSendAdMutex.RLock()
-	_, autosending := autoSendAdStates[adminID]
-	autoSendAdMutex.RUnlock()
-	if broadcasting || autosending {
-		return ext.ContinueGroups
-	}
-
 	text := strings.TrimSpace(ctx.EffectiveMessage.Text)
 	if strings.HasPrefix(text, "/cancel") {
 		clearAdminPremiumWait(adminID)
-		_, _ = ctx.EffectiveMessage.Reply(bot, "Bekor qilindi.", &gotgbot.SendMessageOpts{
-			ReplyMarkup: adminPremiumKeyboard(),
+		list, markup := formatAdminPremiumList()
+		_, _ = ctx.EffectiveMessage.Reply(bot, "Bekor qilindi.\n\n"+list, &gotgbot.SendMessageOpts{
+			ParseMode:   gotgbot.ParseModeHTML,
+			ReplyMarkup: markup,
 		})
 		return ext.EndGroups
 	}
@@ -214,8 +262,8 @@ func HandleAdminPremiumInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.ContinueGroups
 	}
 
-	userID, err := strconv.ParseInt(text, 10, 64)
-	if err != nil || userID <= 0 {
+	userID, err := parseTelegramUserID(text)
+	if err != nil {
 		_, _ = ctx.EffectiveMessage.Reply(bot, "Noto'g'ri ID. Musbat son yuboring yoki /cancel.", nil)
 		return ext.EndGroups
 	}
@@ -230,11 +278,12 @@ func HandleAdminPremiumInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 		clearAdminPremiumWait(adminID)
 		untilStr := until.In(tashkent).Format("02.01.2006")
+		list, markup := formatAdminPremiumList()
 		_, _ = ctx.EffectiveMessage.Reply(bot,
-			fmt.Sprintf("✅ Premium qo'shildi.\n\nUser: <code>%d</code>\nAmal qiladi: <b>%s</b> gacha (Toshkent).", userID, untilStr),
+			fmt.Sprintf("✅ Premium qo'shildi.\nUser: <code>%d</code>\nAmal qiladi: <b>%s</b> gacha (Toshkent).\n\n%s", userID, untilStr, list),
 			&gotgbot.SendMessageOpts{
 				ParseMode:   gotgbot.ParseModeHTML,
-				ReplyMarkup: adminPremiumKeyboard(),
+				ReplyMarkup: markup,
 			},
 		)
 	case adminPremiumWaitRemove:
@@ -245,19 +294,52 @@ func HandleAdminPremiumInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 			return ext.EndGroups
 		}
 		clearAdminPremiumWait(adminID)
-		msg := fmt.Sprintf("✅ Premium olib tashlandi.\n\nUser: <code>%d</code>", userID)
+		msg := fmt.Sprintf("✅ Premium olib tashlandi.\nUser: <code>%d</code>", userID)
 		if !hadPremium {
-			msg = fmt.Sprintf("ℹ️ Bu foydalanuvchida faol premium yo'q edi.\n\nUser: <code>%d</code>", userID)
+			msg = fmt.Sprintf("ℹ️ Bu foydalanuvchida faol premium yo'q edi.\nUser: <code>%d</code>", userID)
 		}
-		_, _ = ctx.EffectiveMessage.Reply(bot, msg, &gotgbot.SendMessageOpts{
+		list, markup := formatAdminPremiumList()
+		_, _ = ctx.EffectiveMessage.Reply(bot, msg+"\n\n"+list, &gotgbot.SendMessageOpts{
 			ParseMode:   gotgbot.ParseModeHTML,
-			ReplyMarkup: adminPremiumKeyboard(),
+			ReplyMarkup: markup,
 		})
 	default:
 		clearAdminPremiumWait(adminID)
 		return ext.ContinueGroups
 	}
 	return ext.EndGroups
+}
+
+func parseTelegramUserID(text string) (int64, error) {
+	text = strings.TrimSpace(text)
+	text = strings.TrimPrefix(text, "tg://user?id=")
+	if id, err := strconv.ParseInt(text, 10, 64); err == nil && id > 0 {
+		return id, nil
+	}
+	var best, current strings.Builder
+	flush := func() {
+		if current.Len() > best.Len() {
+			best.Reset()
+			best.WriteString(current.String())
+		}
+		current.Reset()
+	}
+	for _, r := range text {
+		if r >= '0' && r <= '9' {
+			current.WriteRune(r)
+			continue
+		}
+		flush()
+	}
+	flush()
+	if best.Len() < 5 {
+		return 0, fmt.Errorf("invalid telegram id")
+	}
+	id, err := strconv.ParseInt(best.String(), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, fmt.Errorf("invalid telegram id")
+	}
+	return id, nil
 }
 
 func ensurePrivateChatSettings(chatID int64) (database.GetOrCreateChatRow, error) {
@@ -323,10 +405,7 @@ func adminRevokePremium(userID int64) (hadPremium bool, err error) {
 		return false, err
 	}
 	hadPremium = current.Valid && current.Time.After(time.Now())
-	if err := database.Q().SetPremiumUntil(context.Background(), database.SetPremiumUntilParams{
-		ChatID:       userID,
-		PremiumUntil: pgtype.Timestamptz{},
-	}); err != nil {
+	if err := database.Q().ClearPremiumUntil(context.Background(), userID); err != nil {
 		return hadPremium, err
 	}
 	return hadPremium, nil

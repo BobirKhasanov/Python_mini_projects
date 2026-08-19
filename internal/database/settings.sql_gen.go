@@ -28,6 +28,17 @@ func (q *Queries) AddDisabledExtractor(ctx context.Context, arg AddDisabledExtra
 	return err
 }
 
+const clearPremiumUntil = `-- name: ClearPremiumUntil :exec
+UPDATE settings
+SET premium_until = NULL, updated_at = CURRENT_TIMESTAMP
+WHERE chat_id = $1
+`
+
+func (q *Queries) ClearPremiumUntil(ctx context.Context, chatID int64) error {
+	_, err := q.db.Exec(ctx, clearPremiumUntil, chatID)
+	return err
+}
+
 const countActivePremiumUsers = `-- name: CountActivePremiumUsers :one
 SELECT COUNT(*)::bigint AS count
 FROM settings

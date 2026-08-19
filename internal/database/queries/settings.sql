@@ -47,6 +47,11 @@ UPDATE settings
 SET premium_until = @premium_until, updated_at = CURRENT_TIMESTAMP
 WHERE chat_id = @chat_id;
 
+-- name: ClearPremiumUntil :exec
+UPDATE settings
+SET premium_until = NULL, updated_at = CURRENT_TIMESTAMP
+WHERE chat_id = @chat_id;
+
 -- name: ListActivePremiumUsers :many
 SELECT chat_id, premium_until
 FROM settings
