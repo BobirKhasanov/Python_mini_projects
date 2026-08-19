@@ -17,9 +17,11 @@ import (
 )
 
 const (
-	ModeOncePerDay = "once_per_day"
-	ModeAfterN     = "after_n"
-	unlockWindow   = 24 * time.Hour
+	ModeOncePerDay  = "once_per_day"
+	ModeAfterN      = "after_n"
+	EventWatchClick = "watch_click"
+	EventReward     = "reward"
+	unlockWindow    = 24 * time.Hour
 )
 
 var (
@@ -144,6 +146,26 @@ func RecordAdWatched(ctx context.Context, chatID int64) error {
 	return database.Q().UpsertAdGateUserWatched(ctx, chatID)
 }
 
+func RecordWatchClick(ctx context.Context, chatID int64, token string) {
+	if err := database.Q().InsertAdGateEvent(ctx, database.InsertAdGateEventParams{
+		EventType: EventWatchClick,
+		ChatID:    chatID,
+		Token:     token,
+	}); err != nil {
+		logger.L.Warnf("ad gate: failed to record watch click for %d: %v", chatID, err)
+	}
+}
+
+func RecordReward(ctx context.Context, chatID int64, token string) {
+	if err := database.Q().InsertAdGateEvent(ctx, database.InsertAdGateEventParams{
+		EventType: EventReward,
+		ChatID:    chatID,
+		Token:     token,
+	}); err != nil {
+		logger.L.Warnf("ad gate: failed to record reward for %d: %v", chatID, err)
+	}
+}
+
 func NewToken() (string, error) {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
@@ -164,6 +186,10 @@ func SavePending(ctx context.Context, chatID int64, rawURL, token string, source
 
 func GetPendingByToken(ctx context.Context, token string) (database.AdGatePending, error) {
 	return database.Q().GetAdGatePendingByToken(ctx, token)
+}
+
+func GetPendingByChat(ctx context.Context, chatID int64) (database.AdGatePending, error) {
+	return database.Q().GetAdGatePendingByChat(ctx, chatID)
 }
 
 func TakePending(ctx context.Context, chatID int64) (database.AdGatePending, error) {

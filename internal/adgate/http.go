@@ -38,6 +38,14 @@ func serveAdsPage(w http.ResponseWriter, r *http.Request) {
 	if sdkURL == "" {
 		sdkURL = "https://libtl.com/sdk.js"
 	}
+	if token != "" {
+		chatID := int64(0)
+		if pending, err := GetPendingByToken(r.Context(), token); err == nil {
+			chatID = pending.ChatID
+		}
+		RecordWatchClick(r.Context(), chatID, token)
+	}
+
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = adsPage.Execute(w, map[string]any{
@@ -87,6 +95,7 @@ func serveAdsComplete(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to unlock"})
 		return
 	}
+	RecordReward(ctx, pending.ChatID, pending.Token)
 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	notifyRewarded(pending.ChatID)

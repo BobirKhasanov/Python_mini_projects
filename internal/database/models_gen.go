@@ -153,6 +153,14 @@ type AdGateDownloads struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type AdGateEvents struct {
+	ID        int64
+	EventType string
+	ChatID    int64
+	Token     string
+	CreatedAt pgtype.Timestamptz
+}
+
 type AdGatePending struct {
 	ChatID          int64
 	Url             string

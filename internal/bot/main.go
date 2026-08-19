@@ -264,6 +264,24 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		botHandlers.AdminPaymentsPremiumHandler,
 	), -20)
 
+	// Admin grant/revoke premium by Telegram ID
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
+		callbackquery.Equal("admin:premium"),
+		botHandlers.AdminPremiumHandler,
+	), -20)
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
+		callbackquery.Equal("admin:premium:add"),
+		botHandlers.AdminPremiumAddHandler,
+	), -20)
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
+		callbackquery.Equal("admin:premium:remove"),
+		botHandlers.AdminPremiumRemoveHandler,
+	), -20)
+	dispatcher.AddHandlerToGroup(handlers.NewMessage(
+		message.Text,
+		botHandlers.HandleAdminPremiumInput,
+	), 8)
+
 	// Refresh
 	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Equal("admin:refresh"),

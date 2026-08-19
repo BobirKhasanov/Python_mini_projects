@@ -102,3 +102,15 @@ WHERE chat_id = $1
 -- name: DeleteAdGatePending :exec
 DELETE FROM ad_gate_pending
 WHERE chat_id = $1;
+
+-- name: InsertAdGateEvent :exec
+INSERT INTO ad_gate_events (event_type, chat_id, token)
+VALUES ($1, $2, $3)
+ON CONFLICT DO NOTHING;
+
+-- name: CountAdGateEventsSince :one
+SELECT
+    COALESCE(COUNT(*) FILTER (WHERE event_type = 'watch_click'), 0)::bigint AS watch_clicks,
+    COALESCE(COUNT(*) FILTER (WHERE event_type = 'reward'), 0)::bigint AS rewards
+FROM ad_gate_events
+WHERE created_at >= $1;

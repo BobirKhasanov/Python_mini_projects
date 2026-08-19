@@ -46,3 +46,17 @@ SELECT premium_until FROM settings WHERE chat_id = @chat_id;
 UPDATE settings
 SET premium_until = @premium_until, updated_at = CURRENT_TIMESTAMP
 WHERE chat_id = @chat_id;
+
+-- name: ListActivePremiumUsers :many
+SELECT chat_id, premium_until
+FROM settings
+WHERE premium_until IS NOT NULL
+  AND premium_until > NOW()
+ORDER BY premium_until DESC
+LIMIT 50;
+
+-- name: CountActivePremiumUsers :one
+SELECT COUNT(*)::bigint AS count
+FROM settings
+WHERE premium_until IS NOT NULL
+  AND premium_until > NOW();

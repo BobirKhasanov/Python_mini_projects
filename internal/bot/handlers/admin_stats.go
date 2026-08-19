@@ -66,19 +66,19 @@ func AdminStatsHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	if msg != nil && isEdited {
 		statsMessageID = msg.MessageId
 		statsChatID = msg.GetChat().Id
-		
+
 		// Start auto-update if not already running
 		if statsUpdateTicker == nil {
 			startStatsAutoUpdate(bot)
 		}
 	}
-	
+
 	return nil
 }
 
 var (
-	statsMessageID   int64
-	statsChatID      int64
+	statsMessageID    int64
+	statsChatID       int64
 	statsUpdateTicker *time.Ticker
 	statsUpdateStop   chan struct{}
 )
@@ -88,10 +88,10 @@ func startStatsAutoUpdate(bot *gotgbot.Bot) {
 	if statsUpdateTicker != nil {
 		return // Already running
 	}
-	
+
 	statsUpdateTicker = time.NewTicker(5 * time.Second) // Update every 5 seconds
 	statsUpdateStop = make(chan struct{})
-	
+
 	go func() {
 		for {
 			select {
@@ -101,7 +101,7 @@ func startStatsAutoUpdate(bot *gotgbot.Bot) {
 					if err != nil {
 						continue
 					}
-					
+
 					keyboard := getStatsPeriodKeyboard()
 					bot.EditMessageText(
 						text,
@@ -137,7 +137,7 @@ func stopStatsAutoUpdate() {
 func formatStatsMessage(period string) (string, error) {
 	// Get current time in Riga/Latvia timezone
 	nowInRiga := time.Now().In(rigaLocation)
-	
+
 	ctx := context.Background()
 
 	// Get stats for all time periods
@@ -218,6 +218,15 @@ func formatStatsMessage(period string) (string, error) {
 		autosendStats = statistics.AutoSendAdStatistics{}
 	}
 
+	adGateToday, _ := database.Q().CountAdGateEventsSince(ctx, pgtype.Timestamptz{Time: todayStart, Valid: true})
+	adGateWeek, _ := database.Q().CountAdGateEventsSince(ctx, pgtype.Timestamptz{Time: weekAgo, Valid: true})
+	adGateMonth, _ := database.Q().CountAdGateEventsSince(ctx, pgtype.Timestamptz{Time: monthAgo, Valid: true})
+	adGateYear, _ := database.Q().CountAdGateEventsSince(ctx, pgtype.Timestamptz{Time: yearAgo, Valid: true})
+	adGateAll, _ := database.Q().CountAdGateEventsSince(ctx, pgtype.Timestamptz{
+		Time:  time.Now().Add(-100 * 365 * 24 * time.Hour),
+		Valid: true,
+	})
+
 	byLang := buildUsersByLanguage(statsAll.PrivateChatsByLanguage, statsAll.GroupChatsByLanguage)
 	langLine := ""
 	if byLang != "" {
@@ -244,6 +253,20 @@ func formatStatsMessage(period string) (string, error) {
 📱 <b>Platforma bo'yicha yuklab olishlar (jami):</b>
 %s
 
+📺 <b>Watch Ad statistika:</b>
+  • Reklama ko'rish tugmasi:
+    • Bugun: %d
+    • Oxirgi 7 kun: %d
+    • Oxirgi 30 kun: %d
+    • Oxirgi 1 yil: %d
+    • Jami: %d
+  • Mukofot berilgan:
+    • Bugun: %d
+    • Oxirgi 7 kun: %d
+    • Oxirgi 30 kun: %d
+    • Oxirgi 1 yil: %d
+    • Jami: %d
+
 📢 <b>Avtomatik Reklama Statistika:</b>
   • Yuborilgan reklamalar (jami): %d
   • Bugun yuborilgan: %d
@@ -266,6 +289,16 @@ func formatStatsMessage(period string) (string, error) {
 		musicStats.SongsDownloaded,
 		sizeGB,
 		platformBlock,
+		adGateToday.WatchClicks,
+		adGateWeek.WatchClicks,
+		adGateMonth.WatchClicks,
+		adGateYear.WatchClicks,
+		adGateAll.WatchClicks,
+		adGateToday.Rewards,
+		adGateWeek.Rewards,
+		adGateMonth.Rewards,
+		adGateYear.Rewards,
+		adGateAll.Rewards,
 		autosendStats.AdsSent,
 		autosendStats.AdsSentToday,
 		autosendStats.AdsSentWeek,
@@ -355,4 +388,3 @@ func getStatsPeriodKeyboard() gotgbot.InlineKeyboardMarkup {
 		},
 	}
 }
-

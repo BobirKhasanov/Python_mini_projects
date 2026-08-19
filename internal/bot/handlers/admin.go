@@ -57,6 +57,9 @@ Kerakli bo'limni tanlang:`,
 	// Stop stats and playlist stats auto-update when returning to admin panel
 	stopStatsAutoUpdate()
 	stopPlaylistStatsAutoUpdate()
+	if ctx.EffectiveUser != nil {
+		clearAdminPremiumWait(ctx.EffectiveUser.Id)
+	}
 
 	if ctx.Message != nil {
 		ctx.EffectiveMessage.Reply(
@@ -599,6 +602,12 @@ func getAdminMainKeyboard() gotgbot.InlineKeyboardMarkup {
 				{
 					Text:         "💝 To'lovlar (Donations / Premium)",
 					CallbackData: "admin:payments",
+				},
+			},
+			{
+				{
+					Text:         "⭐ Premium foydalanuvchilar",
+					CallbackData: "admin:premium",
 				},
 			},
 			{

@@ -48,6 +48,26 @@ func (q *Queries) CountAdGateDownloads24h(ctx context.Context, chatID int64) (in
 	return count, err
 }
 
+const countAdGateEventsSince = `-- name: CountAdGateEventsSince :one
+SELECT
+    COALESCE(COUNT(*) FILTER (WHERE event_type = 'watch_click'), 0)::bigint AS watch_clicks,
+    COALESCE(COUNT(*) FILTER (WHERE event_type = 'reward'), 0)::bigint AS rewards
+FROM ad_gate_events
+WHERE created_at >= $1
+`
+
+type CountAdGateEventsSinceRow struct {
+	WatchClicks int64
+	Rewards     int64
+}
+
+func (q *Queries) CountAdGateEventsSince(ctx context.Context, createdAt pgtype.Timestamptz) (CountAdGateEventsSinceRow, error) {
+	row := q.db.QueryRow(ctx, countAdGateEventsSince, createdAt)
+	var i CountAdGateEventsSinceRow
+	err := row.Scan(&i.WatchClicks, &i.Rewards)
+	return i, err
+}
+
 const deleteAdGatePending = `-- name: DeleteAdGatePending :exec
 DELETE FROM ad_gate_pending
 WHERE chat_id = $1
@@ -166,6 +186,23 @@ VALUES ($1)
 
 func (q *Queries) InsertAdGateDownload(ctx context.Context, chatID int64) error {
 	_, err := q.db.Exec(ctx, insertAdGateDownload, chatID)
+	return err
+}
+
+const insertAdGateEvent = `-- name: InsertAdGateEvent :exec
+INSERT INTO ad_gate_events (event_type, chat_id, token)
+VALUES ($1, $2, $3)
+ON CONFLICT DO NOTHING
+`
+
+type InsertAdGateEventParams struct {
+	EventType string
+	ChatID    int64
+	Token     string
+}
+
+func (q *Queries) InsertAdGateEvent(ctx context.Context, arg InsertAdGateEventParams) error {
+	_, err := q.db.Exec(ctx, insertAdGateEvent, arg.EventType, arg.ChatID, arg.Token)
 	return err
 }
 

@@ -28,6 +28,20 @@ func (q *Queries) AddDisabledExtractor(ctx context.Context, arg AddDisabledExtra
 	return err
 }
 
+const countActivePremiumUsers = `-- name: CountActivePremiumUsers :one
+SELECT COUNT(*)::bigint AS count
+FROM settings
+WHERE premium_until IS NOT NULL
+  AND premium_until > NOW()
+`
+
+func (q *Queries) CountActivePremiumUsers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countActivePremiumUsers)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const getPremiumUntil = `-- name: GetPremiumUntil :one
 SELECT premium_until FROM settings WHERE chat_id = $1
 `
@@ -37,6 +51,40 @@ func (q *Queries) GetPremiumUntil(ctx context.Context, chatID int64) (pgtype.Tim
 	var premium_until pgtype.Timestamptz
 	err := row.Scan(&premium_until)
 	return premium_until, err
+}
+
+const listActivePremiumUsers = `-- name: ListActivePremiumUsers :many
+SELECT chat_id, premium_until
+FROM settings
+WHERE premium_until IS NOT NULL
+  AND premium_until > NOW()
+ORDER BY premium_until DESC
+LIMIT 50
+`
+
+type ListActivePremiumUsersRow struct {
+	ChatID       int64
+	PremiumUntil pgtype.Timestamptz
+}
+
+func (q *Queries) ListActivePremiumUsers(ctx context.Context) ([]ListActivePremiumUsersRow, error) {
+	rows, err := q.db.Query(ctx, listActivePremiumUsers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListActivePremiumUsersRow
+	for rows.Next() {
+		var i ListActivePremiumUsersRow
+		if err := rows.Scan(&i.ChatID, &i.PremiumUntil); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const removeDisabledExtractor = `-- name: RemoveDisabledExtractor :exec

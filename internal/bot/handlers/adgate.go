@@ -89,12 +89,23 @@ func AdGatePremiumHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 	_, _ = ctx.CallbackQuery.Answer(bot, nil)
+	if ctx.EffectiveMessage != nil {
+		_, _ = ctx.EffectiveMessage.Delete(bot, nil)
+	}
 	return PremiumHandler(bot, ctx)
 }
 
 func AdGateNoAppHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	if ctx.CallbackQuery == nil {
 		return ext.EndGroups
+	}
+	if ctx.EffectiveChat != nil {
+		pending, err := adgate.GetPendingByChat(context.Background(), ctx.EffectiveChat.Id)
+		if err == nil {
+			adgate.RecordWatchClick(context.Background(), pending.ChatID, pending.Token)
+		} else {
+			adgate.RecordWatchClick(context.Background(), ctx.EffectiveChat.Id, "")
+		}
 	}
 	chat, _ := util.ChatFromContext(ctx)
 	lang := "en"
