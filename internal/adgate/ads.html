@@ -48,7 +48,8 @@
       margin-bottom: 12px;
       min-height: 20px;
     }
-    .continue {
+    .skip {
+      display: none;
       width: 100%;
       max-width: 420px;
       border: 0;
@@ -59,16 +60,13 @@
       font-weight: 600;
       padding: 16px;
     }
-    .continue:disabled {
-      opacity: 0.45;
-    }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <div class="hint" id="hint">Tap Continue to open the ad</div>
-    <div class="status" id="status">Loading...</div>
-    <button class="continue" id="continue" type="button" disabled>Continue</button>
+    <div class="hint" id="hint">Watch the ad to continue</div>
+    <div class="status" id="status">Loading ad...</div>
+    <button class="skip" id="skip" type="button">Skip</button>
   </div>
   <script>
     const ZONE = {{.ZoneIDJSON}};
@@ -80,13 +78,14 @@
     }
     const statusEl = document.getElementById("status");
     const hintEl = document.getElementById("hint");
-    const continueBtn = document.getElementById("continue");
+    const skipBtn = document.getElementById("skip");
     let rewarded = false;
-    let showAd = null;
-    let ready = false;
-    let ymid = "";
 
     function setStatus(text) { statusEl.textContent = text || ""; }
+
+    function showSkip() {
+      skipBtn.style.display = "block";
+    }
 
     function userId() {
       try { return String(tg.initDataUnsafe.user.id); } catch (e) { return ""; }
@@ -128,42 +127,42 @@
       rewarded = true;
       hintEl.textContent = "Reward received";
       setStatus("You can go back to the bot.");
+      showSkip();
     }
 
-    continueBtn.addEventListener("click", async function () {
-      if (!ready) return;
-      continueBtn.disabled = true;
-      setStatus("Opening ad...");
+    skipBtn.addEventListener("click", async function () {
+      skipBtn.disabled = true;
       try {
-        try {
-          await showAd({ type: "pop", ymid: ymid, catchIfNoFeed: true });
-        } catch (popErr) {
-          await showAd({ type: "end", ymid: ymid });
-        }
         await completeReward();
       } catch (err) {
-        setStatus(err && err.message ? err.message : "Ad is unavailable.");
-        continueBtn.disabled = false;
+        setStatus(err && err.message ? err.message : "Failed");
+        skipBtn.disabled = false;
+        return;
       }
+      if (tg && tg.close) tg.close();
     });
 
-    (async function start() {
+    (async function startAd() {
       if (!TOKEN) {
-        continueBtn.disabled = true;
         setStatus("Open Watch ad from the bot.");
         return;
       }
-      ymid = userId();
       try {
-        showAd = await waitForShowAd(8000);
-        await showAd({ type: "preload", timeout: 8, ymid: ymid });
+        var showAd = await waitForShowAd(8000);
+        var ymid = userId();
+        try {
+          await showAd({ type: "preload", timeout: 8, ymid: ymid });
+        } catch (preloadErr) {}
+        setStatus("Showing ad...");
+        await showAd({ type: "end", ymid: ymid });
+        await completeReward();
+        if (tg && tg.close) {
+          setTimeout(function () { tg.close(); }, 500);
+        }
       } catch (err) {
-        setStatus(err && err.message ? err.message : "Ad SDK did not load.");
-        return;
+        setStatus(err && err.message ? err.message : "Ad is unavailable. Wait for Skip.");
+        showSkip();
       }
-      ready = true;
-      continueBtn.disabled = false;
-      setStatus("Tap Continue");
     })();
   </script>
 </body>
