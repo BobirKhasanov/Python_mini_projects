@@ -19,10 +19,15 @@ import (
 const (
 	ModeOncePerDay  = "once_per_day"
 	ModeAfterN      = "after_n"
+	ModeFirstThenN  = "first_then_n"
 	EventWatchClick = "watch_click"
 	EventReward     = "reward"
 	unlockWindow    = 24 * time.Hour
 )
+
+func usesNCycle(mode string) bool {
+	return mode == ModeAfterN || mode == ModeFirstThenN
+}
 
 var (
 	rewardMu     sync.Mutex
@@ -110,6 +115,22 @@ func ShouldBlock(ctx context.Context, chatID int64, isPrivate bool) (bool, error
 			return false, nil
 		}
 		return user.DownloadsSinceAd >= n, nil
+	case ModeFirstThenN:
+		user, err := database.Q().GetAdGateUser(ctx, chatID)
+		n := settings.FreeDownloads
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return true, nil
+			}
+			return false, err
+		}
+		if !user.LastAdWatchedAt.Valid || time.Since(user.LastAdWatchedAt.Time) >= unlockWindow {
+			return true, nil
+		}
+		if user.AdCredits > 0 {
+			return false, nil
+		}
+		return user.DownloadsSinceAd >= n, nil
 	default:
 		return false, nil
 	}
@@ -123,7 +144,7 @@ func RecordDownload(ctx context.Context, chatID int64, isPrivate bool) {
 	if err != nil || !settings.Enabled {
 		return
 	}
-	if settings.Mode == ModeAfterN {
+	if usesNCycle(settings.Mode) {
 		user, err := database.Q().GetAdGateUser(ctx, chatID)
 		if err == nil && user.AdCredits > 0 {
 			if err := database.Q().ConsumeAdGateCredit(ctx, chatID); err != nil {

@@ -52,7 +52,7 @@ func AdminAdGateModeHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 	mode := strings.TrimPrefix(ctx.CallbackQuery.Data, "admin:adgate:mode:")
-	if mode != adgate.ModeOncePerDay && mode != adgate.ModeAfterN {
+	if mode != adgate.ModeOncePerDay && mode != adgate.ModeAfterN && mode != adgate.ModeFirstThenN {
 		ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{Text: "Noto'g'ri rejim", ShowAlert: true})
 		return nil
 	}
@@ -150,8 +150,11 @@ func renderAdGateAdmin(bot *gotgbot.Bot, ctx *ext.Context) error {
 		status = "✅ Yoqilgan"
 	}
 	modeText := "1 reklama / 24 soat"
-	if settings.Mode == adgate.ModeAfterN {
+	switch settings.Mode {
+	case adgate.ModeAfterN:
 		modeText = fmt.Sprintf("Har %d ta bepul yuklab olishdan keyin 1 ta reklama (takrorlanadi)", settings.FreeDownloads)
+	case adgate.ModeFirstThenN:
+		modeText = fmt.Sprintf("Birinchi URL — reklama, keyin har %d ta bepul, 24 soat davomida takrorlanadi", settings.FreeDownloads)
 	}
 
 	miniApp := "❌ PUBLIC_MEDIA_BASE_URL yo'q"
@@ -196,9 +199,13 @@ func adGateAdminKeyboard(settings database.AdGateSettings) gotgbot.InlineKeyboar
 	}
 	onceMark := ""
 	nMark := ""
-	if settings.Mode == adgate.ModeOncePerDay {
+	bothMark := ""
+	switch settings.Mode {
+	case adgate.ModeOncePerDay:
 		onceMark = "✅ "
-	} else {
+	case adgate.ModeFirstThenN:
+		bothMark = "✅ "
+	default:
 		nMark = "✅ "
 	}
 
@@ -206,8 +213,9 @@ func adGateAdminKeyboard(settings database.AdGateSettings) gotgbot.InlineKeyboar
 		{{Text: toggle, CallbackData: "admin:adgate:toggle"}},
 		{{Text: onceMark + "1 reklama / 24 soat", CallbackData: "admin:adgate:mode:once_per_day"}},
 		{{Text: nMark + "Har N tadan keyin 1 reklama", CallbackData: "admin:adgate:mode:after_n"}},
+		{{Text: bothMark + "Avval reklama, keyin har N (24 soat)", CallbackData: "admin:adgate:mode:first_then_n"}},
 	}
-	if settings.Mode == adgate.ModeAfterN {
+	if settings.Mode == adgate.ModeAfterN || settings.Mode == adgate.ModeFirstThenN {
 		var nRow []gotgbot.InlineKeyboardButton
 		for _, n := range []int{1, 3, 5, 10, 20} {
 			label := strconv.Itoa(n)
