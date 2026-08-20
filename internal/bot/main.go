@@ -278,6 +278,10 @@ func registerHandlers(dispatcher *ext.Dispatcher) *ext.Dispatcher {
 		botHandlers.AdminPremiumRemoveHandler,
 	), -20)
 	dispatcher.AddHandlerToGroup(handlers.NewCallback(
+		callbackquery.Prefix("admin:premium:duration:"),
+		botHandlers.AdminPremiumDurationHandler,
+	), -20)
+	dispatcher.AddHandlerToGroup(handlers.NewCallback(
 		callbackquery.Prefix("admin:premium:revoke:"),
 		botHandlers.AdminPremiumRevokeCallbackHandler,
 	), -20)

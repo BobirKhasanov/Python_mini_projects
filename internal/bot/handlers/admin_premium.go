@@ -24,8 +24,13 @@ const (
 	adminPremiumWaitRemove = "remove"
 )
 
+type adminPremiumWaitState struct {
+	action   string
+	duration int // days, 0 = forever
+}
+
 var (
-	adminPremiumWait  = make(map[int64]string)
+	adminPremiumWait  = make(map[int64]adminPremiumWaitState)
 	adminPremiumMutex sync.Mutex
 )
 
@@ -35,17 +40,17 @@ func clearAdminPremiumWait(adminID int64) {
 	adminPremiumMutex.Unlock()
 }
 
-func setAdminPremiumWait(adminID int64, action string) {
+func setAdminPremiumWait(adminID int64, action string, duration int) {
 	adminPremiumMutex.Lock()
-	adminPremiumWait[adminID] = action
+	adminPremiumWait[adminID] = adminPremiumWaitState{action: action, duration: duration}
 	adminPremiumMutex.Unlock()
 }
 
-func getAdminPremiumWait(adminID int64) (string, bool) {
+func getAdminPremiumWait(adminID int64) (adminPremiumWaitState, bool) {
 	adminPremiumMutex.Lock()
-	action, ok := adminPremiumWait[adminID]
+	state, ok := adminPremiumWait[adminID]
 	adminPremiumMutex.Unlock()
-	return action, ok
+	return state, ok
 }
 
 func adminPremiumKeyboard(users []database.ListActivePremiumUsersRow) gotgbot.InlineKeyboardMarkup {
@@ -77,6 +82,18 @@ func adminPremiumKeyboard(users []database.ListActivePremiumUsersRow) gotgbot.In
 func adminPremiumWaitKeyboard() gotgbot.InlineKeyboardMarkup {
 	return gotgbot.InlineKeyboardMarkup{
 		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
+			{{Text: "⬅️ Bekor qilish", CallbackData: "admin:premium"}},
+		},
+	}
+}
+
+func adminPremiumDurationKeyboard() gotgbot.InlineKeyboardMarkup {
+	return gotgbot.InlineKeyboardMarkup{
+		InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
+			{{Text: "📅 1 oy (30 kun)", CallbackData: "admin:premium:duration:30"}},
+			{{Text: "📅 6 oy (180 kun)", CallbackData: "admin:premium:duration:180"}},
+			{{Text: "📅 1 yil (365 kun)", CallbackData: "admin:premium:duration:365"}},
+			{{Text: "♾️ Abadiy", CallbackData: "admin:premium:duration:0"}},
 			{{Text: "⬅️ Bekor qilish", CallbackData: "admin:premium"}},
 		},
 	}
@@ -116,7 +133,6 @@ func formatAdminPremiumList() (string, gotgbot.InlineKeyboardMarkup) {
 	text := fmt.Sprintf(`⭐ <b>Premium foydalanuvchilar</b>
 
 Faol: <b>%d</b> (Toshkent vaqti)
-Muddati: 30 kun
 
 %s
 
@@ -159,16 +175,50 @@ func AdminPremiumAddHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	if !util.IsBotAdmin(ctx) || ctx.CallbackQuery == nil || ctx.EffectiveUser == nil {
 		return ext.EndGroups
 	}
-	setAdminPremiumWait(ctx.EffectiveUser.Id, adminPremiumWaitAdd)
 	_, _ = ctx.CallbackQuery.Answer(bot, nil)
 	_, _, _ = ctx.EffectiveMessage.EditText(bot,
 		`➕ <b>Premium qo'shish</b>
 
+Qancha muddat uchun premium berishni tanlang:`,
+		&gotgbot.EditMessageTextOpts{
+			ParseMode:   gotgbot.ParseModeHTML,
+			ReplyMarkup: adminPremiumDurationKeyboard(),
+		},
+	)
+	return nil
+}
+
+func AdminPremiumDurationHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
+	if !util.IsBotAdmin(ctx) || ctx.CallbackQuery == nil || ctx.EffectiveUser == nil {
+		return ext.EndGroups
+	}
+	raw := strings.TrimPrefix(ctx.CallbackQuery.Data, "admin:premium:duration:")
+	duration, err := strconv.Atoi(raw)
+	if err != nil || duration < 0 {
+		_, _ = ctx.CallbackQuery.Answer(bot, &gotgbot.AnswerCallbackQueryOpts{
+			Text:      "Noto'g'ri muddat",
+			ShowAlert: true,
+		})
+		return nil
+	}
+	setAdminPremiumWait(ctx.EffectiveUser.Id, adminPremiumWaitAdd, duration)
+	_, _ = ctx.CallbackQuery.Answer(bot, nil)
+
+	durationText := fmt.Sprintf("%d kunlik", duration)
+	if duration == 0 {
+		durationText = "Abadiy"
+	}
+
+	_, _, _ = ctx.EffectiveMessage.EditText(bot,
+		fmt.Sprintf(`➕ <b>Premium qo'shish</b>
+
+Muddat: <b>%s</b>
+
 Foydalanuvchining Telegram ID sini yuboring (masalan: <code>123456789</code>).
 
-30 kunlik premium beriladi. Allaqachon premium bo'lsa, muddat yana 30 kunga uzaytiriladi.
+Allaqachon premium bo'lsa, muddat uzaytiriladi yoki yangilanadi.
 
-Bekor qilish: /cancel`,
+Bekor qilish: /cancel`, durationText),
 		&gotgbot.EditMessageTextOpts{
 			ParseMode:   gotgbot.ParseModeHTML,
 			ReplyMarkup: adminPremiumWaitKeyboard(),
@@ -181,7 +231,7 @@ func AdminPremiumRemoveHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 	if !util.IsBotAdmin(ctx) || ctx.CallbackQuery == nil || ctx.EffectiveUser == nil {
 		return ext.EndGroups
 	}
-	setAdminPremiumWait(ctx.EffectiveUser.Id, adminPremiumWaitRemove)
+	setAdminPremiumWait(ctx.EffectiveUser.Id, adminPremiumWaitRemove, 0)
 	_, _ = ctx.CallbackQuery.Answer(bot, nil)
 	_, _, _ = ctx.EffectiveMessage.EditText(bot,
 		`➖ <b>Premium olib tashlash</b>
@@ -243,7 +293,7 @@ func HandleAdminPremiumInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.ContinueGroups
 	}
 	adminID := ctx.EffectiveUser.Id
-	action, waiting := getAdminPremiumWait(adminID)
+	state, waiting := getAdminPremiumWait(adminID)
 	if !waiting {
 		return ext.ContinueGroups
 	}
@@ -268,19 +318,22 @@ func HandleAdminPremiumInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		return ext.EndGroups
 	}
 
-	switch action {
+	switch state.action {
 	case adminPremiumWaitAdd:
-		until, err := adminGrantPremium(bot, userID)
+		until, err := adminGrantPremium(bot, userID, state.duration)
 		if err != nil {
 			logger.L.Warnf("admin premium: grant %d failed: %v", userID, err)
 			_, _ = ctx.EffectiveMessage.Reply(bot, "❌ Premium qo'shib bo'lmadi: "+err.Error(), nil)
 			return ext.EndGroups
 		}
 		clearAdminPremiumWait(adminID)
-		untilStr := until.In(tashkent).Format("02.01.2006")
+		untilStr := "Abadiy"
+		if state.duration > 0 {
+			untilStr = until.In(tashkent).Format("02.01.2006") + " gacha (Toshkent)"
+		}
 		list, markup := formatAdminPremiumList()
 		_, _ = ctx.EffectiveMessage.Reply(bot,
-			fmt.Sprintf("✅ Premium qo'shildi.\nUser: <code>%d</code>\nAmal qiladi: <b>%s</b> gacha (Toshkent).\n\n%s", userID, untilStr, list),
+			fmt.Sprintf("✅ Premium qo'shildi.\nUser: <code>%d</code>\nAmal qiladi: <b>%s</b>.\n\n%s", userID, untilStr, list),
 			&gotgbot.SendMessageOpts{
 				ParseMode:   gotgbot.ParseModeHTML,
 				ReplyMarkup: markup,
@@ -359,25 +412,36 @@ func ensurePrivateChatSettings(chatID int64) (database.GetOrCreateChatRow, error
 	})
 }
 
-func adminGrantExpiry(current pgtype.Timestamptz) time.Time {
+func adminGrantExpiry(current pgtype.Timestamptz, durationDays int) (time.Time, bool) {
+	if durationDays == 0 {
+		return time.Time{}, true
+	}
 	base := time.Now().In(tashkent)
 	if current.Valid && current.Time.After(time.Now()) {
 		base = current.Time.In(tashkent)
 	}
-	expiryDate := base.AddDate(0, 0, premiumDurationDays)
-	return time.Date(expiryDate.Year(), expiryDate.Month(), expiryDate.Day(), 0, 0, 0, 0, tashkent)
+	expiryDate := base.AddDate(0, 0, durationDays)
+	return time.Date(expiryDate.Year(), expiryDate.Month(), expiryDate.Day(), 0, 0, 0, 0, tashkent), false
 }
 
-func adminGrantPremium(bot *gotgbot.Bot, userID int64) (time.Time, error) {
+func adminGrantPremium(bot *gotgbot.Bot, userID int64, durationDays int) (time.Time, error) {
 	chat, err := ensurePrivateChatSettings(userID)
 	if err != nil {
 		return time.Time{}, err
 	}
 	current, _ := database.Q().GetPremiumUntil(context.Background(), userID)
-	until := adminGrantExpiry(current)
+	until, isForever := adminGrantExpiry(current, durationDays)
+
+	var premiumUntil pgtype.Timestamptz
+	if isForever {
+		premiumUntil = pgtype.Timestamptz{Valid: false}
+	} else {
+		premiumUntil = pgtype.Timestamptz{Time: until, Valid: true}
+	}
+
 	if err := database.Q().SetPremiumUntil(context.Background(), database.SetPremiumUntilParams{
 		ChatID:       userID,
-		PremiumUntil: pgtype.Timestamptz{Time: until, Valid: true},
+		PremiumUntil: premiumUntil,
 	}); err != nil {
 		return time.Time{}, err
 	}
