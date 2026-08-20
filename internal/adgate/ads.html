@@ -41,6 +41,24 @@
       margin-bottom: 14px;
       text-align: center;
     }
+    .timer {
+      position: fixed;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      min-width: 36px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 14px;
+      background: rgba(15, 40, 20, 0.78);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+    }
     .status {
       color: var(--hint);
       font-size: 14px;
@@ -48,8 +66,7 @@
       margin-bottom: 12px;
       min-height: 20px;
     }
-    .skip {
-      display: none;
+    .continue {
       width: 100%;
       max-width: 420px;
       border: 0;
@@ -60,18 +77,22 @@
       font-weight: 600;
       padding: 16px;
     }
+    .continue:disabled {
+      opacity: 0.45;
+    }
   </style>
 </head>
 <body>
+  <div class="timer" id="timer">5</div>
   <div class="wrap">
-    <div class="hint" id="hint">Watch the ad to continue</div>
-    <div class="status" id="status">Loading ad...</div>
-    <button class="skip" id="skip" type="button">Skip</button>
+    <div class="hint" id="hint">Tap Continue to open the ad</div>
+    <div class="status" id="status">Wait 5 seconds...</div>
+    <button class="continue" id="continue" type="button" disabled>Continue</button>
   </div>
   <script>
     const ZONE = {{.ZoneIDJSON}};
     const TOKEN = {{.TokenJSON}};
-    const AD_SKIP_AFTER_MS = 5000;
+    const WAIT_MS = 5000;
     const tg = window.Telegram && window.Telegram.WebApp;
     if (tg) {
       tg.ready();
@@ -79,15 +100,13 @@
     }
     const statusEl = document.getElementById("status");
     const hintEl = document.getElementById("hint");
-    const skipBtn = document.getElementById("skip");
+    const timerEl = document.getElementById("timer");
+    const continueBtn = document.getElementById("continue");
     let rewarded = false;
-    let adFinished = false;
+    let showAd = null;
+    let ready = false;
 
     function setStatus(text) { statusEl.textContent = text || ""; }
-
-    function showSkip() {
-      skipBtn.style.display = "block";
-    }
 
     function userId() {
       try { return String(tg.initDataUnsafe.user.id); } catch (e) { return ""; }
@@ -129,47 +148,53 @@
       rewarded = true;
       hintEl.textContent = "Reward received";
       setStatus("You can go back to the bot.");
-      skipBtn.textContent = "Skip";
-      showSkip();
     }
 
-    skipBtn.addEventListener("click", async function () {
-      skipBtn.disabled = true;
+    continueBtn.addEventListener("click", async function () {
+      if (!ready) return;
+      continueBtn.disabled = true;
+      setStatus("Opening ad...");
       try {
-        if (adFinished || Date.now() >= window.__skipAt) {
-          await completeReward();
+        var ymid = userId();
+        await showAd({ type: "pop", ymid: ymid });
+        await completeReward();
+        if (tg && tg.close) {
+          setTimeout(function () { tg.close(); }, 400);
         }
       } catch (err) {
-        setStatus(err && err.message ? err.message : "Failed");
-        skipBtn.disabled = false;
-        return;
+        setStatus(err && err.message ? err.message : "Ad is unavailable.");
+        continueBtn.disabled = false;
       }
-      if (tg && tg.close) tg.close();
     });
 
-    (async function startAd() {
+    (async function start() {
       if (!TOKEN) {
+        timerEl.style.display = "none";
+        continueBtn.disabled = true;
         setStatus("Open Watch ad from the bot.");
         return;
       }
-      window.__skipAt = Date.now() + AD_SKIP_AFTER_MS;
-      setTimeout(function () {
-        adFinished = true;
-        showSkip();
-      }, AD_SKIP_AFTER_MS);
       try {
-        var showAd = await waitForShowAd(8000);
-        var ymid = userId();
-        await (ymid ? showAd({ ymid: ymid }) : showAd());
-        adFinished = true;
-        showSkip();
-        await completeReward();
-        if (tg && tg.close) {
-          setTimeout(function () { tg.close(); }, 500);
-        }
+        showAd = await waitForShowAd(8000);
       } catch (err) {
-        setStatus(err && err.message ? err.message : "Ad is unavailable. Wait for Skip.");
+        timerEl.style.display = "none";
+        setStatus(err && err.message ? err.message : "Ad SDK did not load.");
+        return;
       }
+      var left = Math.ceil(WAIT_MS / 1000);
+      timerEl.textContent = String(left);
+      var tick = setInterval(function () {
+        left -= 1;
+        if (left <= 0) {
+          clearInterval(tick);
+          timerEl.style.display = "none";
+          ready = true;
+          continueBtn.disabled = false;
+          setStatus("Tap Continue");
+          return;
+        }
+        timerEl.textContent = String(left);
+      }, 1000);
     })();
   </script>
 </body>
