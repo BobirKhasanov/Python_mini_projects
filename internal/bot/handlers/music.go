@@ -179,10 +179,9 @@ func getMusicFileIDCache(key string) (string, bool) {
 }
 
 func buildMusicFileIDCacheKeys(songURL string) []string {
+	// Only use URL hash as cache key to ensure each unique URL
+	// (different versions/remixes) gets its own cached file_id
 	keys := []string{fmt.Sprintf("%x", md5.Sum([]byte(songURL)))}
-	if videoID := extractYouTubeVideoID(songURL); videoID != "" {
-		keys = append(keys, "ytid:"+videoID)
-	}
 	return uniqueStrings(keys)
 }
 
