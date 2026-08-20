@@ -65,7 +65,12 @@ func adminPremiumKeyboard(users []database.ListActivePremiumUsersRow) gotgbot.In
 		}
 		until := ""
 		if user.PremiumUntil.Valid {
-			until = " · " + user.PremiumUntil.Time.In(tashkent).Format("02.01")
+			t := user.PremiumUntil.Time.In(tashkent)
+			if t.Year() >= 2099 {
+				until = " · ♾️"
+			} else {
+				until = " · " + t.Format("02.01")
+			}
 		}
 		rows = append(rows, []gotgbot.InlineKeyboardButton{{
 			Text:         fmt.Sprintf("❌ %d%s", user.ChatID, until),
@@ -120,7 +125,12 @@ func formatAdminPremiumList() (string, gotgbot.InlineKeyboardMarkup) {
 	for _, row := range rows {
 		until := "—"
 		if row.PremiumUntil.Valid {
-			until = row.PremiumUntil.Time.In(tashkent).Format("02.01.2006")
+			t := row.PremiumUntil.Time.In(tashkent)
+			if t.Year() >= 2099 {
+				until = "Abadiy"
+			} else {
+				until = t.Format("02.01.2006")
+			}
 		}
 		lines = append(lines, fmt.Sprintf("• <code>%d</code> — %s", row.ChatID, until))
 	}
@@ -328,7 +338,7 @@ func HandleAdminPremiumInput(bot *gotgbot.Bot, ctx *ext.Context) error {
 		}
 		clearAdminPremiumWait(adminID)
 		untilStr := "Abadiy"
-		if state.duration > 0 {
+		if until.Year() < 2099 {
 			untilStr = until.In(tashkent).Format("02.01.2006") + " gacha (Toshkent)"
 		}
 		list, markup := formatAdminPremiumList()
@@ -412,16 +422,17 @@ func ensurePrivateChatSettings(chatID int64) (database.GetOrCreateChatRow, error
 	})
 }
 
-func adminGrantExpiry(current pgtype.Timestamptz, durationDays int) (time.Time, bool) {
+func adminGrantExpiry(current pgtype.Timestamptz, durationDays int) time.Time {
 	if durationDays == 0 {
-		return time.Time{}, true
+		// Forever premium: set to year 2099
+		return time.Date(2099, 12, 31, 23, 59, 59, 0, tashkent)
 	}
 	base := time.Now().In(tashkent)
 	if current.Valid && current.Time.After(time.Now()) {
 		base = current.Time.In(tashkent)
 	}
 	expiryDate := base.AddDate(0, 0, durationDays)
-	return time.Date(expiryDate.Year(), expiryDate.Month(), expiryDate.Day(), 0, 0, 0, 0, tashkent), false
+	return time.Date(expiryDate.Year(), expiryDate.Month(), expiryDate.Day(), 0, 0, 0, 0, tashkent)
 }
 
 func adminGrantPremium(bot *gotgbot.Bot, userID int64, durationDays int) (time.Time, error) {
@@ -430,18 +441,11 @@ func adminGrantPremium(bot *gotgbot.Bot, userID int64, durationDays int) (time.T
 		return time.Time{}, err
 	}
 	current, _ := database.Q().GetPremiumUntil(context.Background(), userID)
-	until, isForever := adminGrantExpiry(current, durationDays)
-
-	var premiumUntil pgtype.Timestamptz
-	if isForever {
-		premiumUntil = pgtype.Timestamptz{Valid: false}
-	} else {
-		premiumUntil = pgtype.Timestamptz{Time: until, Valid: true}
-	}
+	until := adminGrantExpiry(current, durationDays)
 
 	if err := database.Q().SetPremiumUntil(context.Background(), database.SetPremiumUntilParams{
 		ChatID:       userID,
-		PremiumUntil: premiumUntil,
+		PremiumUntil: pgtype.Timestamptz{Time: until, Valid: true},
 	}); err != nil {
 		return time.Time{}, err
 	}

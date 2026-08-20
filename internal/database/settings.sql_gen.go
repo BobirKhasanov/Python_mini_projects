@@ -42,8 +42,8 @@ func (q *Queries) ClearPremiumUntil(ctx context.Context, chatID int64) error {
 const countActivePremiumUsers = `-- name: CountActivePremiumUsers :one
 SELECT COUNT(*)::bigint AS count
 FROM settings
-WHERE premium_until IS NULL
-   OR premium_until > NOW()
+WHERE premium_until IS NOT NULL
+  AND premium_until > NOW()
 `
 
 func (q *Queries) CountActivePremiumUsers(ctx context.Context) (int64, error) {
@@ -67,9 +67,9 @@ func (q *Queries) GetPremiumUntil(ctx context.Context, chatID int64) (pgtype.Tim
 const listActivePremiumUsers = `-- name: ListActivePremiumUsers :many
 SELECT chat_id, premium_until
 FROM settings
-WHERE premium_until IS NULL
-   OR premium_until > NOW()
-ORDER BY premium_until DESC NULLS FIRST
+WHERE premium_until IS NOT NULL
+  AND premium_until > NOW()
+ORDER BY premium_until DESC
 LIMIT 50
 `
 
