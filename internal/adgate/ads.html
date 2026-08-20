@@ -84,6 +84,7 @@
     let rewarded = false;
     let showAd = null;
     let ready = false;
+    let ymid = "";
 
     function setStatus(text) { statusEl.textContent = text || ""; }
 
@@ -134,8 +135,11 @@
       continueBtn.disabled = true;
       setStatus("Opening ad...");
       try {
-        var ymid = userId();
-        await showAd({ type: "pop", ymid: ymid, catchIfNoFeed: true });
+        try {
+          await showAd({ type: "pop", ymid: ymid, catchIfNoFeed: true });
+        } catch (popErr) {
+          await showAd({ type: "end", ymid: ymid });
+        }
         await completeReward();
       } catch (err) {
         setStatus(err && err.message ? err.message : "Ad is unavailable.");
@@ -149,8 +153,10 @@
         setStatus("Open Watch ad from the bot.");
         return;
       }
+      ymid = userId();
       try {
         showAd = await waitForShowAd(8000);
+        await showAd({ type: "preload", timeout: 8, ymid: ymid });
       } catch (err) {
         setStatus(err && err.message ? err.message : "Ad SDK did not load.");
         return;
