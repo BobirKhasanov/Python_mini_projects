@@ -272,9 +272,8 @@ func runMusicRecognitionAsync(bot *gotgbot.Bot, chatID int64, statusMsg *gotgbot
 	for i, r := range results {
 		hash := fmt.Sprintf("%x", md5.Sum([]byte(r.URL)))
 		storeURLCache(hash, r.URL)
-		if recognizedSong != nil {
-			storeMusicMetaCache(hash, recognizedSong.Artist, recognizedSong.Title)
-		}
+		// Store each version's unique metadata (artist/title from the result itself)
+		storeMusicMetaCache(hash, r.Artist, r.Title)
 		keyboardButtons = append(keyboardButtons, gotgbot.InlineKeyboardButton{
 			Text:         fmt.Sprintf("%d", i+1),
 			CallbackData: fmt.Sprintf("music:download:%s", hash),
