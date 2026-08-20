@@ -71,6 +71,7 @@
   <script>
     const ZONE = {{.ZoneIDJSON}};
     const TOKEN = {{.TokenJSON}};
+    const AD_SKIP_AFTER_MS = 5000;
     const tg = window.Telegram && window.Telegram.WebApp;
     if (tg) {
       tg.ready();
@@ -80,6 +81,7 @@
     const hintEl = document.getElementById("hint");
     const skipBtn = document.getElementById("skip");
     let rewarded = false;
+    let adFinished = false;
 
     function setStatus(text) { statusEl.textContent = text || ""; }
 
@@ -127,13 +129,16 @@
       rewarded = true;
       hintEl.textContent = "Reward received";
       setStatus("You can go back to the bot.");
+      skipBtn.textContent = "Skip";
       showSkip();
     }
 
     skipBtn.addEventListener("click", async function () {
       skipBtn.disabled = true;
       try {
-        await completeReward();
+        if (adFinished || Date.now() >= window.__skipAt) {
+          await completeReward();
+        }
       } catch (err) {
         setStatus(err && err.message ? err.message : "Failed");
         skipBtn.disabled = false;
@@ -147,21 +152,23 @@
         setStatus("Open Watch ad from the bot.");
         return;
       }
+      window.__skipAt = Date.now() + AD_SKIP_AFTER_MS;
+      setTimeout(function () {
+        adFinished = true;
+        showSkip();
+      }, AD_SKIP_AFTER_MS);
       try {
         var showAd = await waitForShowAd(8000);
         var ymid = userId();
-        try {
-          await showAd({ type: "preload", timeout: 8, ymid: ymid });
-        } catch (preloadErr) {}
-        setStatus("Showing ad...");
-        await showAd({ type: "end", ymid: ymid });
+        await (ymid ? showAd({ ymid: ymid }) : showAd());
+        adFinished = true;
+        showSkip();
         await completeReward();
         if (tg && tg.close) {
           setTimeout(function () { tg.close(); }, 500);
         }
       } catch (err) {
         setStatus(err && err.message ? err.message : "Ad is unavailable. Wait for Skip.");
-        showSkip();
       }
     })();
   </script>
