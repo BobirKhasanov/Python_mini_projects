@@ -535,38 +535,22 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	artist, title := resolveMetadata(encodedData)
 
-	// ── Strategy 0: Spotify Download — spotDL to file, then upload ──────────
-	// Spotify URLs must be downloaded via spotDL (which fetches from YouTube Music)
+	// ── Strategy 0: Spotify Download — Convert to YouTube search ────────────
+	// Spotify results (spotify:track:XXX URIs) need to be searched on YouTube
 	if isSpotifyURL(songURL) {
-		audioPath, dlErr := music.DownloadSpotifyTrack(songURL)
-		if dlErr != nil {
-			logger.L.Warnf("Spotify download via spotDL failed: %v", dlErr)
+		// Build YouTube search query from metadata
+		searchQuery := fmt.Sprintf("%s %s", artist, title)
+		if searchQuery == " " || searchQuery == "" {
+			searchQuery = title
+		}
+		if searchQuery == "" {
+			logger.L.Warn("Spotify track has no metadata for YouTube search, skipping")
 		} else {
-			tmpDir := filepath.Dir(audioPath)
-			defer os.Remove(audioPath)
-			defer os.RemoveAll(tmpDir)
-			
-			file, openErr := os.Open(audioPath)
-			if openErr != nil {
-				logger.L.Warnf("Failed to open Spotify audio file: %v", openErr)
-			} else {
-				defer file.Close()
-				
-				opts := buildAudioOpts(title, artist, caption, 0)
-				statusMsg.Delete(bot, nil)
-				
-				sentMsg, sendErr := bot.SendAudio(chatID, gotgbot.InputFileByReader(filepath.Base(audioPath), file), opts)
-				if sendErr == nil && sentMsg != nil && sentMsg.Audio != nil && sentMsg.Audio.FileId != "" {
-					storeMusicFileIDForAllKeys(songCacheKeys, sentMsg.Audio.FileId)
-					attachPlaylistButton(bot, chatID, sentMsg, title, artist, localizer)
-					logger.L.Infof("Spotify audio sent to chat %d", chatID)
-					statistics.IncrementSongsDownloaded()
-					return ext.EndGroups
-				}
-				logger.L.Warnf("Spotify audio upload failed: %v", sendErr)
-			}
-			// Recreate status message for fallback
-			statusMsg, _ = bot.SendMessage(chatID, "⏳", &gotgbot.SendMessageOpts{ParseMode: gotgbot.ParseModeMarkdown})
+			// Convert to YouTube search URL for yt-dlp
+			// yt-dlp will search YouTube and download the first result
+			logger.L.Infof("Converting Spotify result to YouTube search: %q", searchQuery)
+			songURL = fmt.Sprintf("ytsearch1:%s", searchQuery)
+			// Let it fall through to the YouTube strategy below
 		}
 	}
 
@@ -1012,7 +996,7 @@ func isSoundCloudURL(u string) bool {
 }
 
 func isSpotifyURL(u string) bool {
-	return strings.Contains(u, "open.spotify.com/track/")
+	return strings.HasPrefix(u, "spotify:track:") || strings.Contains(u, "open.spotify.com/track/")
 }
 
 func extractYouTubeVideoID(u string) string {

@@ -1,103 +1,115 @@
 package music
 
 import (
-	"bytes"
-	"encoding/json"
+	"context"
 	"fmt"
-	"os/exec"
+	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/govdbot/govd/internal/logger"
+	"github.com/zmb3/spotify/v2"
+	spotifyauth "github.com/zmb3/spotify/v2/auth"
+	"golang.org/x/oauth2/clientcredentials"
 )
 
-// SpotifySearchResult represents a single Spotify search result from spotDL
-type SpotifySearchResult struct {
-	Name      string   `json:"name"`
-	Artists   []string `json:"artists"`
-	AlbumName string   `json:"album_name"`
-	Duration  int      `json:"duration"` // in seconds
-	URL       string   `json:"url"`
-	CoverURL  string   `json:"cover_url"`
+var (
+	spotifyClient     *spotify.Client
+	spotifyClientOnce sync.Once
+	spotifyClientErr  error
+)
+
+// getSpotifyClient returns a singleton Spotify client using client credentials flow
+func getSpotifyClient() (*spotify.Client, error) {
+	spotifyClientOnce.Do(func() {
+		clientID := os.Getenv("SPOTIFY_CLIENT_ID")
+		clientSecret := os.Getenv("SPOTIFY_CLIENT_SECRET")
+
+		if clientID == "" || clientSecret == "" {
+			spotifyClientErr = fmt.Errorf("SPOTIFY_CLIENT_ID or SPOTIFY_CLIENT_SECRET not set")
+			return
+		}
+
+		config := &clientcredentials.Config{
+			ClientID:     clientID,
+			ClientSecret: clientSecret,
+			TokenURL:     spotifyauth.TokenURL,
+		}
+
+		ctx := context.Background()
+		token, err := config.Token(ctx)
+		if err != nil {
+			spotifyClientErr = fmt.Errorf("failed to get spotify token: %w", err)
+			return
+		}
+
+		httpClient := spotifyauth.New().Client(ctx, token)
+		spotifyClient = spotify.New(httpClient)
+		logger.L.Info("Spotify SDK client initialized successfully")
+	})
+
+	return spotifyClient, spotifyClientErr
 }
 
-// SearchSpotify searches Spotify using spotDL and returns song results
+// SearchSpotify searches Spotify using the SDK and returns song results
 func SearchSpotify(query string) ([]*SongResult, error) {
 	if query == "" {
 		return nil, fmt.Errorf("empty search query")
 	}
 
-	logger.L.Infof("Searching Spotify via spotDL for: %q", query)
-
-	// Run spotDL search command
-	cmd := exec.Command("spotdl", "search", query, "--json")
-	
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	// Set timeout for search
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("failed to start spotdl: %w", err)
+	client, err := getSpotifyClient()
+	if err != nil {
+		return nil, fmt.Errorf("spotify client unavailable: %w", err)
 	}
 
-	done := make(chan error, 1)
-	go func() {
-		done <- cmd.Wait()
-	}()
+	logger.L.Infof("Searching Spotify via SDK for: %q", query)
 
-	select {
-	case <-time.After(15 * time.Second):
-		cmd.Process.Kill()
-		return nil, fmt.Errorf("spotdl search timeout after 15s")
-	case err := <-done:
-		if err != nil {
-			logger.L.Warnf("spotdl search failed: %v, stderr: %s", err, stderr.String())
-			return nil, fmt.Errorf("spotdl search failed: %w", err)
-		}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	// Search for tracks (limit 10 results)
+	results, err := client.Search(ctx, query, spotify.SearchTypeTrack, spotify.Limit(10))
+	if err != nil {
+		logger.L.Warnf("Spotify search failed: %v", err)
+		return nil, fmt.Errorf("spotify search failed: %w", err)
 	}
 
-	// Parse JSON output
-	output := stdout.String()
-	if output == "" {
-		return nil, fmt.Errorf("spotdl returned empty output")
-	}
-
-	// spotDL returns array of results
-	var spotifyResults []SpotifySearchResult
-	if err := json.Unmarshal([]byte(output), &spotifyResults); err != nil {
-		logger.L.Warnf("Failed to parse spotdl JSON output: %v, output: %s", err, output)
-		return nil, fmt.Errorf("failed to parse spotdl output: %w", err)
-	}
-
-	if len(spotifyResults) == 0 {
+	if results.Tracks == nil || len(results.Tracks.Tracks) == 0 {
 		return nil, fmt.Errorf("no spotify results found for %q", query)
 	}
 
 	// Convert to SongResult format
-	results := make([]*SongResult, 0, len(spotifyResults))
-	for _, sr := range spotifyResults {
+	songResults := make([]*SongResult, 0, len(results.Tracks.Tracks))
+	for _, track := range results.Tracks.Tracks {
 		// Format artist(s)
-		artist := strings.Join(sr.Artists, ", ")
-		
-		// Format duration (convert seconds to MM:SS)
-		duration := formatDuration(sr.Duration)
-
-		// Use Spotify URL as the download URL
-		// spotDL will handle downloading from YouTube Music when needed
-		songResult := &SongResult{
-			Artist:   artist,
-			Title:    sr.Name,
-			Duration: duration,
-			URL:      sr.URL, // Spotify track URL
+		artists := make([]string, len(track.Artists))
+		for i, artist := range track.Artists {
+			artists[i] = artist.Name
 		}
-		results = append(results, songResult)
+		artistStr := strings.Join(artists, ", ")
+
+		// Format duration (milliseconds to MM:SS)
+		durationSec := int(track.Duration / 1000)
+		duration := formatDuration(durationSec)
+
+		// Store Spotify track URL with metadata
+		// Download handler will convert this to YouTube search when downloading
+		spotifyURL := string(track.URI) // spotify:track:XXXX format
+
+		songResult := &SongResult{
+			Artist:   artistStr,
+			Title:    track.Name,
+			Duration: duration,
+			URL:      spotifyURL, // Store Spotify URI for identification
+		}
+		songResults = append(songResults, songResult)
 	}
 
-	logger.L.Infof("Found %d Spotify results for %q (top: %s — %s)", 
-		len(results), query, results[0].Artist, results[0].Title)
+	logger.L.Infof("Found %d Spotify results for %q (top: %s — %s)",
+		len(songResults), query, songResults[0].Artist, songResults[0].Title)
 
-	return results, nil
+	return songResults, nil
 }
 
 // formatDuration converts seconds to MM:SS format
