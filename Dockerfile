@@ -28,8 +28,10 @@ RUN apk add --no-cache \
         -o /usr/local/bin/yt-dlp \
     && chmod +x /usr/local/bin/yt-dlp \
     && pip install -U bgutil-ytdlp-pot-provider --break-system-packages \
+    && pip install -U spotdl --break-system-packages \
     && pip show bgutil-ytdlp-pot-provider \
-    && yt-dlp --version
+    && yt-dlp --version \
+    && spotdl --version
 COPY --from=builder /app/govd ./govd
 ENV PATH="/app:${PATH}"
 ENTRYPOINT ["./govd"]
