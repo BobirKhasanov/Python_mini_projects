@@ -211,6 +211,9 @@ func runMusicRecognitionAsync(bot *gotgbot.Bot, chatID int64, statusMsg *gotgbot
 		logger.L.Warnf("Music recognition failed: %v", recognitionErr)
 	}
 	if recognitionErr != nil || len(results) == 0 {
+		// Increment failure statistics
+		statistics.IncrementSongRecognitionFailed()
+		
 		localizer := localization.New(language)
 		title := localizer.T(&i18n.LocalizeConfig{MessageID: localization.MusicNotFoundTitle.ID})
 		var body string
@@ -230,6 +233,9 @@ func runMusicRecognitionAsync(bot *gotgbot.Bot, chatID int64, statusMsg *gotgbot
 		}
 		return
 	}
+	
+	// Increment success statistics
+	statistics.IncrementSongRecognitionSuccess()
 
 	statistics.IncrementSongRecognitionSuccess()
 

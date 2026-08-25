@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"context"
 	"log/slog"
 	"runtime/debug"
 	"time"
@@ -8,6 +9,7 @@ import (
 	"github.com/govdbot/govd/internal/adgate"
 	"github.com/govdbot/govd/internal/config"
 	"github.com/govdbot/govd/internal/logger"
+	"github.com/govdbot/govd/internal/monitoring"
 	"go.uber.org/zap/exp/zapslog"
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
@@ -36,6 +38,13 @@ func Start() {
 		botHandlers.ResumeGatedDownload(bot, chatID)
 	})
 	dispatcher := newDispatcher()
+
+	// Check Instagram cookie status and log it
+	monitoring.LogCookieStatus()
+
+	// Start Instagram cookie monitoring (checks daily and alerts admins)
+	ctx := context.Background()
+	monitoring.StartCookieMonitoring(ctx, bot, config.Env.Admins)
 
 	// prometheus monitoring
 	go monitorDispatcherBuffer(dispatcher)

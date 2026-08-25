@@ -136,9 +136,9 @@ func (r *Recognizer) RecognizeMusic(videoPath string) (*RecognizedSong, error) {
 var errNoAudioStream = fmt.Errorf("video has no audio track")
 
 // extractAudio extracts audio from video file using ffmpeg for ACRCloud recognition
-// ACRCloud requirements: WAV format (PCM, 16-bit), mono channel, 44.1kHz sample rate, 10-15 seconds duration
+// ACRCloud requirements: WAV format (PCM, 16-bit), stereo/mono channel, 44.1kHz sample rate
 // WAV format is more reliable than MP3 for ACRCloud recognition
-// Extracts from middle of video (better chance of getting actual song, not intro/outro)
+// Extracts 20 seconds from middle of video for better accuracy
 func (r *Recognizer) extractAudio(videoPath string) (string, error) {
 	// Check that the file has an audio stream before extracting (avoids ffmpeg "Invalid argument")
 	probeAudio := exec.Command("ffprobe",
@@ -169,29 +169,32 @@ func (r *Recognizer) extractAudio(videoPath string) (string, error) {
 	probeCmd.Stderr = &probeOutput
 	
 	var startTime float64 = 0
+	const extractDuration = 20 // Increased from 12 to 20 seconds for better accuracy
+	
 	if err := probeCmd.Run(); err == nil {
 		// Parse duration
 		if durationStr := strings.TrimSpace(probeOutput.String()); durationStr != "" {
-			if duration, err := strconv.ParseFloat(durationStr, 64); err == nil && duration > 15 {
+			if duration, err := strconv.ParseFloat(durationStr, 64); err == nil && duration > extractDuration {
 				// Extract from middle of video (better chance of actual song, not intro/outro)
-				startTime = (duration - 12) / 2
+				startTime = (duration - extractDuration) / 2
 				if startTime < 0 {
 					startTime = 0
 				}
-				logger.L.Debugf("Video duration: %.2fs, extracting from %.2fs", duration, startTime)
+				logger.L.Debugf("Video duration: %.2fs, extracting %ds from %.2fs", duration, extractDuration, startTime)
 			}
 		}
 	}
 	
-	// Extract 12 seconds of mono WAV audio for ACRCloud (optimal format for recognition)
-	// ACRCloud recommended format: PCM WAV, 16-bit, mono, 44.1kHz
+	// Extract 20 seconds of stereo WAV audio (increased from 12s mono for better accuracy)
+	// ACRCloud format: PCM WAV, 16-bit, stereo (better quality), 44.1kHz
 	args := []string{
 		"-i", videoPath,
 		"-vn",                    // No video
 		"-acodec", "pcm_s16le",   // PCM 16-bit little-endian (WAV format)
 		"-ar", "44100",           // Sample rate: 44.1kHz (ACRCloud requirement)
-		"-ac", "1",               // Mono channel (ACRCloud requirement)
-		"-t", "12",               // Duration: 12 seconds (10-15 seconds optimal)
+		"-ac", "2",               // Stereo channel (better quality than mono)
+		"-t", fmt.Sprintf("%d", extractDuration), // Duration: 20 seconds (increased for accuracy)
+		"-af", "loudnorm",        // Normalize audio loudness for better recognition
 		"-y",                     // Overwrite output file
 	}
 	
@@ -210,7 +213,7 @@ func (r *Recognizer) extractAudio(videoPath string) (string, error) {
 		return "", fmt.Errorf("ffmpeg failed: %v, stderr: %s", err, stderr.String())
 	}
 
-	logger.L.Infof("Audio extracted successfully: %s (WAV PCM 16-bit, mono, 44.1kHz, 12s)", audioPath)
+	logger.L.Infof("Audio extracted successfully: %s (WAV PCM 16-bit, stereo, 44.1kHz, %ds, loudness normalized)", audioPath, extractDuration)
 	return audioPath, nil
 }
 

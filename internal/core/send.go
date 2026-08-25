@@ -272,6 +272,10 @@ func SendFormats(
 			return nil, fmt.Errorf("failed to send video: %w", err)
 		}
 
+		if msg == nil {
+			return nil, fmt.Errorf("sendVideo returned nil message with nil error")
+		}
+
 		if options.Delete && ctx.Message != nil {
 			go func(m *gotgbot.Message) {
 				m.Delete(bot, nil)
