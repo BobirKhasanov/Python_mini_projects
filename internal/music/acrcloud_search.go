@@ -60,18 +60,9 @@ func RecognizeAndSearchWithACRCloud(fileURL string) ([]*SongResult, *SongResult,
 		return nil, nil, fmt.Errorf("audio recognition failed: %w", err)
 	}
 
-	// Try SoundCloud first
 	variants, bestMatch, err := searchSoundCloudForRecognizedSong(rec)
 	if err != nil {
-		logger.L.Warnf("SoundCloud search failed for %q: %v, trying Spotify...", rec.Title, err)
-		
-		// Fallback to Spotify search
-		variants, bestMatch, err = searchSpotifyForRecognizedSong(rec)
-		if err != nil {
-			return nil, nil, fmt.Errorf("failed to search soundcloud and spotify: %w", err)
-		}
-		
-		logger.L.Infof("Successfully found song on Spotify after SoundCloud failure")
+		return nil, nil, fmt.Errorf("failed to search soundcloud: %w", err)
 	}
 
 	return variants, bestMatch, nil

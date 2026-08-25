@@ -535,25 +535,6 @@ func MusicDownloadHandler(bot *gotgbot.Bot, ctx *ext.Context) error {
 
 	artist, title := resolveMetadata(encodedData)
 
-	// ── Strategy 0: Spotify Download — Convert to YouTube search ────────────
-	// Spotify results (spotify:track:XXX URIs) need to be searched on YouTube
-	if isSpotifyURL(songURL) {
-		// Build YouTube search query from metadata
-		searchQuery := fmt.Sprintf("%s %s", artist, title)
-		if searchQuery == " " || searchQuery == "" {
-			searchQuery = title
-		}
-		if searchQuery == "" {
-			logger.L.Warn("Spotify track has no metadata for YouTube search, skipping")
-		} else {
-			// Convert to YouTube search URL for yt-dlp
-			// yt-dlp will search YouTube and download the first result
-			logger.L.Infof("Converting Spotify result to YouTube search: %q", searchQuery)
-			songURL = fmt.Sprintf("ytsearch1:%s", searchQuery)
-			// Let it fall through to the YouTube strategy below
-		}
-	}
-
 	// ── Strategy 1: PublishYtStream — resolve yt-dlp URL on-demand ───────────
 	// YouTube only. For non-YouTube sources (SoundCloud, etc.) this always
 	// resolves via yt-dlp -g, which reliably returns a short preview/segment
@@ -993,10 +974,6 @@ func isYouTubeURL(u string) bool {
 
 func isSoundCloudURL(u string) bool {
 	return strings.Contains(u, "soundcloud.com")
-}
-
-func isSpotifyURL(u string) bool {
-	return strings.HasPrefix(u, "spotify:track:") || strings.Contains(u, "open.spotify.com/track/")
 }
 
 func extractYouTubeVideoID(u string) string {
