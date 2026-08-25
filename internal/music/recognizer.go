@@ -169,32 +169,34 @@ func (r *Recognizer) extractAudio(videoPath string) (string, error) {
 	probeCmd.Stderr = &probeOutput
 	
 	var startTime float64 = 0
-	const extractDuration = 20 // Increased from 12 to 20 seconds for better accuracy
+	const extractDuration = 30 // Increased to 30 seconds for maximum accuracy
 	
 	if err := probeCmd.Run(); err == nil {
 		// Parse duration
 		if durationStr := strings.TrimSpace(probeOutput.String()); durationStr != "" {
 			if duration, err := strconv.ParseFloat(durationStr, 64); err == nil && duration > extractDuration {
 				// Extract from middle of video (better chance of actual song, not intro/outro)
+				// Skip first 5 seconds to avoid intros
 				startTime = (duration - extractDuration) / 2
-				if startTime < 0 {
-					startTime = 0
+				if startTime < 5 {
+					startTime = 5
 				}
 				logger.L.Debugf("Video duration: %.2fs, extracting %ds from %.2fs", duration, extractDuration, startTime)
 			}
 		}
 	}
 	
-	// Extract 20 seconds of stereo WAV audio (increased from 12s mono for better accuracy)
-	// ACRCloud format: PCM WAV, 16-bit, stereo (better quality), 44.1kHz
+	// Extract 30 seconds of high-quality stereo WAV audio for maximum recognition accuracy
+	// ACRCloud format: PCM WAV, 16-bit, stereo, 48kHz (higher quality than 44.1kHz)
+	// Audio filters: loudnorm (normalize volume), highpass (remove rumble), afftdn (denoise)
 	args := []string{
 		"-i", videoPath,
 		"-vn",                    // No video
 		"-acodec", "pcm_s16le",   // PCM 16-bit little-endian (WAV format)
-		"-ar", "44100",           // Sample rate: 44.1kHz (ACRCloud requirement)
-		"-ac", "2",               // Stereo channel (better quality than mono)
-		"-t", fmt.Sprintf("%d", extractDuration), // Duration: 20 seconds (increased for accuracy)
-		"-af", "loudnorm",        // Normalize audio loudness for better recognition
+		"-ar", "48000",           // Sample rate: 48kHz (higher quality than 44.1kHz)
+		"-ac", "2",               // Stereo channel (preserve both channels)
+		"-t", fmt.Sprintf("%d", extractDuration), // Duration: 30 seconds (maximum accuracy)
+		"-af", "highpass=f=200,lowpass=f=3000,afftdn=nf=-20,loudnorm=I=-16:TP=-1.5:LRA=11", // Advanced audio processing
 		"-y",                     // Overwrite output file
 	}
 	
@@ -213,7 +215,7 @@ func (r *Recognizer) extractAudio(videoPath string) (string, error) {
 		return "", fmt.Errorf("ffmpeg failed: %v, stderr: %s", err, stderr.String())
 	}
 
-	logger.L.Infof("Audio extracted successfully: %s (WAV PCM 16-bit, stereo, 44.1kHz, %ds, loudness normalized)", audioPath, extractDuration)
+	logger.L.Infof("Audio extracted successfully: %s (WAV PCM 16-bit, stereo, 48kHz, %ds, enhanced: noise reduction + EQ + loudness normalization)", audioPath, extractDuration)
 	return audioPath, nil
 }
 
