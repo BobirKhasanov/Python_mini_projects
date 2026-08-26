@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strings"
 
 	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/models"
@@ -28,10 +29,23 @@ var Extractor = &models.Extractor{
 }
 
 func GetEmbedMedia(ctx *models.ExtractorContext) (*models.Media, error) {
-	embedURL := fmt.Sprintf(
-		"https://www.threads.net/@_/post/%s/embed",
-		ctx.ContentID,
-	)
+	var embedURL string
+	
+	// Check if this is a share link by examining the original URL
+	if strings.Contains(ctx.URL, "/share/") {
+		// For share links, use the share URL directly with /embed
+		embedURL = fmt.Sprintf(
+			"https://www.threads.net/share/%s/embed",
+			ctx.ContentID,
+		)
+	} else {
+		// For regular post links, use the standard format
+		embedURL = fmt.Sprintf(
+			"https://www.threads.net/@_/post/%s/embed",
+			ctx.ContentID,
+		)
+	}
+	
 	resp, err := ctx.Fetch(
 		http.MethodGet,
 		embedURL,
