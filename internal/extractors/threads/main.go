@@ -43,43 +43,13 @@ func GetEmbedMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 	
 	// Check if this is a share link by examining the original URL
 	if strings.Contains(ctx.ContentURL, "/share/") {
-		// For share links, first resolve the redirect to get the actual post URL
-		// Fetch the share link and follow redirects
-		resp, err := ctx.Fetch(
-			http.MethodGet,
-			ctx.ContentURL,
-			&networking.RequestParams{
-				Headers: headers,
-			},
+		// Share links use the ID directly, no need to resolve redirect
+		// Threads share IDs work the same as post IDs
+		logger.L.Infof("[threads] Detected share link, using ID directly: %s", ctx.ContentID)
+		embedURL = fmt.Sprintf(
+			"https://www.threads.net/@_/post/%s/embed",
+			ctx.ContentID,
 		)
-		if err != nil {
-			return nil, fmt.Errorf("failed to resolve share link: %w", err)
-		}
-		defer resp.Body.Close()
-		
-		// The final URL after redirects should be the actual post URL
-		finalURL := resp.Request.URL.String()
-		logger.L.Infof("[threads] Share link resolved to: %s", finalURL)
-		
-		// Add delay to avoid rate limiting (1-2 seconds between requests)
-		time.Sleep(1500 * time.Millisecond)
-		
-		// Extract post ID from the resolved URL
-		// Format: https://www.threads.net/@username/post/POST_ID
-		postIDRegex := regexp.MustCompile(`/p(?:ost)?/([a-zA-Z0-9_-]+)`)
-		matches := postIDRegex.FindStringSubmatch(finalURL)
-		if len(matches) < 2 {
-			// If redirect didn't work, try using the original ID with standard format
-			embedURL = fmt.Sprintf(
-				"https://www.threads.net/@_/post/%s/embed",
-				ctx.ContentID,
-			)
-		} else {
-			embedURL = fmt.Sprintf(
-				"https://www.threads.net/@_/post/%s/embed",
-				matches[1],
-			)
-		}
 	} else {
 		// For regular post links, use the standard format
 		embedURL = fmt.Sprintf(
