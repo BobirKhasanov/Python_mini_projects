@@ -58,6 +58,7 @@ func GetEmbedMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 		)
 	}
 	
+	logger.L.Infof("[threads] Fetching embed page: %s", embedURL)
 	resp, err := ctx.Fetch(
 		http.MethodGet,
 		embedURL,
@@ -66,10 +67,12 @@ func GetEmbedMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 		},
 	)
 	if err != nil {
+		logger.L.Errorf("[threads] Failed to fetch embed page: %v", err)
 		return nil, fmt.Errorf("failed to send request: %w", err)
 	}
 	defer resp.Body.Close()
-
+	
+	logger.L.Infof("[threads] Embed page fetched, status: %d", resp.StatusCode)
 	logger.WriteFile("threads_embed", resp)
 
 	if resp.StatusCode != http.StatusOK {
