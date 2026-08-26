@@ -47,13 +47,56 @@ func GetEmbedMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 	
 	// Check if this is a share link by examining the original URL
 	if strings.Contains(ctx.ContentURL, "/share/") {
-		// Share links use the ID directly, no need to resolve redirect
-		// Threads share IDs work the same as post IDs
-		logger.L.Infof("[threads] Detected share link, using ID directly: %s", ctx.ContentID)
-		embedURL = fmt.Sprintf(
-			"https://www.threads.net/@_/post/%s/embed",
-			ctx.ContentID,
+		// Share links need to be resolved to get the actual post URL
+		// The share ID is different from the post ID
+		logger.L.Infof("[threads] Detected share link, fetching page to find real post URL: %s", ctx.ContentID)
+		
+		// Fetch the share page to extract the real post URL from HTML
+		shareResp, err := ctx.Fetch(
+			http.MethodGet,
+			ctx.ContentURL,
+			&networking.RequestParams{
+				Headers: headers,
+			},
 		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to fetch share page: %w", err)
+		}
+		defer shareResp.Body.Close()
+		
+		shareBody, err := io.ReadAll(shareResp.Body)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read share page: %w", err)
+		}
+		
+		// Try to find the canonical URL or actual post URL in the HTML
+		realPostURL := extractPostURLFromHTML(shareBody)
+		if realPostURL != "" {
+			logger.L.Infof("[threads] Found real post URL: %s", realPostURL)
+			// Extract post ID from the real URL
+			postIDRegex := regexp.MustCompile(`/post/([a-zA-Z0-9_-]+)`)
+			matches := postIDRegex.FindStringSubmatch(realPostURL)
+			if len(matches) >= 2 {
+				embedURL = fmt.Sprintf(
+					"https://www.threads.net/@_/post/%s/embed",
+					matches[1],
+				)
+				logger.L.Infof("[threads] Using extracted post ID: %s", matches[1])
+			} else {
+				// Fallback to original ID
+				embedURL = fmt.Sprintf(
+					"https://www.threads.net/@_/post/%s/embed",
+					ctx.ContentID,
+				)
+			}
+		} else {
+			// Couldn't find real URL, try with share ID anyway
+			logger.L.Warnf("[threads] Couldn't extract real post URL, trying with share ID")
+			embedURL = fmt.Sprintf(
+				"https://www.threads.net/@_/post/%s/embed",
+				ctx.ContentID,
+			)
+		}
 	} else {
 		// For regular post links, use the standard format
 		embedURL = fmt.Sprintf(
@@ -178,4 +221,32 @@ func GetYtDlpMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 
 	logger.L.Infof("[threads] Successfully extracted media using yt-dlp")
 	return media, nil
+}
+
+// extractPostURLFromHTML tries to find the real post URL from share page HTML
+func extractPostURLFromHTML(body []byte) string {
+	bodyStr := string(body)
+	
+	// Try 1: Look for canonical URL meta tag
+	canonicalRegex := regexp.MustCompile(`<link[^>]*rel=["']canonical["'][^>]*href=["']([^"']+)["']`)
+	matches := canonicalRegex.FindStringSubmatch(bodyStr)
+	if len(matches) >= 2 && strings.Contains(matches[1], "/post/") {
+		return matches[1]
+	}
+	
+	// Try 2: Look for og:url meta tag
+	ogURLRegex := regexp.MustCompile(`<meta[^>]*property=["']og:url["'][^>]*content=["']([^"']+)["']`)
+	matches = ogURLRegex.FindStringSubmatch(bodyStr)
+	if len(matches) >= 2 && strings.Contains(matches[1], "/post/") {
+		return matches[1]
+	}
+	
+	// Try 3: Look for any threads.net/@username/post/ID URL in the HTML
+	postURLRegex := regexp.MustCompile(`https://www\.threads\.net/@[^/]+/post/[a-zA-Z0-9_-]+`)
+	match := postURLRegex.FindString(bodyStr)
+	if match != "" {
+		return match
+	}
+	
+	return ""
 }
