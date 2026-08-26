@@ -28,6 +28,7 @@ RUN apk add --no-cache \
         -o /usr/local/bin/yt-dlp \
     && chmod +x /usr/local/bin/yt-dlp \
     && pip install -U bgutil-ytdlp-pot-provider --break-system-packages \
+    && pip install -U git+https://github.com/tribixbite/yt-dlp-threads --break-system-packages \
     && pip show bgutil-ytdlp-pot-provider \
     && yt-dlp --version
 COPY --from=builder /app/govd ./govd
