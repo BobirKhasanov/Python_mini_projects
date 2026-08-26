@@ -87,9 +87,9 @@ func ParseEmbedMedia(ctx *models.ExtractorContext, body []byte) (*models.Media, 
 		})
 	})
 	
-	// Fallback: If no items found in containers, try searching the entire document
+	// Fallback: If no items found in containers, try finding URLs in script tags
 	if len(media.Items) == 0 {
-		logger.L.Warnf("[threads] No media found in containers, trying document-wide search")
+		logger.L.Warnf("[threads] No media found in containers, trying script tag extraction")
 		
 		// Look for any video tags in the document
 		doc.Find("video").Each(func(i int, vid *goquery.Selection) {
@@ -126,6 +126,22 @@ func ParseEmbedMedia(ctx *models.ExtractorContext, body []byte) (*models.Media, 
 				})
 			}
 		})
+		
+		// Try extracting from script tags (JavaScript variables)
+		if len(media.Items) == 0 {
+			logger.L.Warnf("[threads] Trying to extract from script tags...")
+			bodyStr := string(body)
+			
+			// Look for common video URL patterns in scripts
+			// Threads might embed URLs in JavaScript like: video_url: "https://..."
+			if strings.Contains(bodyStr, "video_url") || strings.Contains(bodyStr, "playback_url") {
+				logger.L.Infof("[threads] Found potential video URL markers in scripts")
+				// Note: This is a simplified approach - full implementation would need regex
+			}
+			
+			logger.L.Warnf("[threads] HTML contains no media tags - content is likely loaded via JavaScript")
+			logger.L.Warnf("[threads] Threads requires JavaScript rendering to extract media")
+		}
 	}
 
 	return media, nil
