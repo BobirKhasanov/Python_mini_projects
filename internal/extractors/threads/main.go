@@ -25,9 +25,13 @@ var Extractor = &models.Extractor{
 	GetFunc: func(ctx *models.ExtractorContext) (*models.ExtractorResponse, error) {
 		// Try embed method first (faster, no subprocess)
 		media, embedErr := GetEmbedMedia(ctx)
-		if embedErr != nil {
-			logger.L.Warnf("[threads] Embed method failed: %v, falling back to yt-dlp", embedErr)
-			// Fallback to yt-dlp if embed fails (rate limit, unavailable, etc.)
+		if embedErr != nil || len(media.Items) == 0 {
+			if embedErr != nil {
+				logger.L.Warnf("[threads] Embed method failed: %v, falling back to yt-dlp", embedErr)
+			} else {
+				logger.L.Warnf("[threads] Embed method found 0 items (HTML structure changed?), falling back to yt-dlp")
+			}
+			// Fallback to yt-dlp if embed fails or returns no items
 			var ytdlpErr error
 			media, ytdlpErr = GetYtDlpMedia(ctx)
 			if ytdlpErr != nil {
