@@ -95,7 +95,22 @@ func GetEmbedMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 		return nil, err
 	}
 	
-	logger.L.Infof("[threads] Successfully extracted media from embed")
+	itemCount := len(media.Items)
+	logger.L.Infof("[threads] Successfully extracted media from embed: %d items", itemCount)
+	
+	// Log details about each item for debugging
+	for i, item := range media.Items {
+		formatCount := len(item.Formats)
+		logger.L.Infof("[threads] Item %d: %d formats", i, formatCount)
+		for j, format := range item.Formats {
+			urlCount := len(format.URL)
+			logger.L.Infof("[threads] Item %d, Format %d: type=%s, %d URLs", i, j, format.Type, urlCount)
+			if urlCount > 0 {
+				logger.L.Infof("[threads] First URL: %s", format.URL[0])
+			}
+		}
+	}
+	
 	return media, nil
 }
 
