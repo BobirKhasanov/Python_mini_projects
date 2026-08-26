@@ -3,8 +3,10 @@ package threads
 import (
 	"bytes"
 	"fmt"
+	"strings"
 
 	"github.com/govdbot/govd/internal/database"
+	"github.com/govdbot/govd/internal/logger"
 	"github.com/govdbot/govd/internal/models"
 	"github.com/govdbot/govd/internal/util"
 
