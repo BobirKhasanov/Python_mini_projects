@@ -28,7 +28,8 @@ var Extractor = &models.Extractor{
 		if embedErr != nil {
 			logger.L.Warnf("[threads] Embed method failed: %v, falling back to yt-dlp", embedErr)
 			// Fallback to yt-dlp if embed fails (rate limit, unavailable, etc.)
-			media, ytdlpErr := GetYtDlpMedia(ctx)
+			var ytdlpErr error
+			media, ytdlpErr = GetYtDlpMedia(ctx)
 			if ytdlpErr != nil {
 				return nil, fmt.Errorf("all methods failed: [embed: %v, yt-dlp: %w]", embedErr, ytdlpErr)
 			}
