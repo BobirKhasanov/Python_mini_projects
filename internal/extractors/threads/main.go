@@ -32,7 +32,7 @@ func GetEmbedMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 	var embedURL string
 	
 	// Check if this is a share link by examining the original URL
-	if strings.Contains(ctx.URL, "/share/") {
+	if strings.Contains(ctx.ContentURL, "/share/") {
 		// For share links, use the share URL directly with /embed
 		embedURL = fmt.Sprintf(
 			"https://www.threads.net/share/%s/embed",
