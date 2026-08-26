@@ -41,6 +41,16 @@ func ParseEmbedMedia(ctx *models.ExtractorContext, body []byte) (*models.Media, 
 		return nil, fmt.Errorf("failed parsing HTML: %w", err)
 	}
 
+	// Debug: Log what classes exist in the HTML
+	logger.L.Infof("[threads] Looking for media containers...")
+	mediaContainerCount := doc.Find(".MediaContainer, .SoloMediaContainer").Length()
+	logger.L.Infof("[threads] Found %d .MediaContainer or .SoloMediaContainer elements", mediaContainerCount)
+	
+	// Try to find ANY video or img tags in the entire document
+	videoCount := doc.Find("video").Length()
+	imgCount := doc.Find("img").Length()
+	logger.L.Infof("[threads] Found %d video tags and %d img tags in document", videoCount, imgCount)
+
 	var caption string
 	doc.Find(".BodyTextContainer").Each(func(i int, c *goquery.Selection) {
 		caption = c.Text()
@@ -74,6 +84,47 @@ func ParseEmbedMedia(ctx *models.ExtractorContext, body []byte) (*models.Media, 
 			}
 		})
 	})
+	
+	// Fallback: If no items found in containers, try searching the entire document
+	if len(media.Items) == 0 {
+		logger.L.Warnf("[threads] No media found in containers, trying document-wide search")
+		
+		// Look for any video tags in the document
+		doc.Find("video").Each(func(i int, vid *goquery.Selection) {
+			sourceEl := vid.Find("source")
+			src, exists := sourceEl.Attr("src")
+			if !exists {
+				// Try getting src directly from video tag
+				src, exists = vid.Attr("src")
+			}
+			if exists && src != "" {
+				logger.L.Infof("[threads] Found video URL in document: %s", src)
+				item := media.NewItem()
+				item.AddFormats(&models.MediaFormat{
+					Type:       database.MediaTypeVideo,
+					FormatID:   "video",
+					URL:        []string{src},
+					VideoCodec: database.MediaCodecAvc,
+					AudioCodec: database.MediaCodecAac,
+				})
+			}
+		})
+		
+		// Look for any img tags with actual image URLs (not icons/logos)
+		doc.Find("img").Each(func(i int, img *goquery.Selection) {
+			src, exists := img.Attr("src")
+			// Filter out small icons and logos
+			if exists && src != "" && !strings.Contains(src, "logo") && !strings.Contains(src, "icon") {
+				logger.L.Infof("[threads] Found image URL in document: %s", src)
+				item := media.NewItem()
+				item.AddFormats(&models.MediaFormat{
+					Type:     database.MediaTypePhoto,
+					FormatID: "image",
+					URL:      []string{src},
+				})
+			}
+		})
+	}
 
 	return media, nil
 }
