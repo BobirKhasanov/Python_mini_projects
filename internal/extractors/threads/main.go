@@ -73,16 +73,30 @@ func GetEmbedMedia(ctx *models.ExtractorContext) (*models.Media, error) {
 	defer resp.Body.Close()
 	
 	logger.L.Infof("[threads] Embed page fetched, status: %d", resp.StatusCode)
-	logger.WriteFile("threads_embed", resp)
+	
+	// Skip logger.WriteFile for now - it might be causing hangs
+	// logger.WriteFile("threads_embed", resp)
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("failed to get embed media: %s", resp.Status)
 	}
+	
+	logger.L.Infof("[threads] Reading response body...")
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
+		logger.L.Errorf("[threads] Failed to read embed response body: %v", err)
 		return nil, fmt.Errorf("failed to read response body: %w", err)
 	}
-	return ParseEmbedMedia(ctx, body)
+	
+	logger.L.Infof("[threads] Parsing embed page (%d bytes)", len(body))
+	media, err := ParseEmbedMedia(ctx, body)
+	if err != nil {
+		logger.L.Errorf("[threads] Failed to parse embed media: %v", err)
+		return nil, err
+	}
+	
+	logger.L.Infof("[threads] Successfully extracted media from embed")
+	return media, nil
 }
 
 // GetYtDlpMedia uses yt-dlp to extract Threads media as fallback
