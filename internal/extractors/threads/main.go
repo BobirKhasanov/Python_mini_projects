@@ -24,13 +24,13 @@ var Extractor = &models.Extractor{
 
 	GetFunc: func(ctx *models.ExtractorContext) (*models.ExtractorResponse, error) {
 		// Try embed method first (faster, no subprocess)
-		media, err := GetEmbedMedia(ctx)
-		if err != nil {
-			logger.L.Warnf("[threads] Embed method failed: %v, falling back to yt-dlp", err)
+		media, embedErr := GetEmbedMedia(ctx)
+		if embedErr != nil {
+			logger.L.Warnf("[threads] Embed method failed: %v, falling back to yt-dlp", embedErr)
 			// Fallback to yt-dlp if embed fails (rate limit, unavailable, etc.)
-			media, err = GetYtDlpMedia(ctx)
-			if err != nil {
-				return nil, fmt.Errorf("all methods failed: [embed: %v, yt-dlp: %w]", err, err)
+			media, ytdlpErr := GetYtDlpMedia(ctx)
+			if ytdlpErr != nil {
+				return nil, fmt.Errorf("all methods failed: [embed: %v, yt-dlp: %w]", embedErr, ytdlpErr)
 			}
 		}
 		return &models.ExtractorResponse{Media: media}, nil
