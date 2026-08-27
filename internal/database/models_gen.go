@@ -184,6 +184,7 @@ type AdGateUser struct {
 	AdCredits        int32
 	UpdatedAt        pgtype.Timestamptz
 	DownloadsSinceAd int32
+	LastResetDate    pgtype.Date
 }
 
 type AutoSendAdStatistics struct {

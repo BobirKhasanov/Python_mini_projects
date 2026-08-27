@@ -30,7 +30,7 @@ SET free_downloads = $1,
 WHERE id = 1;
 
 -- name: GetAdGateUser :one
-SELECT chat_id, last_ad_watched_at, ad_credits, downloads_since_ad, updated_at
+SELECT chat_id, last_ad_watched_at, ad_credits, downloads_since_ad, updated_at, last_reset_date
 FROM ad_gate_user
 WHERE chat_id = $1;
 
@@ -114,3 +114,12 @@ SELECT
     COALESCE(COUNT(*) FILTER (WHERE event_type = 'reward'), 0)::bigint AS rewards
 FROM ad_gate_events
 WHERE created_at >= $1;
+
+-- name: ResetAdGateUserDaily :exec
+UPDATE ad_gate_user
+SET downloads_since_ad = 0,
+    ad_credits = 0,
+    last_ad_watched_at = NULL,
+    last_reset_date = $2,
+    updated_at = NOW()
+WHERE chat_id = $1;

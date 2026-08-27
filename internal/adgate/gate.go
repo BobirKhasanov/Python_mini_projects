@@ -14,6 +14,7 @@ import (
 	"github.com/govdbot/govd/internal/database"
 	"github.com/govdbot/govd/internal/logger"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const (
@@ -69,6 +70,42 @@ func IsPremium(ctx context.Context, chatID int64) bool {
 	return err == nil && until.Valid && until.Time.After(time.Now())
 }
 
+// getRigaLocation returns the Riga timezone location
+func getRigaLocation() *time.Location {
+	loc, err := time.LoadLocation("Europe/Riga")
+	if err != nil {
+		logger.L.Warnf("ad gate: failed to load Riga timezone, using UTC: %v", err)
+		return time.UTC
+	}
+	return loc
+}
+
+// checkAndResetDaily checks if the user's counters need to be reset for a new day in Riga time.
+// Returns true if a reset was performed, false otherwise.
+func checkAndResetDaily(ctx context.Context, chatID int64, user database.GetAdGateUserRow) bool {
+	rigaLoc := getRigaLocation()
+	currentDateRiga := time.Now().In(rigaLoc)
+	currentDate := pgtype.Date{
+		Time:  time.Date(currentDateRiga.Year(), currentDateRiga.Month(), currentDateRiga.Day(), 0, 0, 0, 0, time.UTC),
+		Valid: true,
+	}
+
+	// If last_reset_date is not set or is different from current date, reset
+	needsReset := !user.LastResetDate.Valid || user.LastResetDate.Time.Before(currentDate.Time)
+	if needsReset {
+		if err := database.Q().ResetAdGateUserDaily(ctx, database.ResetAdGateUserDailyParams{
+			ChatID:        chatID,
+			LastResetDate: currentDate,
+		}); err != nil {
+			logger.L.Warnf("ad gate: failed to reset daily counters for %d: %v", chatID, err)
+			return false
+		}
+		logger.L.Infof("ad gate: reset daily counters for user %d (Riga date: %s)", chatID, currentDateRiga.Format("2006-01-02"))
+		return true
+	}
+	return false
+}
+
 // ShouldBlock reports whether this private-chat user must watch an ad
 // (or buy premium) before the download can continue.
 func ShouldBlock(ctx context.Context, chatID int64, isPrivate bool) (bool, error) {
@@ -98,6 +135,14 @@ func ShouldBlock(ctx context.Context, chatID int64, isPrivate bool) (bool, error
 			}
 			return false, err
 		}
+		// Check and reset daily counters if it's a new day in Riga timezone
+		if checkAndResetDaily(ctx, chatID, user) {
+			// Refetch user data after reset
+			user, err = database.Q().GetAdGateUser(ctx, chatID)
+			if err != nil {
+				return true, nil
+			}
+		}
 		if !user.LastAdWatchedAt.Valid {
 			return true, nil
 		}
@@ -111,6 +156,14 @@ func ShouldBlock(ctx context.Context, chatID int64, isPrivate bool) (bool, error
 			}
 			return false, err
 		}
+		// Check and reset daily counters if it's a new day in Riga timezone
+		if checkAndResetDaily(ctx, chatID, user) {
+			// Refetch user data after reset
+			user, err = database.Q().GetAdGateUser(ctx, chatID)
+			if err != nil {
+				return n <= 0, nil
+			}
+		}
 		if user.AdCredits > 0 {
 			return false, nil
 		}
@@ -123,6 +176,14 @@ func ShouldBlock(ctx context.Context, chatID int64, isPrivate bool) (bool, error
 				return true, nil
 			}
 			return false, err
+		}
+		// Check and reset daily counters if it's a new day in Riga timezone
+		if checkAndResetDaily(ctx, chatID, user) {
+			// Refetch user data after reset
+			user, err = database.Q().GetAdGateUser(ctx, chatID)
+			if err != nil {
+				return true, nil
+			}
 		}
 		if !user.LastAdWatchedAt.Valid || time.Since(user.LastAdWatchedAt.Time) >= unlockWindow {
 			return true, nil

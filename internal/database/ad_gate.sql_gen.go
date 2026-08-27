@@ -140,7 +140,7 @@ func (q *Queries) GetAdGateSettings(ctx context.Context) (AdGateSettings, error)
 }
 
 const getAdGateUser = `-- name: GetAdGateUser :one
-SELECT chat_id, last_ad_watched_at, ad_credits, downloads_since_ad, updated_at
+SELECT chat_id, last_ad_watched_at, ad_credits, downloads_since_ad, updated_at, last_reset_date
 FROM ad_gate_user
 WHERE chat_id = $1
 `
@@ -151,6 +151,7 @@ type GetAdGateUserRow struct {
 	AdCredits        int32
 	DownloadsSinceAd int32
 	UpdatedAt        pgtype.Timestamptz
+	LastResetDate    pgtype.Date
 }
 
 func (q *Queries) GetAdGateUser(ctx context.Context, chatID int64) (GetAdGateUserRow, error) {
@@ -162,6 +163,7 @@ func (q *Queries) GetAdGateUser(ctx context.Context, chatID int64) (GetAdGateUse
 		&i.AdCredits,
 		&i.DownloadsSinceAd,
 		&i.UpdatedAt,
+		&i.LastResetDate,
 	)
 	return i, err
 }
@@ -203,6 +205,26 @@ type InsertAdGateEventParams struct {
 
 func (q *Queries) InsertAdGateEvent(ctx context.Context, arg InsertAdGateEventParams) error {
 	_, err := q.db.Exec(ctx, insertAdGateEvent, arg.EventType, arg.ChatID, arg.Token)
+	return err
+}
+
+const resetAdGateUserDaily = `-- name: ResetAdGateUserDaily :exec
+UPDATE ad_gate_user
+SET downloads_since_ad = 0,
+    ad_credits = 0,
+    last_ad_watched_at = NULL,
+    last_reset_date = $2,
+    updated_at = NOW()
+WHERE chat_id = $1
+`
+
+type ResetAdGateUserDailyParams struct {
+	ChatID        int64
+	LastResetDate pgtype.Date
+}
+
+func (q *Queries) ResetAdGateUserDaily(ctx context.Context, arg ResetAdGateUserDailyParams) error {
+	_, err := q.db.Exec(ctx, resetAdGateUserDaily, arg.ChatID, arg.LastResetDate)
 	return err
 }
 
