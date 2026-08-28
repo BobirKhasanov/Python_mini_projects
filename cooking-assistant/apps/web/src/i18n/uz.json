@@ -1,0 +1,116 @@
+{
+  "app": {
+    "name": "Oshpaz"
+  },
+  "nav": {
+    "home": "Bosh sahifa",
+    "explore": "Qidiruv",
+    "plan": "Reja",
+    "shopping": "Xarid",
+    "profile": "Profil"
+  },
+  "home": {
+    "hello": "Salom, {{name}} 👋",
+    "cta": "🍲 Bugun nima pishiramiz?",
+    "breakfast": "Nonushta",
+    "lunch": "Tushlik",
+    "dinner": "Kechki ovqat",
+    "dessert": "Shirinlik",
+    "categories": "Toifalar",
+    "popular": "Mashhur taomlar",
+    "seeAll": "Barchasi"
+  },
+  "category": {
+    "uzbek": "O'zbek",
+    "quick": "Tez",
+    "meat": "Go'shtli",
+    "healthy": "Sog'lom",
+    "budget": "Arzon",
+    "popular": "Mashhur"
+  },
+  "recipe": {
+    "ingredients": "Masalliqlar",
+    "servings": "Porsiya",
+    "startCooking": "Oshpazlikni boshlash",
+    "addToShopping": "Xarid ro'yxatiga qo'shish",
+    "addedToShopping": "Qo'shildi",
+    "save": "Saqlash",
+    "saved": "Saqlangan",
+    "prep": "Tayyorlash",
+    "cook": "Pishirish",
+    "total": "Jami",
+    "difficulty": "Qiyinlik",
+    "easy": "Oson",
+    "medium": "O'rtacha",
+    "hard": "Qiyin",
+    "steps": "Qadamlar",
+    "optional": "ixtiyoriy"
+  },
+  "cook": {
+    "stepOf": "QADAM {{current}} / {{total}}",
+    "startTimer": "Taymerni boshlash",
+    "pause": "Pauza",
+    "resume": "Davom ettirish",
+    "cancel": "Bekor",
+    "next": "Keyingi qadam",
+    "finish": "Tayyor! 🍽️",
+    "timerFinished": "⏰ Taymer tugadi!",
+    "checkDish": "Taomni tekshirish vaqti keldi.",
+    "remaining": "qoldi",
+    "done": "Osh tayyor. Yoqimli ishtaha!",
+    "backHome": "Bosh sahifaga"
+  },
+  "explore": {
+    "title": "Taomlar",
+    "search": "Osh, manti, somsa...",
+    "empty": "Hech narsa topilmadi",
+    "whatCanICook": "Nima pishira olaman?"
+  },
+  "inventory": {
+    "title": "Menda bor masalliqlar",
+    "subtitle": "Bor narsalaringizni belgilang — mos taomlarni ko'rsatamiz.",
+    "save": "Saqlash va tavsiya",
+    "available": "{{percent}}% masalliq bor",
+    "missing": "Yetishmaydi",
+    "needSome": "Avval masalliqlarni tanlang"
+  },
+  "shopping": {
+    "title": "Xarid ro'yxati",
+    "empty": "Ro'yxat hozircha bo'sh",
+    "fromWeek": "Haftalik rejadagi masalliqlar"
+  },
+  "plan": {
+    "title": "Haftalik reja",
+    "breakfast": "Nonushta",
+    "lunch": "Tushlik",
+    "dinner": "Kechki ovqat",
+    "choose": "Taom tanlang",
+    "clear": "Olib tashlash",
+    "toShopping": "Xarid ro'yxatini yaratish"
+  },
+  "profile": {
+    "title": "Profil",
+    "language": "Til",
+    "notifications": "Bildirishnomalar",
+    "timerNotifications": "Taymer eslatmalari",
+    "mealReminders": "Ovqat rejasi eslatmalari",
+    "shoppingReminders": "Xarid eslatmalari",
+    "favorites": "Sevimlilar",
+    "admin": "Admin",
+    "themeHint": "Tema Telegram sozlamalaridan olinadi"
+  },
+  "admin": {
+    "title": "Retseptlar",
+    "published": "Chop etilgan",
+    "draft": "Qoralama",
+    "publish": "Chop etish",
+    "unpublish": "Yashirish"
+  },
+  "common": {
+    "loading": "Yuklanmoqda...",
+    "error": "Xatolik yuz berdi",
+    "retry": "Qayta urinish",
+    "minutes": "{{count}} daq",
+    "hoursMinutes": "{{hours}} soat {{minutes}} daq"
+  }
+}

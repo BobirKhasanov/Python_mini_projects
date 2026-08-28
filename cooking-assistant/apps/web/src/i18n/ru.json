@@ -1,0 +1,116 @@
+{
+  "app": {
+    "name": "Oshpaz"
+  },
+  "nav": {
+    "home": "Главная",
+    "explore": "Поиск",
+    "plan": "План",
+    "shopping": "Покупки",
+    "profile": "Профиль"
+  },
+  "home": {
+    "hello": "Привет, {{name}} 👋",
+    "cta": "🍲 Что приготовим сегодня?",
+    "breakfast": "Завтрак",
+    "lunch": "Обед",
+    "dinner": "Ужин",
+    "dessert": "Десерт",
+    "categories": "Категории",
+    "popular": "Популярные блюда",
+    "seeAll": "Все"
+  },
+  "category": {
+    "uzbek": "Узбекская",
+    "quick": "Быстро",
+    "meat": "Мясное",
+    "healthy": "Полезное",
+    "budget": "Недорого",
+    "popular": "Популярное"
+  },
+  "recipe": {
+    "ingredients": "Ингредиенты",
+    "servings": "Порции",
+    "startCooking": "Начать готовить",
+    "addToShopping": "В список покупок",
+    "addedToShopping": "Добавлено",
+    "save": "Сохранить",
+    "saved": "В избранном",
+    "prep": "Подготовка",
+    "cook": "Готовка",
+    "total": "Всего",
+    "difficulty": "Сложность",
+    "easy": "Легко",
+    "medium": "Средне",
+    "hard": "Сложно",
+    "steps": "Шаги",
+    "optional": "по желанию"
+  },
+  "cook": {
+    "stepOf": "ШАГ {{current}} / {{total}}",
+    "startTimer": "Запустить таймер",
+    "pause": "Пауза",
+    "resume": "Продолжить",
+    "cancel": "Отмена",
+    "next": "Следующий шаг",
+    "finish": "Готово! 🍽️",
+    "timerFinished": "⏰ Таймер завершён!",
+    "checkDish": "Пора проверить блюдо.",
+    "remaining": "осталось",
+    "done": "Блюдо готово. Приятного аппетита!",
+    "backHome": "На главную"
+  },
+  "explore": {
+    "title": "Блюда",
+    "search": "Плов, манты, самса...",
+    "empty": "Ничего не найдено",
+    "whatCanICook": "Что я могу приготовить?"
+  },
+  "inventory": {
+    "title": "Что есть дома",
+    "subtitle": "Отметьте продукты — покажем подходящие рецепты.",
+    "save": "Сохранить и подобрать",
+    "available": "{{percent}}% продуктов есть",
+    "missing": "Не хватает",
+    "needSome": "Сначала выберите продукты"
+  },
+  "shopping": {
+    "title": "Список покупок",
+    "empty": "Список пока пуст",
+    "fromWeek": "Продукты на неделю"
+  },
+  "plan": {
+    "title": "План на неделю",
+    "breakfast": "Завтрак",
+    "lunch": "Обед",
+    "dinner": "Ужин",
+    "choose": "Выбрать блюдо",
+    "clear": "Убрать",
+    "toShopping": "Собрать список покупок"
+  },
+  "profile": {
+    "title": "Профиль",
+    "language": "Язык",
+    "notifications": "Уведомления",
+    "timerNotifications": "Напоминания таймера",
+    "mealReminders": "Напоминания о плане",
+    "shoppingReminders": "Напоминания о покупках",
+    "favorites": "Избранное",
+    "admin": "Админ",
+    "themeHint": "Тема берётся из настроек Telegram"
+  },
+  "admin": {
+    "title": "Рецепты",
+    "published": "Опубликовано",
+    "draft": "Черновик",
+    "publish": "Опубликовать",
+    "unpublish": "Скрыть"
+  },
+  "common": {
+    "loading": "Загрузка...",
+    "error": "Произошла ошибка",
+    "retry": "Повторить",
+    "minutes": "{{count}} мин",
+    "hoursMinutes": "{{hours}} ч {{minutes}} мин"
+  }
+}

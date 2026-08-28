@@ -1,0 +1,34 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --app-bg: #fff8f1;
+  --app-text: #2c2118;
+  --app-hint: #8d735f;
+  --app-button: #c2410c;
+  --app-button-text: #ffffff;
+  --app-secondary: #f6e6d4;
+  --app-link: #ea580c;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--app-bg);
+  color: var(--app-text);
+  font-family: Nunito, system-ui, sans-serif;
+}
+
+button {
+  font-family: inherit;
+}
+
+.safe-bottom {
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+}

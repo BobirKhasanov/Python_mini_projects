@@ -1,0 +1,116 @@
+{
+  "app": {
+    "name": "Oshpaz"
+  },
+  "nav": {
+    "home": "Home",
+    "explore": "Explore",
+    "plan": "Plan",
+    "shopping": "Shopping",
+    "profile": "Profile"
+  },
+  "home": {
+    "hello": "Hello, {{name}} 👋",
+    "cta": "🍲 What shall we cook today?",
+    "breakfast": "Breakfast",
+    "lunch": "Lunch",
+    "dinner": "Dinner",
+    "dessert": "Dessert",
+    "categories": "Categories",
+    "popular": "Popular dishes",
+    "seeAll": "See all"
+  },
+  "category": {
+    "uzbek": "Uzbek",
+    "quick": "Quick",
+    "meat": "Meat",
+    "healthy": "Healthy",
+    "budget": "Budget",
+    "popular": "Popular"
+  },
+  "recipe": {
+    "ingredients": "Ingredients",
+    "servings": "Servings",
+    "startCooking": "Start cooking",
+    "addToShopping": "Add to shopping list",
+    "addedToShopping": "Added",
+    "save": "Save",
+    "saved": "Saved",
+    "prep": "Prep",
+    "cook": "Cook",
+    "total": "Total",
+    "difficulty": "Difficulty",
+    "easy": "Easy",
+    "medium": "Medium",
+    "hard": "Hard",
+    "steps": "Steps",
+    "optional": "optional"
+  },
+  "cook": {
+    "stepOf": "STEP {{current}} / {{total}}",
+    "startTimer": "Start timer",
+    "pause": "Pause",
+    "resume": "Resume",
+    "cancel": "Cancel",
+    "next": "Next step",
+    "finish": "Done! 🍽️",
+    "timerFinished": "⏰ Timer finished!",
+    "checkDish": "Time to check your dish.",
+    "remaining": "remaining",
+    "done": "The meal is ready. Enjoy!",
+    "backHome": "Back home"
+  },
+  "explore": {
+    "title": "Recipes",
+    "search": "Osh, manti, somsa...",
+    "empty": "Nothing found",
+    "whatCanICook": "What can I cook?"
+  },
+  "inventory": {
+    "title": "Ingredients I have",
+    "subtitle": "Select what you already have — we will match recipes.",
+    "save": "Save and suggest",
+    "available": "{{percent}}% ingredients available",
+    "missing": "Missing",
+    "needSome": "Pick some ingredients first"
+  },
+  "shopping": {
+    "title": "Shopping list",
+    "empty": "Your list is empty",
+    "fromWeek": "Add this week's ingredients"
+  },
+  "plan": {
+    "title": "Weekly plan",
+    "breakfast": "Breakfast",
+    "lunch": "Lunch",
+    "dinner": "Dinner",
+    "choose": "Choose a dish",
+    "clear": "Remove",
+    "toShopping": "Build shopping list"
+  },
+  "profile": {
+    "title": "Profile",
+    "language": "Language",
+    "notifications": "Notifications",
+    "timerNotifications": "Timer reminders",
+    "mealReminders": "Meal plan reminders",
+    "shoppingReminders": "Shopping reminders",
+    "favorites": "Favorites",
+    "admin": "Admin",
+    "themeHint": "Theme follows Telegram appearance"
+  },
+  "admin": {
+    "title": "Recipes",
+    "published": "Published",
+    "draft": "Draft",
+    "publish": "Publish",
+    "unpublish": "Unpublish"
+  },
+  "common": {
+    "loading": "Loading...",
+    "error": "Something went wrong",
+    "retry": "Try again",
+    "minutes": "{{count}} min",
+    "hoursMinutes": "{{hours}}h {{minutes}}m"
+  }
+}
